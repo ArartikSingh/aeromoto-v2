@@ -1,0 +1,1 @@
+{"name": "Aeromoto 2", "short_name": "Aeromoto 2", "start_url": "./", "scope": "./", "display": "fullscreen", "orientation": "any", "background_color": "#12061f", "theme_color": "#12061f", "icons": [{"src": "icon192.png", "sizes": "192x192", "type": "image/png"}, {"src": "icon512.png", "sizes": "512x512", "type": "image/png"}]}

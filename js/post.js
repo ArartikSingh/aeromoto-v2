@@ -1,0 +1,137 @@
+// The printed page: camera blur, bloom and sun rays first, then ink lines, printed dots, plates that slip out of register,
+// and impact panels. uToon 0 turns the comic part off and leaves the glossy film look.
+import * as T from '../vendor/three.module.min.js';
+import { U, LITE } from './shared.js';
+import { Pixel } from './pixel.js';
+import { Sharp } from './sharp.js';
+const P = LITE ? '#define PHONE\n' : '', TAPS = LITE ? 4 : 10;   // phones: fewer looks at the picture per dot
+const VS = `varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }`;
+export class Post {
+  constructor(r) {
+    this.r = r; this.cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.q = new T.Mesh(new T.PlaneGeometry(2, 2)); this.sc = new T.Scene().add(this.q); this.prev = new T.Matrix4(); this.first = true; this.N = LITE ? 3 : 6; this.pix = new Pixel(); this.sharp = new Sharp(LITE); this.blurOn = true;
+    const M = (f, u) => new T.ShaderMaterial({ vertexShader: VS, fragmentShader: f, uniforms: u, depthTest: false, depthWrite: false }), t = () => ({ value: null });
+    // Symmetric shutter samples. The centre is extra weight, never a second texture fetch.
+    // The rider's alpha mask excludes it from both ends of a moving background streak.
+    // How much of the sun can be seen: looks at its disc in the picture. A place counts only where nothing near stands in it and it is as
+    // bright as the sun itself, so clouds, hills, houses, tunnels and the rider all hide it. Going dark is instant, coming back takes a moment
+    this.see = M(`varying vec2 v; uniform sampler2D tM,tD,tO; uniform vec2 uR; uniform vec4 uP; uniform float uE; void main(){ float n=0.,asp=uR.x/uR.y;
+      for(int i=0;i<${LITE ? 12 : 24};i++){ float f=(float(i)+.5)/${LITE ? 12 : 24}.,a=float(i)*2.39996; vec2 p=uP.xy+vec2(cos(a)/asp,sin(a))*sqrt(f)*uP.z*.80; if(p.x<0.||p.y<0.||p.x>1.||p.y>1.) continue; vec3 c=texture2D(tM,p).rgb; n+=step(.99999,texture2D(tD,p).r)*(uP.w>0.?smoothstep(uP.w*.55,uP.w,max(c.r,max(c.g,c.b))):1.); }
+      n/=${LITE ? 12 : 24}.; float o=texture2D(tO,vec2(.5)).r; gl_FragColor=vec4(n<o?n:mix(o,n,uE),0.,0.,1.); }`, { tM: t(), tD: t(), tO: t(), uR: { value: new T.Vector2() }, uP: { value: new T.Vector4() }, uE: { value: 1 } });
+    this.eye = [0, 1].map(() => new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false }));
+    this.blur = M(`
+      varying vec2 v;
+      uniform sampler2D tC,tD;
+      uniform mat4 uInv,uPrev;
+      uniform vec2 uR;
+      uniform float uK;
+      void main(){
+        vec4 centre=texture2D(tC,v);
+        if(!(dot(centre.rgb,vec3(1.))<1e5)) centre.rgb=vec3(0.);
+        gl_FragColor=vec4(centre.rgb,1.);
+        if(centre.a<.32) return;
+        float depth=texture2D(tD,v).r;
+        vec4 prev=uPrev*(uInv*vec4(v*2.-1.,depth*2.-1.,1.));
+        if(prev.w<=.00001) return;
+        vec2 motion=(v-prev.xy/prev.w*.5-.5)*uK;
+        float pixels=length(motion*uR);
+        if(pixels<.65) return;
+        float cap=min(uR.y*.056,${LITE ? '26.' : '64.'});
+        motion*=min(1.,cap/pixels);
+        float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));      // every dot looks at slightly other places, so fast things smear instead of leaving rows of beads
+        vec3 sum=centre.rgb*1.35;
+        float weight=1.35;
+        for(int i=0;i<${TAPS};i++){
+          float offset=(float(i)+jit)/${TAPS}.-.5;
+          vec4 tap=texture2D(tC,v+motion*offset);
+          float keep=smoothstep(.25,.49,tap.a)*(1.-abs(offset)*.83);
+          sum+=min(tap.rgb,vec3(12.))*keep;
+          weight+=keep;
+        }
+        gl_FragColor.rgb=mix(centre.rgb,sum/weight,smoothstep(.65,2.2,pixels));
+      }`, { tC:t(), tD:t(), uInv:{value:new T.Matrix4()}, uPrev:{value:new T.Matrix4()}, uR:{value:new T.Vector2()}, uK:{value:1} });
+    this.down = M(`varying vec2 v; uniform sampler2D tC; uniform vec2 uP; uniform float uF; void main(){ vec3 s=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ float w=(x==0?2.:1.)*(y==0?2.:1.); vec3 c=min(texture2D(tC,v+vec2(x,y)*uP).rgb,vec3(30.)); if(uF>.5){ float b=max(c.r,max(c.g,c.b)); c*=smoothstep(.75,2.2,b)*.9+.012; } s+=c*w; } gl_FragColor=vec4(s/16.,1.); }`, { tC: t(), uP: { value: new T.Vector2() }, uF: { value: 0 } });
+    this.up = M(`varying vec2 v; uniform sampler2D tC,tB; uniform vec2 uP; void main(){ vec3 s=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) s+=texture2D(tC,v+vec2(x,y)*uP).rgb*(x==0?2.:1.)*(y==0?2.:1.); gl_FragColor=vec4(s/16.*.92+texture2D(tB,v).rgb,1.); }`, { tC: t(), tB: t(), uP: { value: new T.Vector2() } });
+    this.fin = M(P + `varying vec2 v; uniform sampler2D tC,tB,tM,tD; uniform vec2 uR,uNF,uHero; uniform vec3 uS,uSC,uA,uB,uC,uTint; uniform float uT,uT12,uSat,uBl,uExp,uFlash,uSpeed,uNight,uToon,uDot,uStyle,uKick,uImpact,uGlitch,uSmash,uBoost,uLens,uHs,uFp,uPix,uRet,uWx,uUp; varying float fV;
+      vec3 curve(vec3 x){ x=max(x,0.); vec3 a=x*(x*2.35+.045); vec3 b=x*(x*2.25+.62)+.10; return a/b; }
+      float h1(float x){ return fract(sin(x*12.9898)*43758.5453); } float h2(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
+      float dots(float s,float a){ float c=cos(a),n=sin(a); vec2 p=mat2(c,n,-n,c)*gl_FragCoord.xy*(6.2832/s); return .5+.25*(cos(p.x)+cos(p.y)); }
+      vec2 lens(vec2 p){ vec2 c=p-.5; float a=uR.x/uR.y; vec2 q=c*vec2(a,1.); return .5+c*(1.-uLens*(1.-min(dot(q,q)*4./(a*a+1.),1.))); }                 // fisheye: the middle swells towards you
+      float hero(vec2 p){ return 1.-smoothstep(.12,.36,texture2D(tM,p).a); }
+      vec3 grade(vec3 x){ x*=uExp; float l=dot(x,vec3(.2126,.7152,.0722)); x=curve(x); l=dot(x,vec3(.2126,.7152,.0722)); x=max(mix(vec3(l),x,uSat*mix(.90,.93,uToon)),0.); x=pow(x,vec3(1./2.2)); return mix(x,x*x*(3.-2.*x),.17*uToon); }
+      // what the sun does inside a real lens: spots of light on the line through the middle of the picture, a rainbow ring round the sun and an arc of
+      // colour across from it. Each spot is the shape of the opening of the lens, six-sided with round corners, brighter at its rim
+      float spot(vec2 p,float r){ vec2 q=abs(mat2(.966,.259,-.259,.966)*p); float l=mix(length(p),max(q.x*.866+q.y*.5,q.y),.62)/r; return smoothstep(1.,.90,l)*(.42+.58*smoothstep(.45,.98,l)); }
+      vec3 hue(float t){ return clamp(vec3(1.5-abs(t*4.-1.)*1.2,1.5-abs(t*4.-2.)*1.2,1.5-abs(t*4.-3.)*1.2),0.,1.); }        // red outside to blue inside
+      vec3 flare(vec2 q,vec2 s){ vec3 g=vec3(0.); float off=smoothstep(.015,.20,length(s)); vec2 e=q-s; float d=length(e);
+        g+=spot(q-s*.62,.038)*vec3(1.,.70,.30)*.26*off; g+=spot(q-s*.36,.015)*vec3(.75,1.,.95)*.42*off; g+=spot(q+s*.24,.030)*vec3(.35,.95,.85)*.28*off; g+=spot(q+s*.52,.021)*vec3(1.,.42,.62)*.32*off;
+        { vec2 p=q+s*.40; float r=length(p); g+=smoothstep(.13,.0,r)*vec3(.20,.46,1.)*.13*off; } g+=spot(q+s*.86,.074)*vec3(.45,.92,.36)*.13*off; { vec2 p=q+s*1.28; float r=length(p)/.165; g+=hue(clamp((1.02-r)/.26,0.,1.))*smoothstep(1.03,.99,r)*smoothstep(.72,.90,r)*.17*off; g+=smoothstep(1.,.2,r)*vec3(.35,.30,.95)*.06*off; }
+        g+=spot(q+s*1.66,.046)*vec3(1.,.60,.22)*.20*off; { float t=(.455-d)/.060; g+=hue(clamp(t,0.,1.))*smoothstep(-.12,.10,t)*smoothstep(1.12,.88,t)*(.075+.075*smoothstep(.2,1.,dot(e/max(d,.001),-s/max(length(s),.001)))); }
+#ifndef PHONE
+        { float t=(.90-d)/.085; g+=hue(clamp(t,0.,1.))*smoothstep(-.1,.12,t)*smoothstep(1.1,.85,t)*.12*off*smoothstep(.72,.97,dot(e/max(d,.001),-s/max(length(s),.001))); }
+        vec2 c=q*9.+3.7,i=floor(c),f=fract(c)-.5; float h=h2(i),k=h2(i+31.7); vec2 o=(vec2(h,k)-.5)*.5; g+=step(.62,h)*smoothstep(1.,.86,length(f-o)/(.10+.16*k))*vec3(1.,.93,.82)*(.05+.05*k)*exp(-d*3.4);        // dust on the glass, lit by the sun
+#endif
+        return g; }
+      void main(){ float px=uR.y/1000.,asp=uR.x/uR.y; vec2 vv=lens(v);
+        if(uGlitch>.01&&uPix<.5){ float row=floor(v.y*(14.+20.*h1(uT12))),q=h2(vec2(row,uT12)); vv.x+=(q-.5)*step(.45,h2(vec2(row,uT12+7.)))*.22*uGlitch; vv=mix(vv,(floor(vv*vec2(48.,27.))+.5)/vec2(48.,27.),step(.82,h2(floor(v*vec2(7.,5.))+uT12))*step(.25,uGlitch)); }
+        vec2 c=v-.5; float r2=dot(c,c); vec2 plate=(1.-uPix)*mix(c*r2*(.006+.010*uSpeed),c*(.0016+r2*(.010+.030*uSpeed)+.020*uKick)+vec2(.0011,-.0006)*(1.+uStyle*.35)+vec2(.016,.004)*uGlitch*(h1(uT12)-.3),uToon);
+        float rh=length((v-uHero)*vec2(asp,1.)),cl=smoothstep(mix(.08,.20,uHs),mix(.16,.38,uHs),rh); plate*=cl*.50; { float q0=texture2D(tD,vv).r; plate*=mix(1.,.22,smoothstep(900.,3200.,uNF.x*uNF.y/(uNF.y-q0*(uNF.y-uNF.x)))); } /* clean print round the rider: no dots, no colour slip */
+        vec3 x=vec3(texture2D(tC,vv+plate).r,texture2D(tC,vv).g,texture2D(tC,vv-plate).b); x+=texture2D(tB,vv).rgb*uBl*mix(1.,.75,uToon);
+        cl*=1.-uFp*hero(vv);
+        if(uBoost>.01&&uPix<.5){ vec3 zz=x; float zk=.028*uBoost*smoothstep(.16,.75,rh);
+#ifdef PHONE
+          for(int i=1;i<4;i++) zz+=texture2D(tC,vv+(uHero-vv)*zk*1.7*float(i)).rgb; x=mix(x,zz/4.,smoothstep(.17,.39,rh)*cl); }
+#else
+          for(int i=1;i<6;i++) zz+=texture2D(tC,vv+(uHero-vv)*zk*float(i)).rgb; x=mix(x,zz/6.,smoothstep(.17,.39,rh)*cl); }
+#endif
+
+        vec2 p=(vv-uS.xy)*vec2(asp,1.); float d=length(p),a=atan(p.y,p.x); float fk=uS.z*fV; if(fk>.002){ float pt=.5+.27*sin(a*3.+.6)*sin(a*2.-1.1)+.23*sin(a*5.+2.1); x+=uSC*fk*(exp(-d*d*620.)*2.2+exp(-d*10.)*.95+exp(-d*3.8)*.17*pt+.034/(d*7.+.10)*.7); }          // the glow round the sun: soft and a little uneven, never a line
+        x=grade(x); if(uRet>.01&&uPix<.5){ vec2 o=vec2(2.6*px/uR.x,0.); vec3 e=grade((texture2D(tC,vv+o).rgb+texture2D(tC,vv-o).rgb)*.5+texture2D(tB,vv).rgb*uBl*.75),w=vec3(.299,.587,.114); x=mix(x,max(e+(dot(x,w)-dot(e,w)),0.),.75*uRet); }          /* an old tube: the colour is a little softer than the drawing */
+        if(uBoost>.01&&uPix<.5){ float bl=dot(x,vec3(.3,.59,.11)); vec3 du=bl<.5?mix(vec3(.05,.0,.16),uB,bl*2.):mix(uB,mix(uC,vec3(1.),.45),bl*2.-1.); float ed=smoothstep(.22,.80,rh)*(1.-.75*uFp*hero(vv)); x=mix(x,mix(vec3(bl)*mix(vec3(.62,.50,1.05),vec3(1.05,.98,1.12),bl),du,.72),uBoost*.86*ed); }
+        if(uPix>.5){ }                            /* pixel art: the plain picture. No ink, no dots, no streaks, no flashes of other colours */
+        else if(uToon>.01){
+          float m0=texture2D(tM,vv).a,hm=hero(vv),dc=texture2D(tD,vv).r,z=uNF.x*uNF.y/(uNF.y-dc*(uNF.y-uNF.x)); bool sky=dc>=.99999; float bld=sky?step(m0,.6):0.,land=sky?smoothstep(.95,.92,m0)*smoothstep(.85,.88,m0):0.; /* .9: far land */
+          // printed tone: flat steps, dots in the shade, hatching in the dark
+          float l=dot(x,vec3(.3,.59,.11)); float stp=floor(l*6.+.5)/6.; x*=mix(1.,stp/max(l,.02),.14*(1.-hm*.75)); float dd=dots(uDot,.52); float sh=smoothstep(.50,.10,l)*mix(.80,.55,uNight); float on=smoothstep(-.03,.03,sh*.86-dd)*(1.-.75*land); x=mix(x,x*mix(vec3(.50,.40,.80),vec3(.45,.45,.95),uNight),on*.30*(1.-hm)*cl); /* no dots or hatching on the rider */
+          float ha=fract((gl_FragCoord.x+gl_FragCoord.y)/(uDot*1.25)); x=mix(x,x*.45,step(ha,.42)*smoothstep(.17,.07,l)*.6*(1.-uNight*.6)*(1.-hm)*cl);
+          float hi=sky?smoothstep(.45,.85,l)*.42:smoothstep(.70,.95,l)*.5; x=mix(x,mix(x,vec3(1.),sky?.20:.15),smoothstep(-.03,.03,hi-dots(uDot*1.5,1.1))*(1.-hm)*(1.-land)*(1.-bld)*cl*.45);
+          // ink: depth breaks, wobbling a little like it is redrawn 12 times a second
+          vec2 wk=vec2(v.y*50.,v.x*90.),wob=(sin(wk*2.1+uT12*vec2(17.,23.))+sin(wk*4.7-uT12*vec2(29.,13.)))*.27*px/uR;        /* in soft waves: jumps from one place to the next would look like steps */  vec2 e=(1.25*px+.35)/uR*(1.+.18*uStyle)*mix(1.,mix(.55,1.7,uHs),hm); vec2 o=vv+wob; float s0=1e9,ed=0.,id=m0,mn=dc; 
+#ifdef PHONE
+          const int ND=2; vec2 D[2]; D[0]=vec2(.8,.62); D[1]=vec2(.62,-.8);
+#else
+          const int ND=4; vec2 D[4]; D[0]=vec2(1.,0.); D[1]=vec2(0.,1.); D[2]=vec2(.75,.75); D[3]=vec2(.75,-.75);
+#endif
+          for(int i=0;i<ND;i++){ vec2 a1=o+D[i]*e,b1=o-D[i]*e; float da=texture2D(tD,a1).r,db=texture2D(tD,b1).r; float ia=texture2D(tM,a1).a,ib=texture2D(tM,b1).a; if(da<mn){ mn=da; id=ia; } if(db<mn){ mn=db; id=ib; } ed=max(ed,abs(da+db-2.*dc)); ed=max(ed,step(.3,abs(ia-ib))*step(min(ia,ib),.25)*1e9); }
+          float rel=ed/max(1.-mn,1e-7),th=mix(.055,1.6,smoothstep(.62,.9,id))*mix(1.,mix(5.,1.,uHs),hm); float nearest=uNF.x*uNF.y/(uNF.y-mn*(uNF.y-uNF.x)); float ink=smoothstep(th,th*1.7,rel)*(1.-.98*smoothstep(650.,3900.,nearest))*(1.-.86*smoothstep(.69,.73,id)*smoothstep(.81,.77,id)); /* id .75: birds and ghosts, barely inked */ if(sky&&mn>=.99999){ vec2 f=1.2*px/uR; vec3 w=vec3(.3,.59,.11); float gx=dot(texture2D(tC,vv+vec2(f.x,0.)).rgb-texture2D(tC,vv-vec2(f.x,0.)).rgb,w),gy=dot(texture2D(tC,vv+vec2(0.,f.y)).rgb-texture2D(tC,vv-vec2(0.,f.y)).rgb,w); ink=smoothstep(.20,.48,length(vec2(gx,gy))/(l+.12))*mix(.50,.0,land)*(1.-uWx); float amn=m0; float al=0.; for(int i=0;i<ND;i++){ float q1=texture2D(tM,o+D[i]*e).a,q2=texture2D(tM,o-D[i]*e).a; al=max(al,abs(q1-q2)); amn=min(amn,min(q1,q2)); } ink*=smoothstep(.62,.86,amn); ink=max(ink,smoothstep(.04,.07,al)*step(al,.12)*.10); }
+          x=mix(x,vec3(.035,.012,.085)+uB*.03,ink);
+          x=mix(x,x*(uTint*1.5+.25),smoothstep(.16,.50,r2)*.14*uStyle*.5);
+          if(uImpact>.5){ float g=dot(texture2D(tC,vv).rgb*uExp,vec3(.3,.59,.11)); g=g/(g+.35); float k=step(.40+.24*(dots(uDot*2.2,.52)-.5)*cl,g); if(uImpact>1.5) k=1.-k; x=mix(uImpact>1.5?uB*.85:vec3(.03,.0,.08),uImpact>1.5?vec3(1.):uC,k); if(hm>.5) x=uImpact>1.5?vec3(.03,.0,.08):vec3(1.); if(ink>.5) x=vec3(.03,.0,.08); }
+          x+=(h2(floor(gl_FragCoord.xy/2.)+3.)-.5)*.009*cl*(1.-hm);
+        } else x+=(h2(gl_FragCoord.xy+uT*61.)-.5)*.006*cl;
+        if(fk>.002&&uPix<.5){ vec3 g=flare((v-.5)*vec2(asp,1.),(uS.xy-.5)*vec2(asp,1.))*min(1.,fk*1.15)*2.3*mix(vec3(1.),uSC/max(uSC.r,max(uSC.g,uSC.b)),.55); g*=1.-.80*hero(vv); x=1.-(1.-min(x,1.))*(1.-min(g,.92)); }
+        x*=1.-r2*mix(.42,.95,uNight)*mix(1.,.55,uToon); if(uRet>.01&&uPix<.5){ x=mix(x,vec3(.050,.016,.095)+x*vec3(.97,.965,.93),uRet); float per=max(3.,floor(uR.y/300.)); x*=1.-uRet*mix(.085,.045,uUp)*(.5+.5*cos(gl_FragCoord.y*6.28318/per)); } x=mix(x,vec3(1.),uFlash); gl_FragColor=vec4(x,1.); }`,
+      { tC: t(), tB: t(), tM: t(), tD: t(), uR: { value: new T.Vector2() }, uNF: { value: new T.Vector2(.25, 9000) }, uHero: { value: new T.Vector2(.5, .5) }, uHs: { value: 1 }, uFp: { value: 0 }, uRet: { value: 0 }, uWx: { value: 0 }, uUp: { value: 0 }, uPix: U.uPix, uS: { value: new T.Vector3() }, uSC: { value: new T.Color() }, uA: U.uA, uB: U.uB, uC: U.uC, uTint: U.uA, uT: { value: 0 }, uT12: U.uT12, uSat: { value: 1.16 }, uBl: { value: .30 }, uExp: { value: 1 }, uFlash: { value: 0 }, uSpeed: { value: 0 }, uNight: U.uNight, uToon: U.uToon, uDot: U.uDot, uStyle: U.uStyle, uKick: { value: 0 }, uImpact: { value: 0 }, uGlitch: { value: 0 }, uSmash: { value: 0 }, uBoost: { value: 0 }, uLens: { value: 0 }, tV: t() });
+    this.fin.vertexShader = 'varying vec2 v; varying float fV; uniform sampler2D tV; void main(){ v=uv; fV=texture2D(tV,vec2(.5)).r; gl_Position=vec4(position.xy,0.,1.); }';
+  }
+  // where the sun is in the picture, how strong, how large its disc, how bright it is there (0: do not ask), and the time since the last picture
+  sun(x, y, k, r, lum, dt) { this.fin.uniforms.uS.value.set(x, y, k); const u = this.see.uniforms; u.uP.value.set(x, y, r, lum); u.uE.value = this.first ? 1 : 1 - Math.exp(-dt * 9); }
+  // w, h: how large the world is drawn. W, H: the screen, where that is larger
+  size(w, h, W = w, H = h) {
+    if (W > w && !this.pix.on) this.sharp.size(w, h, W, H); else this.sharp.free(); this.fin.uniforms.uUp.value = this.sharp.low ? 1 : 0;        // sharpening makes the lines of the old screen stronger, so they start out fainter
+    this.first = true; this.small?.dispose(); this.small = null;
+    [this.main, this.b0, ...(this.chain || []), ...(this.ups || [])].forEach(x => x && x.dispose()); const o = { type: T.HalfFloatType, minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false };
+    this.main = new T.WebGLRenderTarget(w, h, { ...o, depthBuffer: true, samples: this.ms ?? (LITE ? 0 : 4) }); this.main.depthTexture = new T.DepthTexture(w, h, T.UnsignedIntType); this.b0 = new T.WebGLRenderTarget(w, h, o); this.w = w; this.h = h; this.chain = []; this.ups = [];
+    for (let i = 0; i < this.N; i++) { const q = i + (LITE ? 2 : 1), a = Math.max(2, w >> q), b = Math.max(2, h >> q); this.chain.push(new T.WebGLRenderTarget(a, b, o)); this.ups.push(new T.WebGLRenderTarget(a, b, o)); }
+  }
+  pass(m, t) { this.q.material = m; this.r.setRenderTarget(t); this.r.render(this.sc, this.cam); }
+  // shift: how far the render origin moved since the last frame
+  render(cam, shift, blurK) {
+    const B = this.blur.uniforms, vp = new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); if (this.first || shift.lengthSq() > 128 * 128) { this.prev.copy(vp); this.first = false; }
+    else if (shift.lengthSq()) this.prev.multiply(new T.Matrix4().makeTranslation(shift.x, shift.y, shift.z)); B.uInv.value.copy(vp).invert(); B.uPrev.value.copy(this.prev); this.prev.copy(vp); B.tC.value = this.main.texture; B.tD.value = this.main.depthTexture; B.uR.value.set(this.w, this.h); B.uK.value = blurK; const useBlur = this.blurOn && blurK > .001, one = useBlur ? this.b0 : this.main; if (useBlur) this.pass(this.blur, this.b0);
+    let src = one; this.chain.forEach((t, i) => { const d = this.down.uniforms; d.tC.value = src.texture; d.uP.value.set(1 / src.width, 1 / src.height); d.uF.value = i ? 0 : 1; this.pass(this.down, t); src = t; });
+    for (let i = this.N - 2; i >= 0; i--) { const u = this.up.uniforms; u.tC.value = src.texture; u.tB.value = this.chain[i].texture; u.uP.value.set(1 / src.width, 1 / src.height); this.pass(this.up, this.ups[i]); src = this.ups[i]; }
+    { const u = this.see.uniforms; u.tM.value = this.main.texture; u.tD.value = this.main.depthTexture; u.tO.value = this.eye[0].texture; u.uR.value.set(this.w, this.h); this.pass(this.see, this.eye[1]); this.eye.reverse(); }
+    const F = this.fin.uniforms; F.tV.value = this.eye[0].texture; F.tC.value = one.texture; F.tB.value = src.texture; F.tM.value = this.main.texture; F.tD.value = this.main.depthTexture; F.uR.value.set(this.w, this.h); if (!this.pix.on) { if (!this.sharp.low) return this.pass(this.fin, null); this.pass(this.fin, this.sharp.low); return this.sharp.run((m, t) => this.pass(m, t)); }
+    const k = this.pixK || 2; this.small ||= new T.WebGLRenderTarget(this.w, this.h, { minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false }); this.pass(this.fin, this.small); const Pu = this.pix.m.uniforms; Pu.tC.value = this.small.texture; const o = k > 2 ? 2 / 3 : .5; Pu.uP.value.set(o / this.w, o / this.h); this.pass(this.pix.m, null);
+  }
+}

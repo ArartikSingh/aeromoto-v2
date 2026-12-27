@@ -1,0 +1,337 @@
+// The journey out of this world: through a portal, down the road in space, between two worlds, out into the dark, through
+// a black hole, and down out of the sky of a green world. Every place runs on into the next: nothing is ever cut.
+import * as T from '../vendor/three.module.min.js';
+import { U, LITE } from './shared.js';
+import { realm, wave, grown, height, surf, solid, seaAt, citiesNear, cityMask, raw, setHill, knoll, peakAt, biome, towerAt, dreamsNear } from './terrain.js';
+import { fireNoise } from './boom.js';
+import { Spire, SIZE as TOWER, REACH } from './spire.js';
+import { Giant } from './giant.js';
+import { Slam } from './slam.js';
+import { climb } from './climb.js';
+import { SkyRoad } from './skyroad.js';
+import { Night, LIGHT } from './night.js';
+import { Deep, GLOW } from './deep.js';
+import { SpaceSky, BlackHole, Tesseract, BluePlanet, Worlds, Clash, Blast, HIT, BLOW, WAVE } from './cosmos.js';
+import { SpaceRoad, Traffic, Meteors, road, PER, HOLE as MISSING } from './space.js';
+import { Crush } from './crush.js';
+import { setPath } from './path.js';
+import { Warp } from './warp.js';
+const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), clamp = (x, a, b) => x < a ? a : x > b ? b : x, lerp = (a, b, t) => a + (b - a) * t, pick = a => a[Math.random() * a.length | 0], ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const C = (r, g, b) => new T.Color().setRGB(r, g, b);
+const AIR = { space: { sun: v(-.60, .60, .52).normalize(), c: C(2.6, 2.3, 1.9), amb: C(.26, .40, .52), gnd: C(.08, .22, .28), zen: C(.0012, .0012, .003), mid: C(.002, .010, .016), hor: C(.004, .042, .050), night: .12, gold: 0, glow: .25, exp: 1.05, sat: 1.14, bloom: .24 },
+  tess: { sun: v(.25, .55, .80).normalize(), c: C(2.3, 1.45, .62), amb: C(.44, .31, .17), gnd: C(.08, .17, .38), zen: C(.10, .05, .02), mid: C(.45, .24, .07), hor: C(.05, .22, .62), night: .12, glow: .2, exp: 1.0, sat: 1.10, bloom: .26 },
+  bliss: { sun: v(-.46, .64, .30).normalize(), c: C(2.75, 2.5, 2.0), amb: C(.30, .50, .82), gnd: C(.12, .34, .04), zen: C(.0015, .035, .36), mid: C(.006, .19, .95), hor: C(.30, .72, 1.12), night: 0, glow: .5, exp: .98, sat: 1.20, bloom: .13 } };
+const HEAT = { c: C(4.6, 1.5, .42), amb: C(.62, .24, .12), gnd: C(.70, .20, .04) }, DIM = { c: C(1.15, 1.25, 1.5), amb: C(.10, .13, .19), gnd: C(.03, .04, .06) };       // between the worlds, and out in the dark
+// nothing to stand on
+Object.assign(AIR, LIGHT, { under: GLOW });
+const VOID = { height: () => -1e5, normal: (x, z, e, o) => o.set(0, 1, 0), boost: () => 0, dirt: () => 0, spot: (x, z) => ({ x, z }), turn: () => 0, hold() { } };
+const UP = v(0, 1, 0), EX = v(1, 0, 0), AHEAD = v(0, 0, -1), q1 = new T.Quaternion(), q2 = new T.Quaternion(), q3 = new T.Quaternion(), E1 = new T.Euler(), ease = (r, dt) => 1 - Math.exp(-r * dt), turnY = a => new T.Quaternion().setFromAxisAngle(UP, a), turnX = a => new T.Quaternion().setFromAxisAngle(EX, a);
+// when things happen. SQUEEZE: seconds between the two worlds. After the blast: when the black hole starts, and how long it pulls. SHAFT: seconds in the tesseract before its far end opens
+const GATE_Z = -40, SQUEEZE = 30, END = BLOW + 15.5, HOLE = END + 4.5, PULL = 11, SHAFT = 11.5, EXIT = 3.4, HIGH = 1050;
+const CLOUD = [[1500, 700, 900, 1700], [2500, 650, 1200, 2100], [3600, 560, 1500, 2000], [4700, 480, 1700, 1700], [1900, 1500, 1500, 2100], [2900, 1450, 1700, 2300], [3900, 1150, 2000, 1900], [1600, 2350, 1900, 1900], [2500, 2450, 2100, 2200], [3300, 2050, 2200, 1800], [1700, 3200, 2300, 1700], [2400, 3350, 2500, 1500], [1100, 300, -300, 900], [2100, 300, 100, 1200]];      // metres to the left of the tower, up, behind it, and how wide
+const DROP = 14;                                                                     // so many metres before the spot you still fall forward
+const FRONT = 2.0;                                                                   // the landing is seen from the front, a little to the side: this far round from the opening picture
+const VIEW = { x: -6.0, y: 3.9, z: 11.4, pitch: -.055, fov: 50 };                     // the camera of the opening picture of the green world
+const HUES = [[.30, .75, 1.6], [1.6, .42, .16], [1.35, 1.0, .55], [.35, 1.3, 1.25], [1.1, .40, 1.6], [1.6, .70, .30]];
+const still = b => { b.grounded = true; b.air = 0; b.roll = 0; b.steer = 0; b.boosting = false; b.hip.p.copy(b.p); b.chest.p.copy(b.p).add(UP); b.hip.v.copy(b.vel); b.chest.v.copy(b.vel); };
+
+// ---- the free eye: with no bike to follow, the camera hangs behind the rider at an attitude of its own ----
+class Eye {
+  constructor() { this.k = 0; this.q = new T.Quaternion(); this.off = v(); this.rest = v(0, .75, 5.2); this.fov = 66; this.out = 0; }
+  // take over from wherever the camera is at this moment, so nothing jumps
+  grab(cam, org, p) { this.q.copy(cam.quaternion); this.off.copy(cam.position).add(org).sub(p).applyQuaternion(q1.copy(this.q).invert()); this.fov = cam.fov; this.k = 1; this.out = 0; this.wide = 0; this.rest.set(0, .75, 5.2); }
+  step(dt, tall) { if (!this.k) return; this.off.lerp(this.rest, ease(.8, dt)); this.fov = lerp(this.fov, this.wide || (tall ? 86 : 68), ease(.7, dt)); if (this.out) this.k = Math.max(0, this.k - dt / this.out); }
+}
+
+// ---- without the bike. b.free takes over from the wheels: falling, getting up, or walking ----
+// mode: 'loose' thrown away by the blast, then drifting. 'deep' down the shaft. 'sky' out of the sky of the green world
+class Fall {
+  constructor(trip) { this.kind = 'fall'; this.trip = trip; this.mode = 'loose'; this.t = 0; this.wild = 1; this.x = this.y = this.vx = this.vy = 0; this.w = v(3.0, .8, 1.5); this.look = v(0, 0, -1); this.bank = 0; this.grip = 1; }
+  to(mode) { this.mode = mode; this.t = 0; this.x = this.y = 0; }
+  move(dt, b) {
+    this.t += dt; const I = b.input, eye = this.trip.eye, fx = clamp(I.fx || 0, -1, 1), fy = clamp(I.fy || 0, -1, 1), t = this.t;
+    if (this.mode === 'loose') {
+      // the tumbling dies down to a slow turn; steering turns your head and body, with nothing to stop you but yourself
+      this.wild = lerp(this.wild, .12, ease(.4, dt)); const l = this.w.length(); this.w.multiplyScalar(Math.max(.15, l * Math.exp(-.62 * dt)) / l); b.q.premultiply(q1.setFromAxisAngle(q3v.copy(this.w).normalize(), this.w.length() * dt));
+      const k = ss(1.6, 4.2, t) * this.grip; this.vx = lerp(this.vx, -fx * 1.25 * k, ease(1.7, dt)); this.vy = lerp(this.vy, fy * .95 * k, ease(1.7, dt)); const e = eye.q, y = this.vx * dt, x = this.vy * dt; q2.setFromAxisAngle(q3v.set(0, 1, 0).applyQuaternion(e), y); q3.setFromAxisAngle(q3v.set(1, 0, 0).applyQuaternion(e), x); q2.multiply(q3); e.premultiply(q2).normalize(); b.q.premultiply(q3.identity().slerp(q2, .8)).normalize();
+      b.vel.multiplyScalar(Math.exp(-.55 * dt)); b.p.addScaledVector(b.vel, dt);
+    } else if (this.mode === 'deep') {
+      this.wild = lerp(this.wild, .15, ease(.5, dt)); const Q = this.trip.turn; this.vx += (fx * 26 - this.x * 5 - this.vx * 2.2) * dt; this.vy += (fy * 20 - this.y * 5 - this.vy * 2.2) * dt; const dx = this.vx * dt, dy = this.vy * dt; this.x += dx; this.y += dy; b.vel.set(this.vx, this.vy, -55).applyQuaternion(Q); b.p.addScaledVector(b.vel, dt);
+      this.bank = lerp(this.bank, -this.vx * .06 + Math.sin(t * .42) * .5, ease(1.6, dt)); q1.setFromEuler(E1.set(-.42 + Math.sin(t * .7) * .16 - this.vy * .05, this.vx * -.05, this.bank, 'YXZ')).premultiply(Q); b.q.slerp(q1, ease(1.4, dt));
+    } else {
+      // belly to the ground, arms out. A little steering, and slower close to the grass
+      const g = height(b.p.x, b.p.z), up = b.p.y - g, near = ss(420, 60, up), feet = ss(74, 18, up), vy = lerp(96, 124, near), vz = lerp(46, 40, near); this.wild = lerp(this.wild, .25 + .75 * near, ease(1, dt)); this.vx = lerp(this.vx, fx * 34, ease(1.4, dt)); b.vel.lerp(q3v.set(this.vx, -vy, -vz - fy * 12), ease(t < 2 ? .9 : 2.2, dt)); b.p.addScaledVector(b.vel, dt); this.bank = lerp(this.bank, -this.vx * .022 + Math.sin(t * .8) * .08, ease(2.5, dt));
+      q1.setFromEuler(E1.set(-1.36 + .30 * near + Math.sin(t * 1.1) * .05, this.vx * -.010, 0, 'YXZ')).multiply(q2.setFromAxisAngle(UP, -this.bank)); b.q.slerp(q1, ease(1.5, dt)); if (feet > 0) { this.wild *= 1 - feet; b.q.slerp(q2.setFromAxisAngle(q3v.set(1, 0, 0), -.45), ease(16 * feet, dt)); } this.up = up; if (up < 1.2) { b.p.y = g + .55; this.trip.touchdown(); }
+    }
+    this.look.copy(AHEAD).applyQuaternion(eye.q).setY(0); if (this.look.lengthSq() < .01) this.look.copy(AHEAD); this.look.normalize(); still(b);
+  }
+}
+const q3v = v();
+// down out of the sky at full speed: one knee, one foot and a fist in the ground. Holds it, looks up, and stands
+const HOLD = 1.75, RISE = 1.35;
+class Down {
+  constructor(b, yaw) { this.kind = 'down'; this.t = 0; this.yaw = yaw; this.sp = 0; this.up = 0; this.gaze = 0; this.sink = 1; this.sv = 0; }
+  move(dt, b) {
+    // sink: how deep the blow presses you into the pose; it springs back once and settles
+    this.t += dt; const n = Math.max(1, Math.ceil(dt * 120)); for (let i = 0; i < n; i++) { this.sv += (-this.sink * 190 - this.sv * 17) * dt / n; this.sink += this.sv * dt / n; } this.gaze = ss(.75, 1.7, this.t); this.up = clamp((this.t - HOLD) / RISE, 0, 1);
+    b.p.y = lerp(b.p.y, height(b.p.x, b.p.z) + .55, ease(60, dt)); b.vel.set(0, 0, 0); b.q.setFromAxisAngle(UP, this.yaw); still(b); if (this.up >= 1) { b.free = new Walk(b, b.p.x, b.p.z, this.yaw); b.events.push({ t: 'up' }); }
+  }
+}
+class Walk {
+  constructor(b, x, z, yaw) { this.kind = 'foot'; Object.assign(this, { yaw, sp: 0, ph: 0, turn: 0, push: 0, vy: 0, airK: 0, jump: false, was: 0, t: 0 }); b.p.set(x, surf(x, z, b.p.y) + .55, z); b.vel.set(0, 0, 0); b.q.setFromAxisAngle(UP, yaw); still(b); }
+  move(dt, b) {
+    this.t += dt; const I = b.input, fy = clamp(I.fy || 0, -1, 1), fx = clamp(I.fx || 0, -1, 1), run = I.boost ? 1 : 0, want = fy > 0 ? fy * (run ? 7 : 1.9) : fy * 1.1, s0 = this.sp; this.sp = lerp(this.sp, want, ease(want > this.sp ? 3.2 : 6, dt)); this.push = clamp((this.sp - s0) / Math.max(dt, .001) * .06, -.6, 1); this.turn = lerp(this.turn, fx, ease(7, dt)); this.yaw -= this.turn * (2.5 - .10 * Math.abs(this.sp)) * dt;
+    const fX = -Math.sin(this.yaw), fZ = -Math.cos(this.yaw); let nx = b.p.x + fX * this.sp * dt, nz = b.p.z + fZ * this.sp * dt; const wall = (x, z) => { const T1 = towerAt(x + fX * .5 * Math.sign(this.sp), z + fZ * .5 * Math.sign(this.sp), b.p.y); return T1 && b.p.y < T1.roof || wave.spire && wave.r < 0 && !(climb.on && climb.top(x, z, b.p.y) > -1e8) && Math.hypot(x - wave.spire.x, z - wave.spire.z) < REACH - 200 || seaAt(x + fX * 1.2 * Math.sign(this.sp), z + fZ * 1.2 * Math.sign(this.sp)) > .3; }; if (wall(nx, nz)) { if (!wall(nx, b.p.z)) nz = b.p.z; else if (!wall(b.p.x, nz)) nx = b.p.x; else { nx = b.p.x; nz = b.p.z; this.sp *= .5; } }
+    b.p.x = nx; b.p.z = nz; const g = surf(nx, nz, b.p.y) + .55; if (I.preload && !this.jump && !this.was) { this.jump = true; this.vy = 6.4; b.events.push({ t: 'hop' }); } this.was = I.preload;
+    if (this.jump) { this.vy -= 13 * dt; b.p.y += this.vy * dt; if (b.p.y <= g) { b.p.y = g; this.jump = false; b.events.push({ t: 'step', k: 1.6 }); } } else b.p.y = lerp(b.p.y, g, ease(26, dt)); this.airK = lerp(this.airK, this.jump ? 1 : 0, ease(10, dt));
+    const p0 = this.ph, a = Math.abs(this.sp); this.ph += dt * (a > .05 ? 6.28318 * a / b.moves.stride(a) : 0) * Math.sign(this.sp || 1); if (!this.jump && Math.floor(this.ph / Math.PI) !== Math.floor(p0 / Math.PI)) b.events.push({ t: 'step', k: .4 + a * .08 });
+    b.vel.set(fX * this.sp, this.jump ? this.vy : 0, fZ * this.sp); b.q.setFromAxisAngle(UP, this.yaw); b.wet = b.sand = 0; b.inside = 0; still(b);
+  }
+}
+
+export class Trip {
+  // h: what the game lends us: bike, near, flash, shake, add, word, slam, note, snd, fx, ring and so on
+  constructor(h) { this.h = h; this.dusk = new Night(h); this.dusk.trip = this; this.deep = new Deep(h); this.deep.trip = this; this.quake = null; this.where = 'earth'; this.t = 0; this.built = false; this.mix = 1; this.eye = new Eye(); this.turn = new T.Quaternion(); this.sq = this.bang = null; this.exit = 1; this.stop = 0; this.park = null; this.fresh = 9; this.asks = ['', '']; }
+  // away: the hill is not there at all. green: the hill is there but everything on it is still asleep under the grass
+  get AIR() { return AIR; }
+  get on() { return this.where === 'space' || this.where === 'tess' || this.dusk.on || this.where === 'under'; }
+  get green() { return this.where === 'bliss'; }
+  get walking() { return this.h.bike.free?.kind === 'foot'; }
+  // how much of the sun still flares into the camera
+  get glare() { return this.where === 'tess' || this.where === 'under' ? 0 : this.where !== 'space' ? 1 : this.bang !== null ? 0 : .5 * (1 - ss(1, 6, this.sq || 0)); }
+  get mute() { return this.bang !== null; }               // out in the dark: no words, no numbers, no sound
+  get booms() { return [this.boom, ...this.cl.map(c => c.o)].map(o => o.boom); }
+  build() { for (const _ of this.parts()); }
+  // built piece by piece, so that it can be spread over many pictures
+  *parts() {
+    if (this.built) return; const h = this.h; this.farX = new T.Scene(); this.sky = new SpaceSky(this.farX); this.sky.visible = false; yield* fireNoise(); yield; this.worlds = new Worlds(this.farX, 8); yield; this.cl = [0, 1, 2].map(() => ({ o: new Clash(this.farX), axis: v(1, 0, 0), pos: v() })); this.near8 = [...Array(8)].map(() => ({ pos: v() })); yield; this.boom = new Blast(this.farX); this.boom.visible = false; yield; this.hole = new BlackHole(this.farX); this.warp = new Warp(this.farX); yield; this.tess = new Tesseract(h.near); this.shaft(); this.blue = new BluePlanet(h.farS); this.none = new T.Scene(); yield; this.title = new Giant(h.near); yield; h.ready(this.title.m, true); this.slam = new Slam(h.near); h.ready(this.slam.m, true); h.tower().then(d => { if (d) { this.spire = new Spire(h.near, h.farS, d); h.ready(this.spire.m); if (d.road) { climb.load(d.road); this.way = new SkyRoad(h.near, h.farS, this.spire.u.uCO); h.ready(this.way.m); } this.setTower(); this.show(); } }); this.gold = new T.Scene(); this.gold.add(new T.Mesh(new T.SphereGeometry(5e3, 16, 10), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, vertexShader: 'varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec3 d; void main(){ vec3 n=normalize(d); float b=step(.6,fract(n.y*5.+n.x*3.)); gl_FragColor=vec4(mix(vec3(.10,.32,.95),vec3(.95,.55,.18)*(.5+b),smoothstep(-.9,-.2,n.z)),1.); }' }))); yield; this.crush = new Crush(h.near); this.crush.visible = false; yield; this.road = new SpaceRoad(h.near); this.road.visible = false; yield; this.cars = new Traffic(h.near); this.cars.visible = false; yield; this.met = new Meteors(h.near); this.built = true; this.show();
+  }
+  // the shaft can point anywhere (it starts the way you were looking in the black hole, and ends pointing down at the green
+  // world), and its back wall stands 720 m away, in front of the land below, so only the open end shows that land
+  shaft() {
+    const uTurn = this.uTurn = { value: new T.Matrix3() }; this.tess.mesh.renderOrder = 30; this.tess.lattice.renderOrder = 31; for (const m of [this.tess.mesh, this.tess.lattice]) { const s = m.material; s.uniforms.uTurn = uTurn; if (m === this.tess.mesh) s.vertexShader = 'uniform mat3 uTurn;' + s.vertexShader.replace('*mat3(viewMatrix);', '*mat3(viewMatrix)*uTurn;').replace('gl_Position=vec4(position.xy,.9999998,1.);', 'vec4 bk=projectionMatrix*vec4(0.,0.,-720.,1.); gl_Position=vec4(position.xy,bk.z/bk.w,1.);'); else s.vertexShader = 'uniform mat3 uTurn;' + s.vertexShader.replace('mat3(viewMatrix)*eye', 'mat3(viewMatrix)*(uTurn*eye)'); if (!/uTurn;[^]*uTurn/.test(s.vertexShader)) console.error('the shaft cannot turn'); }
+  }
+  show() { const s = this.where === 'space', road = s && !this.lost; if (!this.built) return; this.hole.visible = s && this.bang !== null && this.bang > HOLE; this.boom.visible = s && this.bang !== null && this.bang < END; this.tess.visible = this.where === 'tess' || this.where === 'bliss' && this.exit < 1; this.blue.visible = false; if (this.spire) this.spire.visible = this.where === 'bliss' || this.where === 'grow'; if (this.way) this.way.visible = this.where === 'bliss' || this.where === 'grow'; this.sky.visible = s; this.worlds.visible = s; for (const c of this.cl) c.o.visible = s && !!c.on; this.road.visible = this.cars.visible = road; this.met.visible = s; this.crush.visible = s && this.sq !== null && this.sq > .34; }
+  // the light of the place we are in, written over the light of the hill
+  light() { const A = AIR[this.where === 'grow' ? 'bliss' : this.where]; if (!A) return null; const k = this.where === 'grow' ? 1 - this.mix : 1; if (k < 1) { U.uSun.value.lerp(A.sun, k).normalize(); U.uSunC.value.lerp(A.c, k); for (const [u, q] of [['uAmb', 'amb'], ['uGnd', 'gnd'], ['uZen', 'zen'], ['uMid', 'mid'], ['uHor', 'hor']]) U[u].value.lerp(A[q], k); for (const u of ['uNight', 'uGold']) U[u].value *= 1 - k; U.uGlow.value = lerp(U.uGlow.value, A.glow, k); return A; }
+    U.uSun.value.copy(A.sun); U.uSunC.value.copy(A.c); for (const [u, k] of [['uAmb', 'amb'], ['uGnd', 'gnd'], ['uZen', 'zen'], ['uMid', 'mid'], ['uHor', 'hor']]) U[u].value.copy(A[k]); U.uNight.value = A.night; U.uGold.value = 0; U.uGlow.value = A.glow;
+    if (this.where === 'tess') { const d = 1 - ss(1, 5, this.t); for (const [u, k] of [['uSunC', 'c'], ['uAmb', 'amb'], ['uGnd', 'gnd']]) U[u].value.lerp(DIM[k], d); return A; }
+    if (this.where === 'space') { const s = this.bang, h = s === null ? this.sq === null ? 0 : ss(14, 30, this.sq) * .42 : Math.exp(-s * .42), d = s === null ? 0 : ss(2, 9, s); for (const [u, k] of [['uSunC', 'c'], ['uAmb', 'amb'], ['uGnd', 'gnd']]) U[u].value.lerp(DIM[k], d).lerp(HEAT[k], h); A.bloom = lerp(.24, .10, Math.max(d, this.sq === null ? 0 : ss(12, 30, this.sq) * .6)); } return A; }
+
+  // ---- through the portal ----
+  // everything out there is laid out before you arrive, so it can already be seen through the window of the portal
+  stage() { this.build(); if (this.staged) return; this.staged = true; road.end = -1e9; this.lay(GATE_Z); this.cars.start(GATE_Z); this.met.clear(); this.warp.clear(); this.road.u.uEat.value = 0; this.sq = this.bang = null; this.lost = false; for (const c of this.cl) { c.on = false; c.o.visible = false; } }
+  // how a place on the hill side of a portal matches one on the space side. side: +1 when coming from uphill
+  door(g, side) { const Q = turnY(road.yaw(GATE_Z) + (side < 0 ? Math.PI : 0)), from = v(g.x, g.y - 7.2, g.z), to = v(road.at(10.8, GATE_Z).x, road.y(GATE_Z) + road.bank(GATE_Z) * 10.8, GATE_Z); return { Q, from, to, map: p => p.clone().sub(from).applyQuaternion(Q).add(to) }; }
+  // the bike is past the ring and still on the hill's grass, but what we see it on is already the road
+  settleDoor(D, k) { const b = this.h.bike, p = D.map(b.p), g = road.height(p.x, p.z); if (g > -9e4) D.to.y += (g + (b.p.y - surf(b.p.x, b.p.z, b.p.y)) - p.y) * k; }
+  // what can be seen through the window of a portal, by a camera and from a middle point of its own
+  peek(D, cam, org, dt, draw) {
+    const b = this.h.bike, was = this.where; this.where = 'space'; this.ov = { org, cam }; this.show(); const e = { p: D.map(b.p), vel: b.vel.clone().applyQuaternion(D.Q), q: D.Q.clone().multiply(b.q), grounded: b.grounded, crashed: true };
+    setPath(e.p.z); this.road.update(e, org, v(0, 0, -1).applyQuaternion(e.q)); this.cars.update(dt, e, org, null); this.met.update(dt, org); draw(this.light()); this.where = was; this.ov = null; this.show();
+  }
+  toSpace(gate = null, side = 1, D = gate && this.door(gate, side)) {
+    const h = this.h, b = h.bike; this.stage(); this.staged = false; h.leave(); this.ask(); this.unpark(); this.from = { x: b.p.x, z: b.p.z }; const good = D && !b.free && !b.suit && !b.crashed && b.kind === 'bike' && !b.aboard; this.where = 'space'; this.t = 0; this.fresh = 0; this.next = 7; this.inc = [[12, 1, 1], [25, 2, -1], [38, 3, 1]]; this.finAt = 48; this.spot = this.hunt = null; this.loose = null; this.stop = 0; wave.r = 1e9; wave.dream = false; b.top = 86; realm.on = road;
+    if (good) { for (const o of [b, b.hip, b.chest]) o.p.copy(D.map(o.p)); for (const o of [b.vel, b.hip.v, b.chest.v, b.w, b.gn]) o.applyQuaternion(D.Q); b.q.premultiply(D.Q).normalize(); const e = road.e(b.p.x, b.p.z), x = clamp(e, 2.2, 19.4) - e; if (x) for (const o of [b, b.hip, b.chest]) o.p.x += x; Object.assign(b, { wet: 0, sand: 0, inside: 0, pad: 0, ground: road.height(b.p.x, b.p.z) }); h.arrive(true); h.carry(D); }
+    else { const s = clamp(b.vel.length(), 40, 80); b.free = null; b.suit = null; this.place(GATE_Z, s); h.arrive(false); }
+    this.show(); h.place('space', 'Space road', 'Dodge the traffic, or smash through it'); h.snd.play('jet', .5, .8);
+  }
+  // the planets of this stretch. Each teleports in at its own moment, then stands still: the road comes towards it, passes low over some, and leaves it behind
+  lay(z0) {
+    const at = (when, type, dz, side, gap, r, dy, spin = 1) => { const z = z0 + dz, x = road.cx(z) + side * (r * Math.sqrt(Math.max(0, 1 - dy * dy)) + gap); return { when, type, r, spin, w: v(x, road.y(z) + dy * r, z), on: false, gone: false }; };
+    this.list = [at(.9, 0, -1750, 1, 420, 3000, -.34), at(4.6, 1, -3050, -1, 170, 1050, -.10, 1.5), at(2.1, 2, -23000, -1, 5600, 5600, .55, .6), at(3.4, 3, -14500, 1, 6200, 1250, 2.4), at(6.4, 4, -3650, 1, 260, 620, .45, 1.2), at(5.5, 5, -2300, -1, 2300, 460, 1.9, 2)]; this.z0 = z0;
+  }
+  seen(w) { return v().copy(w).sub(this.ov?.org || this.h.org()).sub((this.ov?.cam || this.h.cam()).position); }
+  // one world comes in out of nothing
+  beam(w, r, type, done, loud = 1) { const h = this.h, at = typeof w === 'function' ? w : () => this.seen(w), big = clamp(r / Math.max(1, at().length()) * 1.6, .15, 1) * loud; this.warp.fire(at, r, HUES[type % 6], () => { done(); h.flash(.42 * big); h.kick(.5 * big); h.shake(.5 * big); h.snd.play('wreck', .5 * big, .55); }); h.snd.play('ignite', .55 * big, .6); h.snd.play('whoosh', .5 * big, .55); }
+  place(z, speed, e = 10.8) { const b = this.h.bike, p = road.at(e, z); b.reset(p.x, z, road.yaw(z), speed); this.h.settle(); }
+  respawn() { if (this.deep.on) return this.deep.again(); if (this.dusk.where) return this.dusk.again(); const b = this.h.bike, z = road.safe(b.p.z + 6), n = b.boost; this.place(z, 44); b.boost = Math.max(.6, n); for (const c of this.cars.cars) if (!c.hit && Math.abs(c.z - z) < 70 && c.dir > 0) this.cars.put(c, z - 500 - Math.random() * 300); }
+  // through the crater into the underworld, and out of the volcano further down the hill
+  toUnder() {
+    const b = this.h.bike, q = this.quake; if (!this.deep.ready || this.where !== 'earth') return; const at = q.at || { x: b.p.x, z: b.p.z }, out = q.find({ x: at.x, z: at.z - 285 }, 0, 200, 900) || at; this.h.leave(); this.ask(); this.unpark(); this.stop = 0; const k = q.uV.value; q.stop(); this.where = 'under'; this.fresh = 0; this.deep.dive({ x: b.p.x, z: b.p.z }, out); q.uV.value = Math.max(k, 1); this.show();
+  }
+  under(dt, playing) { this.deep.ride(dt, playing); }
+  // down into the sea and out into the night
+  toTube() { const b = this.h.bike; if (!this.dusk.ready || this.where !== 'earth') return; this.h.leave(); this.ask(); this.unpark(); this.stop = 0; this.dusk.from = { x: b.p.x, z: b.p.z }; this.where = 'tube'; this.fresh = 0; this.dusk.dive(); this.show(); }
+  tube(dt, playing) { this.dusk.sail(dt, playing); if (this.dusk.where === 'night') { this.where = 'night'; this.fresh = 0; } }
+  night(dt, playing) { this.dusk.drive(dt, playing); }
+  back(dt, playing) { this.dusk.t += dt; this.dusk.run(playing); }
+  home() {
+    climb.off(); this.flying = null; if (this.dusk.where || this.dusk.tail) this.dusk.end(); if (this.deep.on) this.deep.end(); if (this.quake) { this.quake.stop(); this.quake.cover = undefined; this.quake.white = this.quake.uV.value = 0; }
+    this.unpark(); this.stop = 0; this.staged = false; if (this.where === 'earth') { if (this.h.bike.free) { this.h.bike.free = null; this.h.wander(false); this.ask(); } return; } this.where = 'earth'; realm.on = null; wave.r = 1e9; wave.keep = wave.start = wave.spire = null; U.uGW.value.z = 0; this.h.earth().ground.homes = null; wave.dream = false; this.sync(); this.stopFill?.(); this.h.bike.top = 58; this.h.bike.free = null; this.loose = null; this.sq = this.bang = null; this.lost = false; this.exit = 1; this.eye.k = 0; this.warp.clear(); this.h.snd.cut(); this.h.snd.hush(1, 1, .3); this.h.dark(false); this.show(); this.ask(); this.h.wander(false); this.h.arrive(); }
+  sync() { this.h.earth().far.bankK = this.where === 'bliss' ? 1 : this.where === 'grow' ? 1 - this.mix : 0; U.uWave.value = wave.r; U.uWC.value.set(wave.x, wave.z); }
+  ask(a = '', b = '') { [a, b].forEach((x, i) => { if (this.asks[i] !== x) { this.asks[i] = x; this.h.prompt(x || null, i); } }); }
+  // rides itself: keeps a lane, goes round what is in the way
+  auto(I) {
+    if (this.deep.on) return this.deep.pilot(I); if (this.dusk.where) return this.dusk.pilot(I);
+    if (this.h.bike.free) { const w = this.walking, s = this.bang; return Object.assign(I, { steer: 0, gas: 0, brake: 0, lean: 0, side: 0, boost: false, preload: false, trick: null, fy: w && this.h.bike.free.t > 2 ? 1 : s > 9 ? Math.sin(s * .31) * .25 : 0, fx: w ? Math.sin(this.t * .3) * .12 : s > 9 ? Math.sin(s * .42) * .55 : 0 }); }
+    const b = this.h.bike, z = b.p.z, e = road.e(b.p.x, z), s = b.vel.length(); if (this.lane === undefined || (this.think = (this.think || 0) - 1) < 0) { this.think = 24; const m0 = ((-z % PER) + PER) % PER, tight = m0 > 40 && m0 < MISSING[1], L3 = tight ? [-6.2, 0, 6.2] : [4.2, 10.8, 17.4], free = L3.map(l => { let g = 400; for (const c of this.cars.cars) if (!c.hit && Math.abs(c.e - l) < 3 && c.z < z && z - c.z < g) g = z - c.z; return g - Math.abs(l - e) * 6; }); this.lane = L3[free.indexOf(Math.max(...free))]; }
+    const la = Math.max(20, s * .8), p = road.at(this.lane, z - la), f = v(0, 0, -1).applyQuaternion(b.q); let a = Math.atan2(p.x - b.p.x, la) - Math.atan2(f.x, -f.z); a = Math.atan2(Math.sin(a), Math.cos(a)); Object.assign(I, { steer: clamp(a * 2.2, -1, 1), gas: s < 70 ? 1 : .2, brake: 0, boost: false, preload: false, side: 0, lean: 0, trick: null });
+  }
+  update(dt, playing) {
+    this.wake?.(); this.quake?.step(dt, this.h.bike, playing, this.where === 'earth'); this.fresh += dt; this.eye.step(dt, this.h.cam().aspect < 1); this.warp?.step(dt); if (this.where === 'earth') return playing && this.afoot(dt); this.sync(); if (this.where !== 'space') return this[this.where === 'tess' ? 'inside' : this.where](dt, playing);
+    const h = this.h, b = h.bike, p = b.p; this.t += dt; const t = this.t; if (this.bang !== null) return this.drift(dt); for (const q of this.list) if (!q.on && !q.gone && t > q.when) { q.on = 1; this.beam(q.w, q.r, q.type, () => q.on = 2); }
+    if (playing && (this.sq !== null || t > this.finAt && p.z < this.z0 - 4450 || t > 76)) { this.squeeze(dt); if (this.bang !== null) return; }
+    if (p.y < road.y(p.z) - 48 && !b.crashed) { h.flash(.8); h.slam('Lost in space', 'Back on the road', 'bad'); h.snd.play('whoosh', .6, .7); return this.respawn(); }
+    if (!playing) return;
+    // meteors: some hit the road just ahead, most cross the sky
+    if (this.sq === null && (this.next -= dt) < 0) { this.next = lerp(3.6, 2.2, clamp(t / 60, 0, 1)) * (.6 + .8 * Math.random()); if (Math.random() < .24) { const w = 1.9 + Math.random() * .5, sd = road.e(p.x, p.z) < 0 ? -1 : 1; this.met.aim(clamp(sd * (4 + 14 * Math.random()), -18, 18), p.z + Math.min(b.vel.z, -30) * (w + .05 + Math.random() * .5), w, 1.4 + Math.random() * 1.1); } for (let i = 0; i < 1 + Math.random() * 3; i++) this.met.pass(b); }
+    // worlds run into each other: first one pair far off, then two at once, then three
+    while (this.inc.length && t > this.inc[0][0]) { const [, n, side] = this.inc.shift(); for (let i = 0; i < n; i++) this.collide(i, side); h.note('Look up', n > 1 ? `${['', '', 'Two', 'Three'][n]} collisions at once` : 'Two worlds are about to collide'); }
+    for (const c of this.cl) if (c.on) { if (!c.ready) continue; c.k += dt / c.T; if (c.k > .6 && !c.boomed) { c.boomed = true; const w = c.first ? 1 : .55; h.flash(.6 * w); h.shake(1.2 * w); h.kick(w); h.impact(c.first ? 2 : 1); h.snd.play('crash', .45 + .55 * w); if (c.first) { h.slow(.7, .4); h.slam('Worlds collide', '', 'hot', 1500); this.cars.toss(13); if (b.grounded && !b.crashed) for (const o of [b.vel, b.hip.v, b.chest.v]) o.y += 13; } h.add(3000, 14, 'Planet crash'); for (let i = 0; i < 12; i++) this.met.pass(b, 1.5); this.met.aim((Math.random() - .5) * 34, p.z + b.vel.z * 2.2, 2.1, 2 + Math.random()); } if (c.k >= 1) { c.on = false; c.o.visible = false; } }
+  }
+  // one pair of worlds, somewhere ahead of us in the sky. Both teleport in, one just after the other
+  collide(i, side = 1) {
+    const b = this.h.bike, c = this.cl[i]; if (!c) return; const D = 9000 + Math.random() * 6000, a = (i === 2 ? -side : side) * (.30 + .42 * Math.random() + (i === 1 ? .35 : 0)), e = .20 + .16 * Math.random() + i * .05, r = D * (.10 + .05 * Math.random()), n = 6; let A = Math.random() * n | 0, B = (A + 1 + (Math.random() * (n - 1) | 0)) % n; if (A === 2) A = 1; if (B === A) B = 3;
+    Object.assign(c, { on: true, ready: false, gap: 0, k: .001, T: 15 + i * 2, boomed: false, first: i === 0, r, a: A, b: B, w: b.p.clone().add(v(Math.sin(a) * D, Math.tan(e) * D, -Math.cos(a) * D)) }); c.axis.set(Math.cos(a), (Math.random() - .5) * .9, Math.sin(a) + .2).normalize(); c.o.visible = false; const far = r * 1.6; for (const s of [-1, 1]) this.beam(() => this.seen(c.w).addScaledVector(c.axis, s * far), r, s < 0 ? A : B, () => c.ready = true, .55);
+  }
+
+  // ---- the finale: two worlds appear on either side of the road and close in, ground against ground, for half a minute ----
+  squeeze(dt) {
+    const h = this.h, b = h.bike, p = b.p; if (this.sq === null) {
+      this.sq = 0; this.run0 = p.z; this.inc.length = 0; this.gust = 1; this.rain = 6; this.said1 = false; this.giants = false; for (const q of this.list) if (q.on && !q.gone && this.seen(q.w).length() < 9000) { this.beam(q.w, q.r, q.type, () => q.gone = true, .3); } for (const c of this.cl) if (c.on && c.k < .6) { c.on = false; c.o.visible = false; }
+      for (const s of [-1, 1]) this.beam(() => this.giant(s), 2500, s < 0 ? 1 : 0, () => { this.giants = true; this.show(); }); h.snd.play('jet', .8, .45); h.note('Hold on', 'You are between two worlds');
+    }
+    this.sq += dt; if (this.sq > 2) this.seek(LITE ? 2.5 : 1.5); const s = this.sq, k = clamp(s / SQUEEZE, 0, 1); h.shake(.04 + .42 * k * k); if ((this.gust -= dt) < 0) { this.gust = lerp(2.2, .55, k); h.snd.play('whoosh', .25 + .5 * k, .85 - .35 * k); if (s > 12) h.snd.play('wreck', .15 + .45 * k, .45 + .2 * Math.random()); if (s > 17) h.snd.play('smash', .10 + .3 * k, .5 + .2 * Math.random(), .2); }
+    if (s > 3 && !this.said1) { this.said1 = true; h.slam('Ride!', 'They are closing in', 'hot', 1700); } if (s > 20 && this.said1 !== 2) { this.said1 = 2; h.slam('Faster!', 'The ground is touching', 'bad', 1500); }
+    if ((this.rain -= dt) < 0) { this.rain = lerp(3.4, 1.5, k); const sd = Math.random() < .5 ? -1 : 1; this.met.aim(clamp(road.e(p.x, p.z) + sd * (11 + 12 * Math.random()), -19, 19), p.z + Math.min(b.vel.z, -40) * (1.9 + Math.random()), 1.5, 1 + Math.random() * (1 + k)); this.met.pass(b, 1.3); }
+    if (s > 19) for (const q of this.cars.cars) if (!q.hit && Math.random() < dt * .8 * k) this.cars.blow(q, v((Math.random() - .5) * 10, 16 + 8 * Math.random(), -30), 5); if (s > SQUEEZE - .9) h.flash(ss(SQUEEZE - .9, SQUEEZE, s) * .85); if (s >= SQUEEZE) this.blast();
+  }
+  // where the round body of one of the two stands, seen from the camera: right behind the ground that is closing in
+  giant(side) { const z = this.h.bike.p.z, u = clamp((this.sq || 0) / SQUEEZE, 0, 1), g = 900 - 970 * u * (.79 + .21 * u); return this.seen(v(road.mx(z), road.my(z), z)).add(v(side * (g + 2600), 420, -900)); }
+
+  // ---- the blast: ground meets ground, and you are thrown off the bike and out into the dark ----
+  blast() {
+    const h = this.h, b = h.bike; this.bang = 0; this.hdir = null; this.pull = 0; this.hk = 0; this.sq = null; this.giants = false; for (const c of this.cl) { c.on = false; c.o.visible = false; } for (const q of this.list) q.gone = true; b.crashed = false; b.suit = null; h.word('Kabooom!', b.p); this.ask(); h.wander(true); h.dark(true);
+    this.eye.grab(h.cam(), h.org(), b.p); const F = v(0, 0, -1).applyQuaternion(this.eye.q); this.dir = F.setY(F.y * .4 + .05).normalize(); this.seam = v().crossVectors(this.dir, UP).normalize().addScaledVector(UP, -.30).addScaledVector(this.dir, -.10).normalize(); this.loose = { p: b.p.clone(), q: b.q.clone(), v: v(13, 24, 30), w: v(2.6, 1.4, 3.1) }; b.free = new Fall(this); b.vel.set(-6, 26, 34); road.end = b.p.z + 40; this.road.u.uHole.value.copy(this.dir).negate(); this.cars.toss(34, 9);
+    h.flash(1); h.shake(1.8); h.kick(1); h.impact(2); h.slow(1.2, .30); h.snd.play('crash', 1, .7); this.grind = .8; h.add(10000, 30); for (let i = 0; i < 26; i++) this.met.pass(b, 2); for (let i = 0; i < 5; i++) this.met.blast(b.p.clone().add(v((Math.random() - .5) * 60, (Math.random() - .3) * 20, -20 - Math.random() * 70)), 9 + Math.random() * 9); this.show(); this.choose();
+  }
+  // how far off the two worlds are, in planet radii: we fly backwards until we see both, and the last wave throws us much further
+  away(s) { const q = Math.max(0, s - BLOW - .45); return .23 + 3.3 * (1 - Math.exp(-((Math.max(0, s - .30) * .72) ** 1.5))) + .07 * s + 3.6 * (1 - Math.exp(-q * .55)) + .26 * q; }
+  // Drifting. First the whole explosion, seen from further and further away; then nothing but far stars and silence, for
+  // you to look around in; then, somewhere in front of you, the dark begins to bend
+  drift(dt) {
+    const h = this.h, b = h.bike, f = b.free, e = this.eye; this.bang += dt; const s = this.bang; this.road.u.uEat.value = clamp((s - .10) / 2, 0, 1); if (s > .9) road.end = b.p.z + 400; if (s > 3.2 && !this.lost) { this.lost = true; this.show(); } if (s > 7 && this.loose) { this.loose = null; this.met.clear(); } this.boom.visible = s < END;
+    // the two of them, seen whole: they hit, and grind into each other, and then the last explosion takes everything
+    if (s < 2) h.shake(.5 * Math.exp(-s)); const at = x => s >= x && s - dt < x;
+    if (at(HIT)) { h.flash(.5); h.shake(1.5); h.impact(1); h.kick(1); h.snd.play('crash', 1, .82); h.snd.play('wreck', .7, .5); } if (s > HIT && s < BLOW) { h.shake(.05 + .20 * ss(HIT, BLOW, s)); if ((this.grind -= dt) < 0) { this.grind = lerp(1.25, .5, ss(HIT, BLOW, s)); h.snd.play('wreck', .22 + .3 * Math.random(), .40 + .25 * Math.random()); if (Math.random() < .5) h.snd.play('smash', .3, .45); } }
+    if (at(BLOW - .5)) { h.slow(.9, .35); h.snd.play('whoosh', .8, .5); }
+    if (at(BLOW)) { h.flash(.85); h.shake(1.4); h.impact(2); h.kick(1); h.snd.play('boom'); h.snd.hush(null, 0, .5, .25); h.snd.decay(); } if (at(BLOW + this.away(BLOW) / WAVE)) { h.flash(.8); h.shake(2.2); h.kick(1); e.fov = Math.min(128, e.fov + 46); f.w.add(v(2.4, -1.2, 2.8)); f.wild = 1; b.vel.addScaledVector(this.dir, -46); } if (s > BLOW && s < BLOW + 4) h.shake(.7 * Math.exp(-(s - BLOW)));
+    if (s > HOLE) {
+      this.hole.visible = true; if (!this.hdir) { this.hdir = v(.16, .10, -1).normalize().applyQuaternion(e.q); } const x = clamp((s - HOLE) / PULL, 0, 1); this.hk = Math.min(1, x ** 1.12 * 1.004); f.grip = lerp(1, .12, ss(.10, .55, x)); /* it draws your eyes, then all of you */
+      const now = v(0, 0, -1).applyQuaternion(e.q), a = now.angleTo(this.hdir); if (a > 1e-4) { q1.setFromUnitVectors(now, this.hdir); q2.identity().slerp(q1, ease(lerp(.15, 2.2, x * x), dt)); e.q.premultiply(q2).normalize(); } e.rest.z = 5.2 + 5 * ss(.35, 1, x); e.rest.y = lerp(.75, .15, x); b.vel.addScaledVector(this.hdir, 9 * x * dt); q1.copy(e.q).multiply(turnX(-1.15)); b.q.slerp(q1, ease(1.6 * x * x, dt)); h.shake(.05 * ss(.5, 1, x)); if (x >= 1) this.toTess();
+    }
+  }
+
+  // ---- the place between: out of the pure black, a shaft of golden rooms draws itself ----
+  toTess() {
+    const h = this.h, b = h.bike, f = b.free; this.where = 'tess'; this.t = 0; this.fresh = 0; realm.on = VOID; this.bang = null; this.turn.copy(this.eye.q); b.p.set(0, 0, 0); f.to('deep'); f.grip = 1; this.eye.rest.set(0, .75, 5.2); this.travel = 0; this.exit = 1; this.loose = null; this.cars.cars = []; this.met.clear(); this.show(); h.arrive(true); h.snd.hush(0, 1, .8, 0); this.next = 5; this.readied = false; b.top = 58;
+  }
+  // no music in there, only wind that climbs all the way to the light
+  get riser() { return this.where === 'tess' ? clamp(this.t / SHAFT, .001, 1) : 0; }
+  speed() { return lerp(26, 120, clamp(this.t / 10, 0, 1) ** 2); }
+  inside(dt) {
+    const h = this.h; this.t += dt; const t = this.t; this.tk = clamp(t / 14, 0, 1); this.travel += dt * this.speed(); if (t > 1.6 && !this.readied) { this.readied = true; h.dark(false); h.place('tess', 'The Tesseract', 'Outside of time'); const s = this.spot || (this.choose(), this.spot); h.enter(s.x, s.z); }
+    if (!this.loose && t > 2.2 && t < 3) this.loose = { shaft: v(1.9, -.7, 9), q: h.bike.q.clone(), w: v(.5, .9, .35), v: v() }; if (t >= SHAFT) this.toBliss();
+  }
+  // where the green world begins: the shoulder of a hill, open country with woods and water far below, and room for the tower
+  // looked for in small steps while the two worlds grind together
+  seek(ms) {
+    if (!this.hunt) { setHill(null); this.hunt = { i: 0, best: null }; } const H = this.hunt, f = this.from || { x: 0, z: -20 }, T1 = performance.now(); return raw(() => { let best = H.best; for (; H.i < 260 && performance.now() - T1 < ms; H.i++) { const i = H.i; const a = i * 2.39996, d = 900 + 38 * i, x = f.x + Math.sin(a) * d, z = f.z - 5200 + Math.cos(a) * d * .8, B = biome(x, z); if (z > f.z + 2000 || seaAt(x, z) > .02 || cityMask(x, z) > .001 || B.sand > .1 || B.snow > .1 || peakAt(x, z).h > 30) continue;
+      const h = (X, Z) => solid(x + X, z + Z) - .19 * Z - solid(x, z) + knoll(X, -Z) - knoll(0, 0); let s = 0; s += clamp(h(38, -6), 0, 9) * .5 - clamp(Math.abs(h(38, -6) - 5) - 3, 0, 20) * .4; s -= Math.max(0, h(-14, -40) + 1) * .7 + Math.max(0, h(6, -110) + 3) * .35 + Math.max(0, h(-50, -260) + 6) * .16; s -= Math.max(0, Math.abs(h(-8, 14)) - 2) * .5; let crest = -9; for (const d of [30, 60, 100, 160, 260, 400, 620, 900, 1300]) for (const e of [-.42, -.24, 0]) crest = Math.max(crest, (h(d * e, -d) - .19 * d - 3) / d); s -= Math.max(0, crest + .17) * 60; { const X = x - Math.sin(.235) * 6900, Z = z - Math.cos(.235) * 6900; let wet = 0; for (let k = 0; k < 13; k++) { const q = k * 2.39996, r = k ? 700 + 125 * k : 0; wet += seaAt(X + Math.sin(q) * r, Z + Math.cos(q) * r) > .05; } s -= wet * .7 + peakAt(X, Z).h / 60; }      // rising gently to the right, falling away in front
+      if (s < (best?.s ?? -1e9) - 3) continue; let sea = 0, wood = 0, n = 0; for (let k = 2; k < 8; k++) for (let j = -3; j <= 3; j++) { const X = x + j * 700 - 160 * k, Z = z - k * 850, q = biome(X, Z); sea += seaAt(X, Z) > .3; wood += q.wood > .4; s -= (q.sand > .4 || q.snow > .4) * .12; n++; } s += 2.2 * Math.min(1, sea / n / .14) - 7 * Math.max(0, sea / n - .30) + 1.8 * Math.min(1, wood / n / .20) - Math.hypot(x - f.x, z - f.z) / 9000; if (!best || s > best.s) best = { s, x, z, c: null, yaw: 0 }; } H.best = best; return H.i >= 260; });
+  }
+  choose() {
+    while (!this.seek(1e9)); const f = this.from || { x: 0, z: -20 }, S = this.spot = this.hunt.best || { x: f.x, z: f.z - 200, c: null, yaw: 0 }; this.hunt = null; setHill({ x: S.x, z: S.z }); const a = .235, D = 6900; S.tower = { x: S.x - Math.sin(a) * D, z: S.z - Math.cos(a) * D }; { let q = 5; const R = () => (q = q * 16807 % 2147483647) / 2147483647; this.h.earth().far.foot = S.tower; this.h.earth().far.bank = CLOUD.map(([l, u, b, w]) => ({ x: S.tower.x - l * Math.cos(a) - b * Math.sin(a), z: S.tower.z + l * Math.sin(a) - b * Math.cos(a), y: u, w, t: [1, 3, 5, 7][R() * 4 | 0], f: R() < .5 ? -1 : 1 })); }
+    // draw the maps of that place in small slices while we fall, so arriving costs nothing. Between two slices the world is always put back as it was
+    const x = this.spot.x, z = this.spot.z + 455 + DROP, E = this.h.earth(); let stop = false, T1 = 0, keep = null; const inn = () => { keep = [wave.r, realm.on, wave.dream]; wave.r = 1e9; realm.on = null; wave.dream = false; T1 = performance.now(); }, out = () => { [wave.r, realm.on, wave.dream] = keep; }, rest = async () => { await new Promise(ok => this.wake = ok); this.wake = null; if (stop) throw 0; }, tick = async () => { if (performance.now() - T1 < (this.where !== 'tess' ? 2 : LITE ? 8 : 5)) return; out(); await rest(); inn(); }; this.stopFill = () => { stop = true; this.wake?.(); this.stopFill = null; };
+    (async () => { try { await rest(); inn(); E.ground.chunks.clear(); for (const L of E.ground.levels) { L.cx = null; await L.fill(x, z, tick); } E.far.mc = null; await E.far.fill(x, z, tick); out(); this.stopFill = null; } catch (e) { if (e) { out(); console.error(e); } } })();
+  }
+
+  // ---- the green world: our own hill, asleep under the grass, and its cities. The far end of the shaft opens on it, high up ----
+  toBliss() {
+    const h = this.h, b = h.bike, s = this.spot || (this.choose(), this.spot), f = b.free?.kind === 'fall' ? b.free : (b.free = new Fall(this)); this.stopFill?.(); this.where = 'bliss'; this.t = 0; this.fresh = 0; realm.on = null; this.loose = null; this.sq = this.bang = null; this.lost = false; wave.r = -1; wave.x = s.x; wave.z = s.z; wave.dream = true; wave.start = { x: s.x, z: s.z }; wave.spire = s.tower; U.uGW.value.set(s.x, s.z, 1); wave.keep = new Set(citiesNear(s.x, s.z, 13000).filter(c => !c.dream && Math.hypot(c.x - s.x, c.z - s.z) > 4600 + c.hw && Math.hypot(c.x - s.tower.x, c.z - s.tower.z) > REACH + 300 + Math.max(c.hw, c.hl))); this.setTower(); this.sync(); h.earth().city.anchor.x = 1e9; h.enter(s.x, s.z); h.dark(false); h.snd.hush(1, 1, 5, 1.5);
+    // turn the shaft, the eye and the rider together until down the shaft is down to the ground: from inside, nothing moves
+    if (!this.eye.k) { this.eye.grab(h.cam(), h.org(), b.p); this.turn.copy(this.eye.q); } const Q = turnX(-1.05), R = Q.clone().multiply(q1.copy(this.turn).invert()); this.turn.copy(Q); this.eye.q.premultiply(R).normalize(); b.q.premultiply(R).normalize(); f.to('sky'); b.p.set(s.x, height(s.x, s.z) + HIGH, s.z + 455 + DROP); b.vel.set(0, -84, -46); f.vx = 0; b.top = 58; this.exit = 0; this.show(); h.arrive(true); h.wander(true); this.front = !h.calm() && !h.eyes(); this.said = this.fast = this.titled = false; this.title.hide(); this.slam.hide(); this.rode = 0; this.going = false; this.flying = null; this.next = 1; still(b);
+  }
+  touchdown() {
+    const h = this.h, b = h.bike, e = this.eye; const cape = h.rider().cape; cape.last = null; cape.gust = v(0, -46, -10); b.free = new Down(b, 0); wave.start = { x: b.p.x, z: b.p.z - 9.4 }; U.uGW.value.set(b.p.x, b.p.z - 9.4, 1); this.landed = this.t; const g = b.p.clone(); g.y = height(g.x, g.z);
+    h.snd.play('land', 1, .72); h.snd.play('crash', .55, 1.35); h.snd.play('wood', .35, .5, .03); h.shake(1.9); h.kick(1); h.flash(.22); h.impact(2); h.word('Slam!', g); h.dust(g); this.slam.hit(v(b.p.x + .15, g.y, b.p.z - .5), height);
+  }
+  // straight to the green world, for looking at the landing: a short stretch of the golden rooms first, while its land is drawn
+  drop() { const h = this.h, b = h.bike; if (this.spot && !this.stopFill && this.green) { b.free = new Fall(this); this.toBliss(); return; } this.from = { x: b.p.x, z: b.p.z }; b.free = new Fall(this); this.eye.grab(h.cam(), h.org(), b.p); this.choose(); this.toTess(); this.t = 5; }
+  bliss(dt, playing) {
+    this.slam.step(dt, this.h.org());
+    this.title.step(dt, this.h.org(), (k, l) => { if (k === 'up') { this.h.snd.play('bounce', .42, .62 + l.x * .05); this.h.shake(.06); } else if (l.big) this.h.snd.play('whoosh', .16, 1.1 + l.x * .06); });
+    this.spire?.sow?.(LITE ? 4 : 2.5);
+    const h = this.h, b = h.bike, f = b.free, e = this.eye; this.t += dt; const t = this.t; if (this.exit < 1) { this.travel += dt * 120; this.exit = clamp(t / EXIT, 0, 1); if (this.exit >= 1) this.show(); }
+    if (f?.kind === 'fall') { const n = ss(900, 40, f.up ?? 999), s = this.front ? ss(190, 24, f.up ?? 999) : 0, want = turnY(-f.vx * .006 * (1 - s) - FRONT * s).multiply(turnX(lerp(lerp(lerp(-1.05, -.72, ss(1, 5, t)), -.20, n), .10, s))); if (s > 0) { e.rest.set(0, lerp(1, .34, s), lerp(4.9, 3.1, s)); e.wide = lerp(68, 54, s); e.off.lerp(e.rest, ease(9 * s, dt)); } e.q.slerp(want, ease(1.1 + 13 * s, dt)); if ((this.next -= dt) < 0) { this.next = .9; h.snd.play('whoosh', .22, .9); } return; }
+    if (f?.kind === 'down' && f.t > 1.95 && !this.titled) { this.titled = true; const tall = h.cam().aspect < 1, q = turnX(VIEW.pitch), r = v(tall ? -1.35 : VIEW.x, tall ? 1.5 : VIEW.y, tall ? 10.5 : VIEW.z); this.title.rise(r.applyQuaternion(q).add(b.p), q, tall ? 84 : VIEW.fov, h.cam().aspect); h.snd.play('whoosh', .5, .7); }
+    if (f?.kind === 'down') { const w = ss(1.05, 3.25, f.t); this.vista(w); e.off.lerp(e.rest, ease(5, dt)); e.q.slerp(turnY(f.yaw - (this.front ? FRONT + .10 * Math.min(f.t, 2) : -.42) * (1 - w)).multiply(turnX(lerp(this.front ? .10 : -.16, VIEW.pitch, w))), ease(11, dt)); return; }
+    // the whole view, with you small in it, until you take the first steps
+    if (e.k && !e.out) { this.vista(1); e.q.slerp(turnX(VIEW.pitch), ease(1.6, dt)); if (!this.walking || f.t > 1 && Math.abs(f.sp) > .7 || Math.abs(f.turn) > .4) e.out = 2.6; } if (!playing) return; if (h.zen() && (this.walking ? f.t > 14 : this.rode > 14)) this.act(this.walking ? 0 : 1); if (e.out && this.titled && !this.said) { this.said = true; this.title.leave(); } this.afoot(dt);
+    this.ascent(dt); if (!b.free) { b.boost = 1; if (b.vel.length() > 95 && !this.fast) { this.fast = true; h.slam('Flat out', 'Nothing in the way', 'hot', 1500); } this.rode += dt; if (!this.waking && wave.spire && !climb.riding && !(this.flying >= 0 && this.flying !== null) && b.p.y - climb.y < 260 && Math.hypot(b.p.x - wave.spire.x, b.p.z - wave.spire.z) < REACH + 60) { this.waking = true; this.hold = .9; this.ask(); } if (this.waking && ((this.hold -= dt) < 0 || this.clear())) return this.wakeUp(); }
+  }
+
+  setTower() {
+    const s = this.spot; if (!this.spire || !s?.tower || this.where !== 'bliss') return; const { x, z } = s.tower, y = raw(() => solid(x, z)); if (this.way) { climb.off(); climb.place(x, y, z, height); this.way.build(climb.P, climb.n, climb.W, climb.air, climb.lip, climb.wall); }
+    this.spire.place(x, y, z, height, (a, b) => climb.under(a, b) || raw(() => seaAt(a, b)) > .02, s); this.h.earth().ground.homes = this.spire.homes;
+  }
+  // on the road up the tower: a word at the first gate, one at the top, and the world wakes far below while you fly off it
+  ascent(dt) {
+    const h = this.h, b = h.bike; if (!climb.on) return; this.way?.step(dt, climb.riding ? climb.s : -1); if (climb.riding) { this.offT = 0; if (!this.going && climb.s > 14) { this.going = true; h.place('city', 'The road up', '7.3 km to the top'); h.snd.play('whoosh', .8, .7); h.kick(.8); } } else if (climb.s >= 0 && (this.offT = (this.offT || 0) + dt) > 4) climb.s = -1;
+    if (climb.flew) { climb.flew = false; this.flying = 0; b.plunge = true; h.place('peak', 'The Green Giant', 'On top of'); h.add(12000, 60, 'Climbed the giant'); h.snd.play('cheer', .6); h.snd.play('jet', .6, .8); h.kick(1); h.impact(1); h.shake(.6); }
+    if (this.flying !== null && this.flying !== undefined && (this.flying += dt) > 3.4 && !this.waking) { this.flying = null; this.waking = true; this.hold = 0; }
+  }
+  // the opening picture: low behind you, you on the right, the tower on the left
+  vista(w) { const e = this.eye, tall = this.h.cam().aspect < 1; const f = this.front; e.rest.set(lerp(0, tall ? -1.35 : VIEW.x, w), lerp(f ? .34 : 1.0, tall ? 1.5 : VIEW.y, w), lerp(f ? 3.1 : 4.9, tall ? 10.5 : VIEW.z, w)); e.wide = lerp(f ? 54 : 68, tall ? 84 : VIEW.fov, w); }
+
+  // ---- on and off the bike, anywhere ----
+  // E: get on, or stop and get off. Q: bring the world back
+  act(n = 0) {
+    const b = this.h.bike, g = this.where === 'bliss'; if (this.on || this.where === 'back') return false; if (n) { if (g && !b.free && !this.waking && this.rode > .5) { this.waking = true; this.hold = 2.5; this.ask(); } return g; }
+    if (this.walking) { if (b.free.t > .5 && !b.free.jump) this.mount(); return true; } if (b.free) return true; if (b.suit || b.crashed || b.aboard || b.inside || b.kind !== 'bike') return g; if (!g && (!b.grounded || b.vel.length() > 15)) return false; this.stop = this.stop ? 0 : 6; return true;
+  }
+  afoot(dt) {
+    const b = this.h.bike, g = this.where === 'bliss'; if (this.stop) { if (b.grounded) this.stop -= dt; for (const o of [b.vel, b.hip.v, b.chest.v]) { const k = Math.exp(-dt * (b.grounded ? 1.7 : .7)); o.x *= k; o.z *= k; } if (b.crashed || b.suit) this.stop = 0; else if (b.vel.length() < 5.5 && b.grounded) this.getOff(); else if (this.stop <= 0) this.stop = 0; }
+    if (this.walking) this.ask(b.free.t > .7 ? 'Ride' : ''); else if (g && !b.free && !this.waking) this.ask(this.rode > 2.5 && !this.stop ? 'Get off' : '', this.rode > 4 ? 'Bring the world back' : ''); else if (!g) { this.idle = b.grounded && !b.free && !b.crashed && b.kind === 'bike' && !b.inside && !b.aboard && b.vel.length() < 7 && !this.h.zen() ? (this.idle || 0) + dt : 0; this.ask(this.idle > 1 && !this.stop ? 'Get off' : ''); }
+  }
+  getOff() {
+    const h = this.h, b = h.bike, R = h.rider(), F = v(0, 0, -1).applyQuaternion(b.q), yaw = Math.atan2(-F.x, -F.z), L = v(-Math.cos(yaw), 0, Math.sin(yaw)); this.stop = 0; this.park = { p: R.base(b), at: b.p.clone(), q: b.q.clone(), yaw, t: 0, on: false }; R.keep = 1; const x = b.p.x + L.x * .95, z = b.p.z + L.z * .95; b.free = new Walk(b, x, z, yaw); h.wander(true); h.snd.play('land', .16, 1.5); this.ask();
+  }
+  unpark() { this.park = null; const R = this.h.rider?.(); if (R) R.keep = 0; }
+  mount() {
+    const h = this.h, b = h.bike, P = this.park, near = P && Math.hypot(P.at.x - b.p.x, P.at.z - b.p.z) < 4.5, y = near ? P.yaw : b.free.yaw, s = near ? 1 : Math.max(6, b.free.sp); b.free = null; if (near) { b.reset(P.at.x, P.at.z, y, s); P.on = true; P.t = 0; } else { this.unpark(); b.reset(b.p.x, b.p.z, y, s); h.kick(.8); h.word('Vroom!', b.p); h.ring(b.p.clone().addScaledVector(UP, -.4), UP, 10, .5, 1); h.snd.play('whoosh', .5); }
+    if (this.where === 'bliss') { b.top = 150; b.boost = 1; this.rode = 0; } h.wander(false); this.ask(); h.snd.play('rev', .7); if (!this.rides && this.where === 'bliss') { this.rides = true; h.slam('Ride', 'As fast as you like', 'hot', 1400); } h.refresh(true);
+  }
+  // no ramp may shoot up right under the wheels: wait for a clear stretch
+  clear() { const b = this.h.bike, p = b.p; for (let i = 0; i < 9; i++) { const x = p.x + b.vel.x * i * .16, z = p.z + b.vel.z * i * .16; if (Math.abs(raw(() => height(x, z)) - height(x, z)) > 2.8) return false; } return true; }
+  wakeUp() { const h = this.h, b = h.bike; climb.off(); this.where = 'grow'; this.waking = false; this.t = 0; this.stop = 0; wave.r = 0; wave.x = b.p.x; wave.z = b.p.z; this.mix = 0; this.ask(); h.snd.play('cheer', .5); h.snd.play('whoosh', .9, .6); h.snd.play('jet', .4, .7); h.flash(.35); h.kick(1); h.impact(1); h.slow(.7, .45); h.ring(b.p.clone().addScaledVector(UP, -.4), UP, 30, .8, 1); h.slam('The world wakes up', '', 'hot', 2200); h.add(8000, 25, 'World restored'); h.refresh(); }
+  grow(dt) { const h = this.h, b = h.bike; this.t += dt; const t = this.t; wave.r = 380 * t + 190 * t * t; this.mix = clamp((t - .5) / 5, 0, 1); this.mix *= this.mix * (3 - 2 * this.mix); b.top = lerp(150, 58, clamp(t / 7, 0, 1)); if (t < 4 && (this.next = (this.next || 0) - dt) < 0) { this.next = .16; h.snd.play('bounce', .16, .8 + Math.random() * .9); } this.sync(); this.afoot(dt); if (wave.r > 17000) { wave.r = 1e9; wave.keep = wave.start = wave.spire = null; h.earth().ground.homes = null; U.uGW.value.z = 0; wave.dream = false; this.where = 'earth'; this.staged = false; b.top = 58; this.sync(); this.show(); h.earth().city.anchor.x = 1e9; h.refresh(true); } }
+
+  // everything that moves out there, and what it does to the rider
+  scene(dt, org, playing) {
+    this.dusk.draw(dt, org, this.h.mouths()); this.deep.draw(dt, org, this.h.cam()); this.quake?.draw(org, this.h.cam(), this.where === 'earth', dt);
+    const R = this.h.rider(), h = this.h, b = h.bike; if (this.park) this.parked(dt, org, R); if (this.loose) { const L = this.loose; L.p?.addScaledVector(L.v, dt); if (this.where === 'space') L.v.lerp(v(20, 40, 60), ease(.5, dt)); const w = L.w.length(); L.q.premultiply(q2.setFromAxisAngle(L.w.clone().divideScalar(w), w * dt)); let p = L.p; if (L.shaft) { L.shaft.z -= dt * (1.6 + Math.max(0, this.t - 8) ** 2 * 6); L.shaft.x -= dt * .10; p = L.shaft.clone().applyQuaternion(this.turn).add(b.p); } R.bike.visible = true; R.folds.bike.uMf.value = 1; R.bike.scale.setScalar(1); R.bike.quaternion.copy(L.q); R.bike.position.copy(p).sub(org); }
+    if (this.where !== 'space') return; const F = v(0, 0, -1).applyQuaternion(b.q); setPath(b.p.z); this.road.update(b, org, F); this.crush.visible = this.sq !== null && this.giants;
+    if (!this.lost) for (const e of this.cars.update(dt, b, org, this.bang !== null && this.bang > 1.2 ? b.p.clone().addScaledVector(this.dir, -1400) : null)) { if (!playing) continue; const c = e.p.clone(); c.y += 1.2;
+      if (e.t === 'near') { h.add(300, 5, 'Near miss'); b.refill(.07); h.snd.play('whoosh', .5, 1.3); h.kick(.3); }
+      else if (e.t === 'hop') { for (const o of [b.vel, b.hip.v, b.chest.v]) o.y = 14 + Math.min(8, Math.abs(b.vel.y) * .4); h.add(1000, 10, 'Car hop'); h.word(pick(['Boing!', 'Hop!', 'Bonk!']), c); h.snd.play('bounce', .8); h.ring(c, v(0, 1, 0), 9, .4, 1); h.kick(.7); b.refill(.15); }
+      else { const head = e.t === 'head', k = b.boosting ? .97 : head ? .72 : .88; for (const o of [b.vel, b.hip.v, b.chest.v]) o.multiplyScalar(k); this.met.blast(c, 4.2); h.word(pick(['Kapow!', 'Crunch!', 'Blam!', 'Kaboom!']), c); h.snd.play('wreck', .8, 1.05); h.snd.play('smash', .5, 1.1, .03); h.shake(head ? 1 : .7); h.kick(1); h.slow(.28, .4); h.add(head ? 2000 : 1200, head ? 18 : 12, head ? 'Head-on' : 'Road rage'); b.refill(.1); }
+    }
+    for (const m of this.met.update(dt, org)) { this.met.blast(m.to, 11); const d = m.to.distanceTo(b.p); h.shake(clamp(1.1 - d / 120, 0, 1)); if (!playing || b.free) continue; h.ring(m.to.clone().addScaledVector(m.n, .2), m.n, 17, .55, 0); for (const c of this.cars.cars) if (!c.hit && Math.abs(c.z - m.z) < 15 && Math.abs(c.e - m.e) < 9) this.cars.blow(c, v((c.e - m.e) * 1.2, 18, -c.v * c.dir), 9);
+      if (d < 17 && !b.crashed && !b.suit) { for (const o of [b.vel, b.hip.v, b.chest.v]) o.y = Math.max(o.y, 17 + 8 * (1 - d / 17)); h.word('Kaboom!', m.to); h.add(1500, 14, 'Blast off'); h.kick(1); h.impact(1); b.refill(.25); } }
+  }
+  // the bike stands where you left it, on its side stand
+  parked(dt, org, R) { const P = this.park; P.t += dt; const k = P.on ? 1 - ss(0, .42, P.t) : ss(.1, .6, P.t); if (P.on && P.t > .7) return this.unpark(); if (P.on && P.t > .42) return; R.bike.visible = true; R.folds.bike.uMf.value = 1; R.bike.scale.setScalar(1); q1.setFromAxisAngle(q3v.set(Math.sin(P.yaw), 0, Math.cos(P.yaw)), .19 * k); R.bike.quaternion.copy(P.q).premultiply(q1); R.bike.position.copy(P.p).sub(org); }
+  // the sky of the place, drawn first
+  far(t, cam, env) {
+    if (this.built && this.tess.visible) { this.uTurn.value.setFromMatrix4(m4.makeRotationFromQuaternion(this.turn)); this.tess.update(this.tk || 0, t, cam, this.travel || 0, this.where === 'tess' ? clamp(this.t / 3.4, 0, 1) : 1, this.where === 'tess' ? 0 : this.exit); } if (this.where === 'tess' || this.where === 'under') return env ? this.gold : this.none; if (this.dusk.on) return this.none; if (this.spire) this.spire.update(this.ov?.org || this.h.org()); if (this.blue?.visible) this.blue.update(this.where === 'bliss' ? 1 : 1 - this.mix, t, cam); if (this.where !== 'space') return null; const o = this.ov?.org || this.h.org(), s = this.bang, rel = (w, q) => q.copy(w).sub(o).sub(cam.position);
+    this.sky.update(t, cam, s === null ? 0 : ss(BLOW + .3, BLOW + 5, s)); if (this.hole.visible) this.hole.update(this.hk || 0, t, cam, this.hdir); this.warp.draw(!env); if (env) { this.worlds.visible = this.boom.visible = false; for (const c of this.cl) c.o.visible = false; return this.farX; }
+    this.worlds.visible = true; this.list.forEach((p, i) => { const q = this.near8[i]; rel(p.w, q.pos); q.type = p.type; q.r = p.r; q.spin = p.spin; q.crack = 0; if (p.on !== 2 || p.gone || q.pos.z > p.r * 1.3) this.worlds.hide(i); else this.worlds.set(i, q); });
+    for (const [i, sd] of [[6, -1], [7, 1]]) { if (!this.giants || this.sq > 15) { this.worlds.hide(i); continue; } const q = this.near8[i]; q.pos.copy(this.giant(sd)); q.type = sd < 0 ? 1 : 0; q.r = 2440; q.spin = .3; q.crack = ss(4, 15, this.sq); this.worlds.set(i, q); } this.worlds.update(t, cam);
+    for (const c of this.cl) { c.o.visible = !!c.on && c.ready; if (c.o.visible) { rel(c.w, c.pos); c.o.update(c.k, t, cam, c); } }
+    if (s !== null && s < END) { this.boom.visible = true; this.boom.update(s, t, cam, { pos: v().copy(this.dir).multiplyScalar(2600 * this.away(s)), r: 2600, a: 1, b: 0, axis: this.seam }); } if (this.crush.visible) { const z = this.h.bike.p.z; this.crush.update(this.sq, t, cam, { p: v(road.mx(z), road.my(z), z).sub(o), run: this.run0 - z }); } return this.farX;
+  }
+}
+const m4 = new T.Matrix4();
