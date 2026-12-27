@@ -62,7 +62,7 @@ export class Sound {
   roll(s) { if (this.held) s.held = true; else s.el.play().catch(() => { }); }
   rest(k, ms, sure) { const s = this.songs[k]; clearTimeout(s.off); s.off = setTimeout(() => { s.off = 0; if (sure || this.now !== k) { s.el.pause(); s.held = false; if (!HILL.includes(k)) s.el.currentTime = SONGS[k][3]; } }, ms); }
   mute(m) { this.muted = m; if (this.on) this.master.gain.setTargetAtTime(m ? 0 : .8, this.c.currentTime, .05); }
-  pause(p) { if (!this.on) return; this.held = !!p; if (p) this.c.suspend(); else this.c.resume(); for (const s of Object.values(this.songs || {})) { if (p) { s.held = !s.el.paused; s.el.pause(); } else if (s.held) { s.held = false; this.roll(s); } } }
+  pause(p) { if (!this.on) return; this.held = !!p; if (p) this.c.suspend(); else this.c.resume(); for (const [k, s] of Object.entries(this.songs || {})) { if (p) { s.held = !s.el.paused && (k === this.now || !!s.off); s.el.pause(); } else if (s.held) { s.held = false; this.roll(s); } } }
   // the last great blast rings out on its own way to the speakers, past the silence; this ends it early (back to the menu)
   cut() { if (!this.big) return; const [s, g] = this.big, t = this.c.currentTime; this.big = null; g.gain.setTargetAtTime(0, t, .08); try { s.stop(t + .5); } catch { } }
   // name, loudness 0..1, speed (1 = as recorded), delay in seconds. Each play differs a little so repeats don't sound like a machine.

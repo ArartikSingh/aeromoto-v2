@@ -85,6 +85,7 @@ export class Trails {
         for (const s of [0, 1]) { const g = s ? 1 : -1, z = (o + s) * 3, y = (o + s) * 4; P[z] = a.x + c.x * w * g; P[z + 1] = a.y + c.y * w * g; P[z + 2] = a.z + c.z * w * g; Q[y] = q.u - Math.floor(R.u / 10000) * 10000; Q[y + 1] = g; Q[y + 2] = i >= n ? 1 : ag; Q[y + 3] = ri + Math.min(.99, w / 4); } }
     });
     this.P.needsUpdate = this.Q.needsUpdate = true; const s = vel.length(); if (s > 1) this.su.uV.value.copy(vel); this.su.uTr.value.x = (this.su.uTr.value.x + s * dt / 120 * 1.15) % 1; this.su.uK.value = 0; this.s.visible = this.su.uK.value > .01 && !!on && !U.uPix.value;
-    for (const r of this.rings) { r.t += dt * .3 + (this.raw ?? dt) * .7; const g = r.t / r.life; r.m.visible = g < 1; if (g >= 1) continue; if (r.go) r.p.addScaledVector(r.go, dt); const z = r.size * (1 - (1 - g) ** 3) * (r.kind ? .8 : 1) + r.size * .2; r.m.position.copy(r.p).sub(org); r.m.scale.set(z, z, z); if (r.n.lengthSq()) r.m.quaternion.setFromUnitVectors(a.set(0, 0, 1), r.n); else r.m.lookAt(cam); r.u.uG.value = g; }
+    for (const r of this.rings) { r.t += dt * .3 + (this.raw ?? dt) * .7; const g = r.t / r.life; r.m.visible = g < 1; if (g >= 1) continue; if (r.go) r.p.addScaledVector(r.go, dt); const z = r.size * (1 - (1 - g) ** 3) * (r.kind ? .8 : 1) + r.size * .2; r.m.position.copy(r.p).sub(org); const flat = Math.abs(r.n.y) > .6, near = flat ? 1e9 : r.m.position.distanceTo(cam), Z = Math.min(z, near * .42); if (near < 2.5) r.m.visible = false; r.m.scale.set(Z, Z, Z);          // standing ones never fill the screen when the camera flies through them
+      if (r.n.lengthSq()) r.m.quaternion.setFromUnitVectors(a.set(0, 0, 1), r.n); else r.m.lookAt(cam); r.u.uG.value = g; }
   }
 }
