@@ -78,9 +78,9 @@ if ('serviceWorker' in navigator && isSecureContext) (async () => {
     await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; navigator.storage?.persist?.().catch(() => { });
     // the songs are a second, separate download, so saving them never holds up the one that is playing
     const c = await caches.open('aeromoto2-song-f25c619ec2'), songs = ["music/journey.mp3", "music/filaments.mp3", "music/magic.mp3", "music/home.mp3", "music/solitude.mp3"]; let all = 0;
-    for (const song of songs) { for (let i = 0; i < 5 && !await c.match(song); i++) { if (i) await wait(8000); try { const r = await fetch(song + '?keep', { cache: 'no-store', priority: 'low' }); if (r.status === 200) await c.put(song, r); } catch { } }
+    for (const song of songs) { note(`Saving for offline play: ${all} of ${songs.length} songs`); for (let i = 0; i < 5 && !await c.match(song); i++) { if (i) await wait(8000); try { const r = await fetch(song + '?keep', { cache: 'no-store', priority: 'low' }); if (r.status === 200) await c.put(song, r); } catch { } }
     if (await c.match(song)) all++; }
-    if (all === songs.length) note('Saved on this device. Plays without internet.');
+    note(all === songs.length ? 'Saved on this device. Plays without internet.' : '');
   } catch { }
 })();
 </script>
