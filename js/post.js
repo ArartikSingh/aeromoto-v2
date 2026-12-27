@@ -1,10 +1,10 @@
 // The printed page: camera blur, bloom and sun rays first, then ink lines, printed dots, plates that slip out of register,
 // and impact panels. uToon 0 turns the comic part off and leaves the glossy film look.
 import * as T from '../vendor/three.module.min.js';
-import { U, LITE } from './shared.js';
+import { U, LITE, PRO } from './shared.js';
 import { Pixel } from './pixel.js';
 import { Sharp } from './sharp.js';
-const P = LITE ? '#define PHONE\n' : '', TAPS = LITE ? 4 : 10;   // phones: fewer looks at the picture per dot
+const P = LITE ? '#define PHONE\n' : '', TAPS = PRO ? 9 : LITE ? 6 : 10, ZOOM = PRO ? 9 : LITE ? 6 : 12;   // phones: fewer looks at the picture per dot
 const VS = `varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }`;
 export class Post {
   constructor(r) {
@@ -35,7 +35,7 @@ export class Post {
         vec2 motion=(v-prev.xy/prev.w*.5-.5)*uK;
         float pixels=length(motion*uR);
         if(pixels<.65) return;
-        float cap=min(uR.y*.056,${LITE ? '26.' : '64.'});
+        float cap=min(uR.y*.056,${PRO ? '20.' : LITE ? '16.' : '64.'});
         motion*=min(1.,cap/pixels);
         float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));      // every dot looks at slightly other places, so fast things smear instead of leaving rows of beads
         vec3 sum=centre.rgb*1.35;
@@ -77,12 +77,9 @@ export class Post {
         float rh=length((v-uHero)*vec2(asp,1.)),cl=smoothstep(mix(.08,.20,uHs),mix(.16,.38,uHs),rh); plate*=cl*.50; { float q0=texture2D(tD,vv).r; plate*=mix(1.,.22,smoothstep(900.,3200.,uNF.x*uNF.y/(uNF.y-q0*(uNF.y-uNF.x)))); } /* clean print round the rider: no dots, no colour slip */
         vec3 x=vec3(texture2D(tC,vv+plate).r,texture2D(tC,vv).g,texture2D(tC,vv-plate).b); x+=texture2D(tB,vv).rgb*uBl*mix(1.,.75,uToon);
         cl*=1.-uFp*hero(vv);
-        if(uBoost>.01&&uPix<.5){ vec3 zz=x; float zk=.028*uBoost*smoothstep(.16,.75,rh);
-#ifdef PHONE
-          for(int i=1;i<4;i++) zz+=texture2D(tC,vv+(uHero-vv)*zk*1.7*float(i)).rgb; x=mix(x,zz/4.,smoothstep(.17,.39,rh)*cl); }
-#else
-          for(int i=1;i<6;i++) zz+=texture2D(tC,vv+(uHero-vv)*zk*float(i)).rgb; x=mix(x,zz/6.,smoothstep(.17,.39,rh)*cl); }
-#endif
+        // nitro: the edges of the picture are pulled outwards in one smooth streak. Many samples close together: a few far apart show as rows of copies, and the picture looks coarse
+        if(uBoost>.01&&uPix<.5){ vec3 zz=x; float zk=.058*uBoost*smoothstep(.22,.80,rh),jz=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); if(zk>.0005){
+          for(int i=0;i<${ZOOM};i++) zz+=texture2D(tC,vv+(uHero-vv)*zk*(float(i)+jz)/${ZOOM}.).rgb; x=mix(x,zz/${ZOOM + 1}.,smoothstep(.24,.50,rh)*cl); } }
 
         vec2 p=(vv-uS.xy)*vec2(asp,1.); float d=length(p),a=atan(p.y,p.x); float fk=uS.z*fV; if(fk>.002){ float pt=.5+.27*sin(a*3.+.6)*sin(a*2.-1.1)+.23*sin(a*5.+2.1); x+=uSC*fk*(exp(-d*d*620.)*2.2+exp(-d*10.)*.95+exp(-d*3.8)*.17*pt+.034/(d*7.+.10)*.7); }          // the glow round the sun: soft and a little uneven, never a line
         x=grade(x); if(uRet>.01&&uPix<.5){ vec2 o=vec2(2.6*px/uR.x,0.); vec3 e=grade((texture2D(tC,vv+o).rgb+texture2D(tC,vv-o).rgb)*.5+texture2D(tB,vv).rgb*uBl*.75),w=vec3(.299,.587,.114); x=mix(x,max(e+(dot(x,w)-dot(e,w)),0.),.75*uRet); }          /* an old tube: the colour is a little softer than the drawing */

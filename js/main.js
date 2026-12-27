@@ -78,14 +78,15 @@ function newWorld(seed) { Land.setWorld(seed); universe.base = seed === 1 ? 0 : 
 
 // ---- engine setup ----
 // how sharp the picture is, how much grass there is, motion blur: from best to lightest. The game moves along this list by itself to stay at 60 pictures a second.
-// Strong phones keep all of the grass down to the third step (js/ground.js, Table: a blade costs half as much as it did); the last step is still twice as sharp as the first phone version could get.
+// Strong phones stay sharp: grass and blur give way first, and the last step is only for a phone that would otherwise fall under 35 a second (SOFT). Other phones: the last step is still twice as sharp as the first phone version could get.
 // On a phone the first number counts in dots of the screen itself: 1 is (nearly) every one of them.
-const STEPS = PRO ? [[1, 1, 1], [.90, 1, 1], [.80, 1, 1], [.72, .85, 1], [.64, .65, 0], [.55, .45, 0], [.48, .30, 0], [.41, .20, 0]] : LITE ? [[1, 1, 1], [.90, .80, 1], [.80, .60, 1], [.70, .45, 1], [.62, .32, 0], [.55, .22, 0], [.48, .14, 0], [.41, .10, 0]] : [[1, 1, 1], [.88, .82, 1], [.76, .64, 1], [.64, .46, 1], [.5, .3, 1]];
+const STEPS = PRO ? [[1, 1, 1], [.90, 1, 1], [.80, 1, 1], [.80, .70, 1], [.80, .45, 1], [.76, .30, 0], [.72, .20, 0], [.60, .12, 0]] : LITE ? [[1, 1, 1], [.90, .80, 1], [.80, .60, 1], [.70, .45, 1], [.62, .32, 0], [.55, .22, 0], [.48, .14, 0], [.41, .10, 0]] : [[1, 1, 1], [.88, .82, 1], [.76, .64, 1], [.64, .46, 1], [.5, .3, 1]];
 // the upscaler (js/sharp.js) lets the world be drawn k times as large as without it and then fills the whole screen: at most dpr dots per point, at most `most` dots, and never more than `far` times what was drawn,
 // so a slow machine is not left with a huge picture to fill. Plain monitors show every dot, there the world keeps its size
 const UP = { on: store.get('up', true), get k() { return !LITE && devicePixelRatio > 1.4 ? .80 : 1; }, dpr: LITE ? 3 : 2, most: LITE ? 3.7e6 : 8.4e6, far: 1.7 };
 function setUp(on) { UP.on = !!on; store.set('up', UP.on); $('bup').setAttribute('aria-pressed', UP.on); size(); }
-const Q = { lv: clamp(store.get('crisp', LITE ? (/iPhone/.test(navigator.userAgent) && devicePixelRatio > 2 ? 2 : 3) : 0) | 0, 0, STEPS.length - 1) }; const setQ = n => { Q.lv = clamp(n, 0, STEPS.length - 1); [Q.res, Q.grass, Q.blur] = STEPS[Q.lv]; }; setQ(Q.lv); let R, post, near, farS, cam, ground, far, city, bake, trails, smoke, birds, jet, stay = false, ghosts, bike, rider, fx, trip, gates, sun, hemi, spot, tailL, pm, envT, org = v(), shift = v(), snd = new Sound(), hud = new Hud(), playing = false, paused = false, zen = true, t = 0, W = 0, H = 0;
+const SOFT = STEPS.length - (PRO ? 2 : 1);
+const Q = { lv: clamp(store.get('clear', LITE ? (/iPhone/.test(navigator.userAgent) && devicePixelRatio > 2 ? 2 : 3) : 0) | 0, 0, PRO ? 3 : STEPS.length - 1) }; const setQ = n => { Q.lv = clamp(n, 0, STEPS.length - 1); [Q.res, Q.grass, Q.blur] = STEPS[Q.lv]; }; setQ(Q.lv); let R, post, near, farS, cam, ground, far, city, bake, trails, smoke, birds, jet, stay = false, ghosts, bike, rider, fx, trip, gates, sun, hemi, spot, tailL, pm, envT, org = v(), shift = v(), snd = new Sound(), hud = new Hud(), playing = false, paused = false, zen = true, t = 0, W = 0, H = 0;
 let tower = null; const url = f => new URL('../assets/' + f, import.meta.url).href;
 // ---- loading: the bar follows real work. Downloads fill the first half, preparing the graphics the second ----
 const SIZE = { 'skytile.webp': 33e4, 'wall.jpg': 28e4, 'clouds.webp': 14e4, 'bike.json': 233e4, 'rider.json': 179e4, 'moves.json': 4e4 }, got = {}; let barK = 0;
@@ -147,7 +148,7 @@ function peek(dt) {
   const w = at3(q), d = w.length(), side = door ? door.side : w.z > 0 ? 1 : -1, k = 1 - clamp((d - 280) / 130, 0, 1); trip.stage(); const D = doorway(q, side);
   // where the window is on the screen
   let x0 = 1, x1 = -1, y0 = 1, y1 = -1, all = false; const p = v(); for (let i = 0; i < 16; i++) { p.set(q.x + Math.cos(i * .3927) * RING * 1.03, q.y + Math.sin(i * .3927) * RING * 1.03, q.z).sub(org).applyMatrix4(cam.matrixWorldInverse); if (p.z > -.6) { all = true; break; } p.applyMatrix4(cam.projectionMatrix); x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); } if (all) { x0 = y0 = -1; x1 = y1 = 1; } x0 = Math.max(-1, x0 - .03); y0 = Math.max(-1, y0 - .03); x1 = Math.min(1, x1 + .03); y1 = Math.min(1, y1 + .03); if (x1 <= x0 || y1 <= y0) { gates.look(q, k); return; }
-  const m = LITE ? .6 : 1, tw = Math.round(post.w * m), th = Math.round(post.h * m); if (!viewT || viewT.width !== tw || viewT.height !== th) { viewT?.dispose(); viewT = new T.WebGLRenderTarget(tw, th, { type: T.HalfFloatType, minFilter: T.LinearFilter, magFilter: T.LinearFilter, samples: LITE ? 0 : 4 }); viewT.scissorTest = true; } viewT.scissor.set(Math.floor((x0 * .5 + .5) * tw), Math.floor((y0 * .5 + .5) * th), Math.ceil((x1 - x0) * .5 * tw) + 1, Math.ceil((y1 - y0) * .5 * th) + 1);
+  const m = LITE && !PRO ? .6 : 1, tw = Math.round(post.w * m), th = Math.round(post.h * m); if (!viewT || viewT.width !== tw || viewT.height !== th) { viewT?.dispose(); viewT = new T.WebGLRenderTarget(tw, th, { type: T.HalfFloatType, minFilter: T.LinearFilter, magFilter: T.LinearFilter, samples: LITE ? 0 : 4 }); viewT.scissorTest = true; } viewT.scissor.set(Math.floor((x0 * .5 + .5) * tw), Math.floor((y0 * .5 + .5) * th), Math.ceil((x1 - x0) * .5 * tw) + 1, Math.ceil((y1 - y0) * .5 * th) + 1);
   const hill = take(LIT), was = take(VIEW), c = D.map(cam.position.clone().add(org)), b2 = D.map(bike.p), o2 = v(Math.floor(b2.x / 64) * 64, Math.floor(b2.y / 64) * 64, Math.floor(b2.z / 64) * 64), hid = [], env = near.environment, sp = spot.intensity, tl = tailL.intensity; for (const o of mine) if (o.visible) { hid.push(o); o.visible = false; }
   cam2 ||= new T.PerspectiveCamera(); cam2.position.copy(c).sub(o2); cam2.quaternion.copy(D.Q).multiply(cam.quaternion); cam2.fov = cam.fov; cam2.aspect = cam.aspect; const lens2 = (n, f) => { cam2.near = n; cam2.far = f; cam2.updateProjectionMatrix(); }; cam2.updateMatrixWorld(); U.uCam.value.copy(cam2.position); U.uLift.value = 0; U.uHaze.value = 1 / 30000; U.uOrg.value.set(((o2.x % 8192) + 8192) % 8192, o2.y, ((o2.z % 8192) + 8192) % 8192); let over;
   R.shadowMap.autoUpdate = false; sun.shadow.intensity = 0; spot.intensity = tailL.intensity = 0;
@@ -163,9 +164,9 @@ function warm() {
   R.setRenderTarget(post.main); R.clear(); R.render(farS, cam); if (trip.built) R.render(trip.farX, cam); R.clearDepth(); R.render(near, cam); undo.forEach(f => f()); R.getContext().finish();
 }
 // the phone took the graphics chip away (low memory, or another app): start again with the lightest drawing, once
-function lost(e) { e.preventDefault(); let again = 0; try { again = +sessionStorage.aeroLost || 0; sessionStorage.aeroLost = again + 1; } catch { again = 1; } if (playing) ghosts.save(G.score); if (again < 2) { store.set('crisp', STEPS.length - 1); store.set('trying', 0); return location.reload(); } $('load').classList.remove('gone'); $('msg').textContent = 'The graphics stopped. Close other apps, then open this page again'; }
+function lost(e) { e.preventDefault(); let again = 0; try { again = +sessionStorage.aeroLost || 0; sessionStorage.aeroLost = again + 1; } catch { again = 1; } if (playing) ghosts.save(G.score); if (again < 2) { store.set('clear', STEPS.length - 1); store.set('trying', 0); return location.reload(); } $('load').classList.remove('gone'); $('msg').textContent = 'The graphics stopped. Close other apps, then open this page again'; }
 async function boot() {
-  const TL = new T.TextureLoader(), GL = new GLTFLoader(); if (store.get('trying', 0)) setQ(STEPS.length - 1);          // the last start never finished: begin with the lightest drawing
+  const TL = new T.TextureLoader(), GL = new GLTFLoader(); if (store.get('trying', 0)) setQ(SOFT);          // the last start never finished: begin with the lightest drawing
   if (wear.frame === 1) SIZE['raw.json'] = 216e4; const [skytile, wall, clouds, bikeG, riderG, steps, rawG] = await Promise.all([picture(TL, 'skytile.webp'), picture(TL, 'wall.jpg'), picture(TL, 'clouds.webp'), model(GL, 'bike.json'), model(GL, 'rider.json'), grab('moves.json').then(b => b.text()).then(JSON.parse), wear.frame === 1 ? model(GL, 'raw.json') : null]); bar(.5, 'Drawing the world'); store.set('trying', 1); await breathe();
   // phones look the shadow up once; four neighbouring dots blended by position take the square steps out of its edge for very little
   if (LITE) { const k = 'shadowmap_pars_fragment', a = /shadow = texture2DCompare\(\s*shadowMap,\s*shadowCoord\.xy,\s*shadowCoord\.z\s*\);/; if (!a.test(T.ShaderChunk[k])) console.warn('shadow edge: not found'); T.ShaderChunk[k] = T.ShaderChunk[k].replace(a, 'vec2 sA = shadowCoord.xy * shadowMapSize - .5, sF = fract(sA), sT = 1. / shadowMapSize, sB = (floor(sA) + .5) * sT; float sZ = shadowCoord.z; shadow = mix(mix(texture2DCompare(shadowMap, sB, sZ), texture2DCompare(shadowMap, sB + vec2(sT.x, 0.), sZ), sF.x), mix(texture2DCompare(shadowMap, sB + vec2(0., sT.y), sZ), texture2DCompare(shadowMap, sB + sT, sZ), sF.x), sF.y);'); }
@@ -423,7 +424,7 @@ function frame(raw) { blank = false;
   const h = eyes.k > .5 ? [.5, .5] : at(bike.p); u.uNF.value.x = cam.near; u.uFp.value = eyes.mix; u.uHero.value.set(h[0], 1 - h[1]); { const hf = 1.9 * big() / (2 * Math.tan(cam.fov * Math.PI / 360) * Math.max(1, cam.position.distanceTo(P))); u.uHs.value = clamp((hf - .09) / .16, 0, 1); }
   const velocity = clamp((s - 8) / 57, 0, 1);
   const shutter = calm || !playing ? 0 : (.20 + velocity * .44 + .26 * boostK) * (1 - .94 * cineK);
-  post.render(cam, shift, shutter * Math.max(.25, 1 - shake * 1.6) * Math.min(1.6, (1 / 60) / Math.max(raw, .004)));
+  post.render(cam, shift, (LITE ? .7 : 1) * shutter * Math.max(.25, 1 - shake * 1.6) * Math.min(1.6, (1 / 60) / Math.max(raw, .004)));
   display(raw);
 }
 let pbDist = 0;
@@ -438,13 +439,13 @@ function display(dt) {
 const pace = { n: 0, late: 0, sum: 0, even: 0, fps: 0, rest: 40, calm: 0, best: 0, up: -99, cap: false };
 function tune(raw, now) {
   // one long gap is a hiccup (another app, a new world). Several in a row are a device that cannot keep up at all: straight to the lightest drawing
-  const last = STEPS.length - 1; if (raw > .25) { pace.n = pace.late = pace.sum = pace.even = 0; if (raw < 3 && (pace.stuck = (pace.stuck || 0) + 1) > 5 && Q.lv < last) { pace.stuck = 0; setQ(last); size(); store.set('crisp', Q.lv); pace.rest = 8; pace.test = null; } return; } pace.stuck = 0; if (pace.rest > 0) { pace.rest--; return; }
+  const last = STEPS.length - 1; if (raw > .25) { pace.n = pace.late = pace.sum = pace.even = 0; if (raw < 3 && (pace.stuck = (pace.stuck || 0) + 1) > 5 && Q.lv < last) { pace.stuck = 0; setQ(last); size(); store.set('clear', Q.lv); pace.rest = 8; pace.test = null; } return; } pace.stuck = 0; if (pace.rest > 0) { pace.rest--; return; }
   pace.n++; pace.sum += raw; if (raw > (pace.cap ? .042 : .0215)) pace.late++; if (raw > .029 && raw < .038) pace.even++; if (pace.n < 45 && !(pace.n > 14 && pace.late > 10)) return;
-  const avg = pace.sum / pace.n, bad = pace.late / pace.n, even = pace.even / pace.n > .85; pace.n = pace.late = pace.sum = pace.even = 0; const go = lv => { setQ(lv); size(); store.set('crisp', Q.lv); pace.rest = 25; pace.calm = 0; };
+  const avg = pace.sum / pace.n, bad = pace.late / pace.n, even = pace.even / pace.n > .85; pace.n = pace.late = pace.sum = pace.even = 0; const go = lv => { setQ(lv); size(); store.set('clear', Q.lv); pace.rest = 25; pace.calm = 0; };
   if (opening && !trip.deep.ready && bad < .55 && avg < .045) return;     // other worlds are being prepared: hiccups now say nothing about the drawing, so the picture stays as it is
   if (pace.cap) {                                                         // held at 30 (power saving, or the phone is hot): there is twice the time for each picture, so it stays sharp
     if (avg < .026) { pace.cap = false; pace.best = pace.calm = 0; return; }
-    if (bad > .2) { if (now - pace.up < 9000) pace.best = Q.lv + 1; if (Q.lv < last) go(Q.lv + 1); }
+    if (bad > .2) { if (now - pace.up < 9000) pace.best = Q.lv + 1; if (Q.lv < SOFT) go(Q.lv + 1); }
     else if (bad < .05) { if (++pace.calm > 5 && Q.lv > Math.max(pace.best, 1)) { pace.up = now; go(Q.lv - 1); } } else pace.calm = 0; return;
   }
   if (bad > .14 || avg > .0186) {
@@ -452,13 +453,13 @@ function tune(raw, now) {
     if (now < (pace.hold || 0) && avg < .045) return;
     // does a smaller picture help at all? If two steps bring nothing, the dots are not what takes the time: back to the sharp picture, and leave it alone for a while
     const T = pace.test; if (!T || avg < T.avg * .92) pace.test = { lv: Q.lv, avg, n: 0 };
-    else if (++T.n > 1 || Q.lv === last) { pace.test = null; if (even) pace.cap = true; else { pace.wait = Math.min(300000, (pace.wait || 22000) * 2); pace.hold = now + pace.wait; } return go(even ? Math.min(T.lv, LITE ? 2 : 1) : T.lv); }
-    if (Q.lv < last) go(Q.lv + (avg > .027 ? 2 : 1));
-  } else { pace.test = null; if (bad < .03) { if (pace.best && now - pace.up > 600000) pace.best = 0; if (++pace.calm > 7 && Q.lv > pace.best) { pace.up = now; go(Q.lv - 1); } } else pace.calm = 0; }
+    else if (++T.n > 1 || Q.lv >= SOFT) { pace.test = null; if (even) pace.cap = true; else { pace.wait = Math.min(300000, (pace.wait || 22000) * 2); pace.hold = now + pace.wait; } return go(even ? Math.min(T.lv, LITE ? 2 : 1) : T.lv); }
+    if (Q.lv < SOFT) go(Math.min(SOFT, Q.lv + (avg > .027 ? 2 : 1))); else if (Q.lv < last && avg > .029) go(last);
+  } else { pace.test = null; if (bad < .03) { if (pace.best && now - pace.up > 180000) pace.best = 0; if (++pace.calm > 7 && Q.lv > pace.best) { pace.up = now; go(Q.lv - 1); } } else pace.calm = 0; }
 }
 // ---- fast screens: aim for 120 pictures a second at a slightly lighter setting. If that cannot be held, an even 60 at full sharpness ----
-let prevT = 0, seenT = 0, fast = false, quick = 0, slowN = 0, half = false, halfT = 0, again = 0, waitT = 45000, want120 = store.get('fast', true); const FLOOR = PRO ? 4 : 3;
-function setFast(on) { want120 = !!on; store.set('fast', want120); $('bfast').setAttribute('aria-pressed', want120); half = !want120; halfT = performance.now(); again = 0; waitT = 45000; slowN = 0; pace.rest = 20; pace.n = pace.late = pace.sum = pace.even = pace.calm = pace.miss = pace.top = pace.best = 0; pace.home = undefined; if (half && Q.lv > 2 && LITE) { setQ(2); size(); store.set('crisp', Q.lv); } }
+let prevT = 0, seenT = 0, fast = false, quick = 0, slowN = 0, half = false, halfT = 0, again = 0, waitT = 45000, want120 = store.get('fast', true); const FLOOR = PRO ? 5 : 3;
+function setFast(on) { want120 = !!on; store.set('fast', want120); $('bfast').setAttribute('aria-pressed', want120); half = !want120; halfT = performance.now(); again = 0; waitT = 45000; slowN = 0; pace.rest = 20; pace.n = pace.late = pace.sum = pace.even = pace.calm = pace.miss = pace.top = pace.best = 0; pace.home = undefined; if (half && Q.lv > 2 && LITE) { setQ(2); size(); store.set('clear', Q.lv); } }
 // how often does this screen take a new picture while nothing is being drawn? 30 a second means the phone holds it there
 async function refresh() { const g = []; let a = 0; for (let i = 0; i < 14; i++) { const n = await Promise.race([new Promise(requestAnimationFrame), new Promise(ok => setTimeout(() => ok(0), 120))]); if (a && n) g.push(n - a); a = n; } g.sort((x, y) => x - y); const m = g[g.length >> 1] || 0; if (m > 29 && m < 37.5) { pace.cap = true; if (Q.lv > FLOOR) setQ(FLOOR), size(); } }
 function probe(gap) { quick = gap > 2 && gap < 9.6 ? quick + 1 : 0; if (quick > 5 && !fast) { fast = true; slowN = 0; half = !want120; document.body.classList.add('quick'); } }        // six quick refreshes in a row settle it
@@ -466,7 +467,7 @@ function probe(gap) { quick = gap > 2 && gap < 9.6 ? quick + 1 : 0; if (quick > 
 function tune120(raw) {
   if (pace.rest > 0) { pace.rest--; return; } if (opening && !trip.deep.ready && raw < .045) return; pace.n++; if (raw > .0108) pace.late++; if (pace.n < 90) return;
   // only the share of late pictures counts. The average does not: one hiccup at the start of a ride used to spoil it, and the game gave 120 up for good
-  const bad = pace.late / pace.n; pace.n = pace.late = pace.sum = 0; const go = lv => { setQ(lv); size(); store.set('crisp', Q.lv); pace.rest = 40; pace.calm = pace.miss = 0; };
+  const bad = pace.late / pace.n; pace.n = pace.late = pace.sum = 0; const go = lv => { setQ(lv); size(); store.set('clear', Q.lv); pace.rest = 40; pace.calm = pace.miss = 0; };
   if (bad < .12) { pace.miss = 0; if (++pace.calm > 12 && Q.lv > (pace.top || 0)) { pace.home = Math.min(pace.home ?? 9, Q.lv - 1); go(Q.lv - 1); } return; }
   pace.calm = 0; if (++pace.miss < (bad > .4 ? 2 : 3)) return;             // one bad second is not a verdict
   if (Q.lv < FLOOR) { pace.home = Math.min(pace.home ?? 9, Q.lv); pace.top = Q.lv + 1; go(Math.min(FLOOR, Q.lv + (bad > .7 ? 2 : 1))); }
