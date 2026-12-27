@@ -2,10 +2,10 @@
 // houses and physics use. One tile, 8192 m across, repeated. Night lights go in the second picture.
 import * as T from '../vendor/three.module.min.js';
 import { map, CN, TILE, HOUSE, hash } from './terrain.js';
-import { U, LITE } from './shared.js';
+import { U, LITE, PRO } from './shared.js';
 export class Bake {
-  constructor(R, size = LITE ? 2048 : 4096) {
-    this.R = R; const rt = c => { const t = new T.WebGLRenderTarget(size, size, { depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, colorSpace: c, anisotropy: LITE ? 3 : 16 }); return t; }; this.land = rt(T.SRGBColorSpace); this.lights = rt(T.NoColorSpace);
+  constructor(R, size = PRO ? 3072 : LITE ? 2048 : 4096) {
+    this.R = R; const rt = c => { const t = new T.WebGLRenderTarget(size, size, { depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, colorSpace: c, anisotropy: PRO ? 8 : LITE ? 3 : 16 }); return t; }; this.land = rt(T.SRGBColorSpace); this.lights = rt(T.NoColorSpace);
     this.q = new T.Mesh(new T.PlaneGeometry(2, 2)); this.sc = new T.Scene().add(this.q); this.cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); const n = TILE / HOUSE;
     const tex = (d, w, h, f, ty, fl) => { const t = new T.DataTexture(d, w, h, f, ty); t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = t.magFilter = fl; return t; };
     this.cls = tex(new Uint8Array(CN * CN * 4), CN, CN, T.RGBAFormat, T.UnsignedByteType, T.LinearFilter); this.hs = tex(new Uint8Array(n * n * 4), n, n, T.RGBAFormat, T.UnsignedByteType, T.NearestFilter); this.rd = tex(new Float32Array(1024 * 7 * 4), 1024, 7, T.RGBAFormat, T.FloatType, T.NearestFilter);

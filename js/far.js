@@ -1,7 +1,7 @@
 // The backdrop: sky, sea, farmland, arch walls, balloons and clouds. Nothing here is a painting: each thing stands at a
 // real place from terrain.js and is swapped for the solid version when you get within SPLIT metres.
 import * as T from '../vendor/three.module.min.js';
-import { U, SKY, SPLIT, keepAlpha, dropY, LITE, sendStrips } from './shared.js';
+import { U, SKY, SPLIT, keepAlpha, dropY, LITE, PRO, sendStrips } from './shared.js';
 import { wave, grown, raw, GRADE, CZ, BAY, relief, REL, wallOn, hash, balloonAt, wallBefore, wallZ } from './terrain.js';
 import { MountainPass, Waterfront } from './pass.js';
 import { RULES } from './worlds.js';
@@ -12,8 +12,8 @@ const ELEV = `float elev(vec2 w){ return bioAt(w).r; }`;
 export class Far {
   constructor(scene, near, A) {
     this.scene = scene; this.near = near; this.A = A;
-    const srgb = t => { t.colorSpace = T.SRGBColorSpace; return t; }, rep = t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = LITE ? 2 : 16; t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; return t; };
-    rep(A.skytile); rep(srgb(A.wall)); A.clouds.anisotropy = LITE ? 1 : 4; A.clouds.premultiplyAlpha = false;
+    const srgb = t => { t.colorSpace = T.SRGBColorSpace; return t; }, rep = t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = PRO ? 6 : LITE ? 2 : 16; t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; return t; };
+    rep(A.skytile); rep(srgb(A.wall)); A.clouds.anisotropy = LITE && !PRO ? 1 : 4; A.clouds.premultiplyAlpha = false;
     this.half = new Uint16Array(MAP * MAP * 4); this.mapT = new T.DataTexture(this.half, MAP, MAP, T.RGBAFormat, T.HalfFloatType); this.mapT.wrapS = this.mapT.wrapT = T.RepeatWrapping; this.mapT.minFilter = this.mapT.magFilter = T.LinearFilter; this.mc = null;
     U.uMap.value = this.mapT; this.u = { ...U, uTile: { value: A.skytile }, uWallT: { value: A.wall }, uCl: { value: A.clouds }, uRise: { value: 0 }, uMoon: { value: 0 } };
     this.pass = new MountainPass(near); this.waterfront = new Waterfront(near); this.sky(); this.land(); this.walls(); this.balloons(); this.clouds();

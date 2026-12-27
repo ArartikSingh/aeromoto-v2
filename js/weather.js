@@ -1,7 +1,7 @@
 // The weather. It turns by itself while you ride: sunny, clear, windy, rain, storm with lightning, a tornado you can ride into,
 // and in the desert a wall of sand. Everything here only ever pushes; the bars stay in your hands.
 import * as T from '../vendor/three.module.min.js';
-import { U, SKY, keepAlpha, LITE } from './shared.js';
+import { U, SKY, keepAlpha, LITE, PRO } from './shared.js';
 import { surf, height, biome, GRADE } from './terrain.js';
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x, lerp = (a, b, t) => a + (b - a) * t, ease = (r, dt) => 1 - Math.exp(-r * dt), ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, R = Math.random;
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), C = (r, g, b) => new T.Color().setRGB(r, g, b), VS = `#define VERT\n${SKY}`, tc = C(0, 0, 0), t1 = v(), t2 = v();
@@ -25,7 +25,7 @@ export class Weather {
   // rain, snow and flying sand are the same thing: a box of grains that travels with you
   drops() {
     this.uD = { uBox: { value: v(44, 26, 44) }, uFall: { value: v() }, uVr: { value: v(0, -1, 0) }, uAhead: { value: v() }, uK: { value: 0 }, uMode: { value: new T.Vector2() }, uNeon: { value: 0 } };
-    this.mD = this.add(many(LITE ? 1300 : 4600, quad()), `attribute vec4 aR; uniform vec3 uBox,uFall,uVr,uAhead; uniform float uK; uniform vec2 uMode; varying vec2 q; varying float vA,vH;
+    this.mD = this.add(many(PRO ? 2600 : LITE ? 1300 : 4600, quad()), `attribute vec4 aR; uniform vec3 uBox,uFall,uVr,uAhead; uniform float uK; uniform vec2 uMode; varying vec2 q; varying float vA,vH;
       void main(){ q=position.xy; vH=fract(aR.w*17.3); vec3 r=mod(aR.xyz*uBox+uFall,uBox)-uBox*.5; float edge=1.-smoothstep(uBox.x*.30,uBox.x*.5,length(r.xz)); r+=uAhead; r.xz+=uMode.x*.35*vec2(sin(uT*1.3+aR.w*40.),cos(uT*1.1+aR.w*70.)); float D=length(r);
         vec3 sd=normalize(cross(uVr,r+vec3(1e-4))),up=uVr*.5; float w=.0062+D*.00082; if(uMode.x>.5){ up=normalize(cross(sd,r)); w=(.016+.022*aR.w)*(1.+D*.012); up*=w; sd=normalize(cross(up,r)); } if(uMode.y>.5){ w=.012+D*.0011; }
         vA=step(aR.w,uK)*edge*smoothstep(1.3,4.5,D); gl_Position=projectionMatrix*viewMatrix*vec4(uCam+r+sd*q.x*w+up*q.y,1.); if(vA<.01) gl_Position=vec4(3.,3.,3.,1.); }`,

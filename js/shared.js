@@ -2,6 +2,8 @@
 import * as T from '../vendor/three.module.min.js';
 // phones get a lighter build of everything: same places, same colours, less work per picture (add #lite to the address to see it on a computer)
 export const LITE = !/full/.test(globalThis.location?.hash || '') && (typeof matchMedia === 'function' && (matchMedia('(pointer:coarse)').matches || location.hash.includes('lite')));
+// the strong ones among them (iPhone 14 Pro, 15 and everything newer: three dots a point and a tall screen) take rounder trees and crisper ground as well. #pro to see it on a computer
+export const PRO = LITE && (/\bpro\b/.test(location.hash) || /iPhone/.test(navigator.userAgent) && devicePixelRatio > 2.9 && Math.max(screen.width, screen.height) > 850);
 export const U = {
   uT: { value: 0 }, uT12: { value: 0 }, uCam: { value: new T.Vector3() }, uSun: { value: new T.Vector3(0, 1, 0) }, uSunC: { value: new T.Color() }, uAmb: { value: new T.Color() }, uGnd: { value: new T.Color() },
   uZen: { value: new T.Color() }, uMid: { value: new T.Color() }, uHor: { value: new T.Color() }, uNight: { value: 0 }, uGold: { value: 0 }, uGlow: { value: 1 },
@@ -199,5 +201,5 @@ export function noiseTexture() {
     let a = 0, r = 0, f = 0, w = .5, p = 4; for (let o = 0; o < 6; o++, p *= 2, w *= .5) { const q = vn(x / N * p, y / N * p, p, 1); a += q * w; const g = vn(x / N * p, y / N * p, p, 2); r += (1 - Math.abs(g * 2 - 1)) * w; } p = 32; w = .55; for (let o = 0; o < 3; o++, p *= 2, w *= .5) f += vn(x / N * p, y / N * p, p, 3) * w;
     const i = (y * N + x) * 4; d[i] = a * 255; d[i + 1] = r * 255; d[i + 2] = f * 255; d[i + 3] = rnd() * 255;
   }
-  const t = new T.DataTexture(d, N, N); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = LITE ? 1 : 8; t.needsUpdate = true; return t;
+  const t = new T.DataTexture(d, N, N); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = PRO ? 4 : LITE ? 1 : 8; t.needsUpdate = true; return t;
 }

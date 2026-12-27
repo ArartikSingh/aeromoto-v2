@@ -1,7 +1,7 @@
 // Everything you ride through: hill mesh, grass, flowers, trees, turbines. All heights come from terrain.js.
 import { climb } from './climb.js';
 import * as T from '../vendor/three.module.min.js';
-import { U, patch, LITE, sendStrips, gfx, TEAR } from './shared.js';
+import { U, SKY, patch, LITE, PRO, sendStrips, gfx, TEAR } from './shared.js';
 import { UNIVERSES } from './worlds.js';
 import { solid as height, swallowed, rampPart, wave, grown, lushAt, raw, farHeight, dirtPaint, treeAt, TREE_CELL, houseAt, HOUSE, lane, hash, noise, cityMask, sandAt, peakAt } from './terrain.js';
 
@@ -36,6 +36,40 @@ const GRASSCOL = `
 uniform vec3 uBloom,uRock; uniform sampler2D uLandT; vec3 grassTone(vec2 w){ vec4 a=texture2D(uNoise,w/512.),b=texture2D(uNoise,w/64.); return texture2D(uLandT,w/8192.).rgb*mix(vec3(.38,.26,1.15),vec3(1.38,.66,.68),smoothstep(.40,.67,a.g*.6+b.r*.5))*(1.+.44*(b.b-.5)); }`;
 
 const WEDGE = .66;                   // grass is planted in a square in front of the camera, not a circle round it
+// ---- one blade of grass, in pieces ----  SPOT: where it stands and how the ground slopes there. TALL: how high it grows. GUST: the wind running over the hill. TONE: its colour
+const SPOT = `vec2 rq=(fract(aR.xy-uOff)-.5)*uTile; float be=uTile*.5-max(abs(rq.x),abs(rq.y)); vec2 rel=rq+uCt; vec2 wp=uCam.xz+rel; float gw=1.; if(uWave<1e6) rK=gw=grown(uCW+rel); vec2 gp=wp/uL.x+uCell; vec2 hd=hb(gp); hd.y*=gw; float di=length(rel);
+#ifdef PHONE
+          ivec2 ig=ivec2(floor(gp+.5)); vec3 gn=normalize(vec3(hf(ig-ivec2(1,0)).x-hf(ig+ivec2(1,0)).x,2.*uL.x,hf(ig-ivec2(0,1)).x-hf(ig+ivec2(0,1)).x));
+#else
+          vec3 gn=normalize(vec3(hb(gp-vec2(1.,0.)).x-hb(gp+vec2(1.,0.)).x,2.*uL.x,hb(gp-vec2(0.,1.)).x-hb(gp+vec2(0.,1.)).x));
+#endif
+          `;
+const TALL = `vec4 cl=texture2D(uNoise,vW/64.); float fade=(1.-smoothstep(uGeo.w*.63,uGeo.w*.99,di))*smoothstep(uGeo.z*.45,uGeo.z,di+aR.w*uGeo.z*.3)*smoothstep(0.,uTile*.11,be);
+          vec4 bio=bioAt(uCW+rel); float ht=uGeo.y*(1.-smoothstep(.41,.47,edgeOf(max(bio.g,max(bio.b,0.)),edgeJ(vW))+(aR.w-.5)*.03))*(1.-rockAt(hd.x-uL.z-uGY-.19*rel.y-bio.a-asleep(uCW+rel),1.-gn.y+.004,vW))*(.45+.75*aR.z)*(.55+.95*cl.r)*(1.-smoothstep(.12,.46,abs(hd.y)+(aR.w-.5)*.2))*step(abs(hf(ivec2(floor(gp+.5))).y)*gw,.6)*fade;
+          if(uQ.w>0.) ht*=(1.-gulp(rel))*(1.-.86*scorch(rel))*(1.-.92*fissure(rel)); vec2 place=uCW+rel; if(gw<1.) ht*=(1.-smoothstep(.10,.55,blissPath(place)*(1.-gw)))*mix(1.,mix(.40,1.,smoothstep(90.,900.,distance(place,uGW.xy))),uGW.z*(1.-gw));
+          if(gw>.5 && abs(place.x)<75. && place.y<160. && place.y>-2010.) ht*=smoothstep(5.4,5.68,abs(place.x-summitX(place.y)));
+          `;
+const GUST = `float gust=smoothstep(.35,.75,texture2D(uNoise,vW/128.-uBlow*.055).r); `;
+const TONE = ` vG=country(grassTone(vW),vec4(0.,0.,min(bio.b,0.),0.),vW,0.); if(gw<1.) vG=mix(blissTone(uCW+rel,0.),vG,max(gw,lush(uCW+rel)));`;
+// Phones: all of this is worked out once for each blade and written into two small pictures, a dot for each blade, before the world is drawn.
+// Without it the same sums ran again for each of a blade's 3 to 7 corners, which cost more than everything else on the hill together
+const ROW = 512; class Table {
+  constructor(list) {
+    let h = 0; this.sc = new T.Scene(); this.cam = new T.OrthographicCamera(0, 1, 1, 0, -1, 1); this.parts = [];
+    for (const g of list) { g.row = h; h += Math.ceil(g.n / ROW); }
+    const t = this.t = new T.WebGLRenderTarget(ROW, h, { count: 2, type: T.FloatType, format: T.RGBAFormat, minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false, generateMipmaps: false }); this.h = h;
+    for (const g of list) {
+      const rows = Math.ceil(g.n / ROW), d = new Float32Array(ROW * rows * 4); d.set(g.r); const a = new T.DataTexture(d, ROW, rows, T.RGBAFormat, T.FloatType); a.needsUpdate = true; g.u.uD0.value = t.textures[0]; g.u.uD1.value = t.textures[1]; g.u.uRow.value = g.row;
+      const m = new T.ShaderMaterial({ glslVersion: T.GLSL3, depthTest: false, depthWrite: false, uniforms: { ...U, ...g.u, uD0: { value: null }, uD1: { value: null }, uA: U.uA, uSeed4: { value: a } }, vertexShader: 'void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+        fragmentShader: '#undef texture2D\n#define texture2D(a,b) textureLod(a,b,0.)\n#define VERT\n' + SKY + HF + `uniform highp sampler2D uSeed4; uniform float uTile; uniform vec2 uOff,uCt; uniform vec4 uGeo; uniform int uRow; layout(location=0) out highp vec4 o0; layout(location=1) out highp vec4 o1;` + GRASSCOL + `
+          void main(){ vec4 aR=texelFetch(uSeed4,ivec2(gl_FragCoord.xy)-ivec2(0,uRow),0); ${SPOT} vec2 vW=wp+uOrg.xz; ${TALL} o0=vec4(hd.x-uL.z-.04,ht,gn.x,gn.z); o1=vec4(0.); if(ht<.004) return; vec3 vG; ${GUST}${TONE} o1=vec4(vG,gust); }` });
+      const q = new T.Mesh(new T.PlaneGeometry(1, 1).translate(.5, .5, 0), m); q.frustumCulled = false; q.position.y = g.row / h; this.sc.add(q); this.parts.push([q, g]);
+    }
+  }
+  fill(R) { let any = false; for (const [q, g] of this.parts) { const n = g.me.visible ? g.me.geometry.instanceCount : 0; q.visible = n > 0; if (n) { any = true; q.scale.y = Math.ceil(n / ROW) / this.h; } } if (!any) return; const was = R.getRenderTarget(); R.setRenderTarget(this.t); R.render(this.sc, this.cam); R.setRenderTarget(was); }
+  // can this device write such numbers at all? If not, the blades do their own sums as before
+  static can(R) { try { if (!R.extensions.has('EXT_color_buffer_float')) return false; const t = new T.WebGLRenderTarget(4, 4, { count: 2, type: T.FloatType, minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false }), g = R.getContext(), was = R.getRenderTarget(); R.setRenderTarget(t); const ok = g.checkFramebufferStatus(g.FRAMEBUFFER) === g.FRAMEBUFFER_COMPLETE; R.setRenderTarget(was); t.dispose(); return ok; } catch { return false; } }
+}
 // in the green world the ramps and short bumps are asleep: whatever stands on them stands that much lower
 const low = t => { if (wave.r > 1e6) return 0; if (t.up === undefined) { height(t.x, t.z); t.up = rampPart(); } return t.up * (1 - grown(t.x, t.z)); };
 export class Ground {
@@ -144,42 +178,33 @@ export class Ground {
     }
   }
   makeGrass() {
-    this.grass = [];
+    this.grass = []; const table = LITE && gfx.R && !/notable/.test(location.hash) && Table.can(gfx.R), list = [];
     const make = (R, count, lvl, segs, w, hgt, near) => {
       const p = [], ix = []; for (let i = 0; i <= segs; i++) { const t = i / segs; if (i === segs) p.push(0, 1, 0); else p.push(-1, t, 0, 1, t, 0); }
       for (let i = 0; i < segs; i++) { const a = i * 2; if (i === segs - 1) ix.push(a, a + 1, a + 2); else ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
       const g = new T.InstancedBufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(new Float32Array(p.length), 3)); g.setIndex(ix);
       const r = new Float32Array(count * 4); for (let i = 0; i < r.length; i++) r[i] = Math.random(); g.setAttribute('aR', new T.InstancedBufferAttribute(r, 4)); g.instanceCount = count;
-      const u = { ...this.levelUniforms(lvl), uTile: { value: 2 * R * WEDGE }, uCt: { value: new T.Vector2() }, uOff: { value: new T.Vector2() }, uGeo: { value: new T.Vector4(w, hgt, near, R) } };
+      const u = { ...this.levelUniforms(lvl), uTile: { value: 2 * R * WEDGE }, uCt: { value: new T.Vector2() }, uOff: { value: new T.Vector2() }, uGeo: { value: new T.Vector4(w, hgt, near, R) }, ...(table ? { uD0: { value: null }, uD1: { value: null }, uRow: { value: 0 } } : {}) };
       const m = patch(new T.MeshLambertMaterial({ side: T.DoubleSide }), {
-        key: 'grass', land: true, uniforms: u,
-        vhead: HF + `attribute vec4 aR; uniform float uTile; uniform vec2 uOff,uWind,uCt; uniform vec4 uGeo,uBike; varying vec2 vW; varying float vH,vHue;` + (LITE ? 'varying vec3 vG;' + GRASSCOL : ''),
-        normal: `vec2 rq=(fract(aR.xy-uOff)-.5)*uTile; float be=uTile*.5-max(abs(rq.x),abs(rq.y)); vec2 rel=rq+uCt; vec2 wp=uCam.xz+rel; float gw=1.; if(uWave<1e6) rK=gw=grown(uCW+rel); vec2 gp=wp/uL.x+uCell; vec2 hd=hb(gp); hd.y*=gw; float di=length(rel);
-          float e=1.; 
-#ifdef PHONE
-          ivec2 ig=ivec2(floor(gp+.5)); vec3 gn=normalize(vec3(hf(ig-ivec2(1,0)).x-hf(ig+ivec2(1,0)).x,2.*uL.x,hf(ig-ivec2(0,1)).x-hf(ig+ivec2(0,1)).x));
-#else
-          vec3 gn=normalize(vec3(hb(gp-vec2(e,0.)).x-hb(gp+vec2(e,0.)).x,2.*uL.x,hb(gp-vec2(0.,e)).x-hb(gp+vec2(0.,e)).x));
-#endif
-          vec3 objectNormal=gn; vW=wp+uOrg.xz;`,
-        begin: `vH=position.y; vHue=aR.z; vec4 cl=texture2D(uNoise,vW/64.); float fade=(1.-smoothstep(uGeo.w*.63,uGeo.w*.99,di))*smoothstep(uGeo.z*.45,uGeo.z,di+aR.w*uGeo.z*.3)*smoothstep(0.,uTile*.11,be);
-          vec4 bio=bioAt(uCW+rel); float ht=uGeo.y*(1.-smoothstep(.41,.47,edgeOf(max(bio.g,max(bio.b,0.)),edgeJ(vW))+(aR.w-.5)*.03))*(1.-rockAt(hd.x-uL.z-uGY-.19*rel.y-bio.a-asleep(uCW+rel),1.-gn.y+.004,vW))*(.45+.75*aR.z)*(.55+.95*cl.r)*(1.-smoothstep(.12,.46,abs(hd.y)+(aR.w-.5)*.2))*step(abs(hf(ivec2(floor(gp+.5))).y)*gw,.6)*fade; float an=aR.w*6.2832; vec2 sd=vec2(cos(an),sin(an));
-          if(uQ.w>0.) ht*=(1.-gulp(rel))*(1.-.86*scorch(rel))*(1.-.92*fissure(rel)); vec2 place=uCW+rel; if(gw<1.) ht*=(1.-smoothstep(.10,.55,blissPath(place)*(1.-gw)))*mix(1.,mix(.40,1.,smoothstep(90.,900.,distance(place,uGW.xy))),uGW.z*(1.-gw));
-          if(gw>.5 && abs(place.x)<75. && place.y<160. && place.y>-2010.) ht*=smoothstep(5.4,5.68,abs(place.x-summitX(place.y)));
+        key: table ? 'grassT' : 'grass', land: true, uniforms: u,
+        vhead: HF + (table ? 'uniform highp sampler2D uD0,uD1; uniform int uRow;' : '') + `attribute vec4 aR; uniform float uTile; uniform vec2 uOff,uWind,uCt; uniform vec4 uGeo,uBike; varying vec2 vW; varying float vH,vHue;` + (LITE ? 'varying vec3 vG;' + GRASSCOL : ''),
+        normal: table ? `vec2 rel=(fract(aR.xy-uOff)-.5)*uTile+uCt,wp=uCam.xz+rel; float di=length(rel); ivec2 ci=ivec2(gl_InstanceID%${ROW},uRow+gl_InstanceID/${ROW}); vec4 e0=texelFetch(uD0,ci,0),e1=texelFetch(uD1,ci,0);
+          vec3 objectNormal=vec3(e0.z,sqrt(max(0.,1.-dot(e0.zw,e0.zw))),e0.w); vW=wp+uOrg.xz;` : SPOT + 'vec3 objectNormal=gn; vW=wp+uOrg.xz;',
+        begin: `vH=position.y; ${table ? 'float ht=e0.y,gust=e1.a,base=e0.x;' : TALL + GUST + 'float base=hd.x-uL.z-.04;'} float an=aR.w*6.2832; vec2 sd=vec2(cos(an),sin(an));
           vec2 vd=normalize(rel+1e-3); vec2 pr=vec2(-vd.y,vd.x); sd=normalize(mix(sd,pr*sign(dot(sd,pr)+1e-3),.55)); vec2 fw=vec2(-sd.y,sd.x);
-          vec2 gu=texture2D(uNoise,vW/128.-uBlow*.055).rb; float gust=smoothstep(.35,.75,gu.x); vec2 lean=uWind*(.10+.95*gust+.12*sin(uT*4.6+aR.x*40.+aR.w*9.))*.62+fw*(aR.x-.5)*.75;
+          vec2 lean=uWind*(.10+.95*gust+.12*sin(uT*4.6+aR.x*40.+aR.w*9.))*.62+fw*(aR.x-.5)*.75;
           vec2 bk=wp-uBike.xz; float bd2=dot(bk,bk); lean+=normalize(bk+1e-3)*1.9*exp(-bd2*1.5)*uBike.w;
           float t=position.y,wd=uGeo.x*(1.-t*.55)*(1.+di/uGeo.w*1.5);
-          vec3 transformed=vec3(uCam.x+rel.x,hd.x-uL.z-.04,uCam.z+rel.y); transformed.xz+=sd*position.x*wd*smoothstep(.008,.085,ht)+lean*ht*t*t; transformed.y+=ht*t*(1.-.30*min(dot(lean,lean),2.3)*t); vHue=mix(aR.z,gust,.5);${LITE ? ' vG=country(grassTone(vW),vec4(0.,0.,min(bio.b,0.),0.),vW,0.); if(gw<1.) vG=mix(blissTone(uCW+rel,0.),vG,max(gw,lush(uCW+rel)));' : ''}`,
+          vec3 transformed=vec3(uCam.x+rel.x,base,uCam.z+rel.y); transformed.xz+=sd*position.x*wd*smoothstep(.008,.085,ht)+lean*ht*t*t; transformed.y+=ht*t*(1.-.30*min(dot(lean,lean),2.3)*t); vHue=mix(aR.z,gust,.5);${LITE ? table ? ' vG=e1.rgb;' : TONE : ''}`,
         fhead: 'varying vec2 vW; varying float vH,vHue;' + (LITE ? 'varying vec3 vG;' : GRASSCOL),
         color: `vec3 g0=${LITE ? 'vG' : 'country(grassTone(vW),vec4(0.,0.,min(bioAt(uCW+vRel.xz).b,0.),0.),vW,0.)'};${LITE ? '' : ' if(uWave<1e6) g0=mix(blissTone(uCW+vRel.xz,999.),g0,max(grown(uCW+vRel.xz),lush(uCW+vRel.xz)));'} diffuseColor.rgb=g0*mix(vec3(.26,.34,.67),vec3(1.9,1.34,.81),smoothstep(.03,.96,vH))*(.65+.67*vHue);`,
         frag: s => s.replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;'),
         light: `float sh=dot(reflectedLight.directDiffuse,vec3(.333))/max(dot(diffuseColor.rgb,vec3(.333)),1e-3); vec3 vd=normalize(vRel); float bl=pow(max(dot(vd,uSun),0.),3.);
           outgoingLight+=diffuseColor.rgb*vec3(.35,1.05,.35)*sh*bl*vH*.7; outgoingLight+=uSunC*sh*pow(max(dot(reflect(vd,normalize(vec3(0.,1.,0.))),uSun),0.),10.)*vH*vH*.10; outgoingLight=trueHue(outgoingLight,diffuseColor.rgb,.50);`,
       });
-      const me = new T.Mesh(g, m); me.frustumCulled = false; me.receiveShadow = true; me.u = u; me.lvl = lvl; me.R = R; me.max = count; this.scene.add(me); this.grass.push(me);
+      const me = new T.Mesh(g, m); me.frustumCulled = false; me.receiveShadow = true; me.u = u; me.lvl = lvl; me.R = R; me.max = count; me.w = w; this.scene.add(me); this.grass.push(me); if (table) list.push({ u, r, n: count, me });
     };
-    make(26, 82000, 0, 3, .0145, .50, 0); make(62, 72000, 0, 2, .029, .56, 15); make(150, 60000, 2, 1, .095, .66, 40);
+    make(26, 82000, 0, 3, .0145, .50, 0); make(62, 72000, 0, 2, .029, .56, 15); make(150, 60000, 2, 1, .095, .66, 40); if (table) this.table = new Table(list);
   }
   makeFlowers() {
     const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d');
@@ -238,7 +263,7 @@ export class Ground {
         g.rotateY(q*1.36); g.computeVertexNormals();
         g.translate(0, 3.0 + q * 1.85, 0); const top = 4.6 + q * 1.85; add(g, (x, y) => top - y < 1.7 && q > 0 || top - y < .8 ? [0, .8, .75] : [0, .25 + .35 * (y - top + 3.2) / 3.2, 1]); } }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(Q, 3)); g.setAttribute('color', new T.Float32BufferAttribute(C, 3)); g.setIndex(I); return g; };
-    const M = [320, 2600], TL = LITE ? [2, 0] : [3, 1]; for (let k = 0; k < 6; k++) for (let lod = 0; lod < 2; lod++) { const im = new T.InstancedMesh(k < 3 ? shape(k, lod ? TL[1] : TL[0]) : extra(k, lod ? TL[1] : TL[0]), leaf, M[lod]); im.frustumCulled = false; im.castShadow = im.receiveShadow = !lod; im.count = 0; this.scene.add(im); (this.trees[k] ||= [])[lod] = [im]; }
+    const M = [320, 2600], TL = LITE && !PRO ? [2, 0] : [3, 1]; for (let k = 0; k < 6; k++) for (let lod = 0; lod < 2; lod++) { const im = new T.InstancedMesh(k < 3 ? shape(k, lod ? TL[1] : TL[0]) : extra(k, lod ? TL[1] : TL[0]), leaf, M[lod]); im.frustumCulled = false; im.castShadow = im.receiveShadow = !lod; im.count = 0; this.scene.add(im); (this.trees[k] ||= [])[lod] = [im]; }
     this.chunks = new Map(); this.near = [];
   }
   // pixel art: every round tree becomes a tall layered fir, skirt over skirt of drooping branches with lit tips
@@ -270,7 +295,7 @@ export class Ground {
     const n = 10 * TREE_CELL, R = LITE ? 820 : 1050, m = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), O = this.org, cnt = Array.from({ length: 6 }, () => [0, 0]), P = new T.Vector3(), S = new T.Vector3(), col = new T.Color(); this.near = []; let nh = 0; const list = [], lim = this.q.grass < .5 ? 250 : 430;
     for (let i = Math.floor((x - R) / n); i <= Math.floor((x + R) / n); i++) for (let j = Math.floor((z - R) / n); j <= Math.floor((z + R) / n); j++) list.push([i, j, Math.hypot((i + .5) * n - x, (j + .5) * n - z)]); list.sort((a, b) => a[2] - b[2]);
     const wild = t => wave.r > 1e6 || grown(t.x, t.z) > .02 || lushAt(t.x, t.z) > .3; for (const [i, j] of list) { const c = raw(() => this.chunk(i, j));
-      for (const t of c.t) { if (this.gone.has(t) || !wild(t) || swallowed(t.x, t.z) || climb.on && climb.under(t.x, t.z, 22)) continue; const d = Math.hypot(t.x - x, t.z - z); if (d > R) continue; const lod = d < (LITE ? 48 : 72) ? 0 : 1; const g = t.w ? Math.min(1, Math.max(0, (d - lim + 90) / 90)) : 0; if (g >= 1 && t.r > 2.6) continue; if (d < 90) this.near.push(t); const L = this.trees[t.k][lod][0], a = cnt[t.k][lod]; if (a >= L.instanceMatrix.count) continue; const s = t.s * (t.r > 2.6 ? 1 - g : 1 + .25 * g) * Math.min(1, (R - d) / 120); L.setMatrixAt(a, m.compose(P.set(t.x - O.x, t.y - O.y - low(t), t.z - O.z), q.setFromAxisAngle(up, t.r), S.set(s, s, s))); cnt[t.k][lod]++; }
+      for (const t of c.t) { if (this.gone.has(t) || !wild(t) || swallowed(t.x, t.z) || climb.on && climb.under(t.x, t.z, 22)) continue; const d = Math.hypot(t.x - x, t.z - z); if (d > R) continue; const lod = d < (PRO ? 60 : LITE ? 48 : 72) ? 0 : 1; const g = t.w ? Math.min(1, Math.max(0, (d - lim + 90) / 90)) : 0; if (g >= 1 && t.r > 2.6) continue; if (d < 90) this.near.push(t); const L = this.trees[t.k][lod][0], a = cnt[t.k][lod]; if (a >= L.instanceMatrix.count) continue; const s = t.s * (t.r > 2.6 ? 1 - g : 1 + .25 * g) * Math.min(1, (R - d) / 120); L.setMatrixAt(a, m.compose(P.set(t.x - O.x, t.y - O.y - low(t), t.z - O.z), q.setFromAxisAngle(up, t.r), S.set(s, s, s))); cnt[t.k][lod]++; }
       for (const h of c.h) { if (this.gone.has(h) || nh >= 900 || !wild(h) || swallowed(h.x, h.z)) continue; const d = Math.hypot(h.x - x, h.z - z); if (d > R) continue; if (d < 90) this.near.push(h); m.compose(P.set(h.x - O.x, h.y - O.y - low(h), h.z - O.z), q.identity(), S.set(h.w, h.h, h.d)); this.houses.forEach((b, k) => { b.setMatrixAt(nh, m); b.setColorAt(nh, col.setRGB(...(k ? this.pal.roof[h.c < .5 ? 0 : 1] : this.pal.wall[h.c * 7 % 1 < .68 ? 0 : 1]))); }); nh++; } }
     if (this.homes) for (const h of this.homes) if (Math.abs(h.x - x) < 90 && Math.abs(h.z - z) < 90 && !this.gone.has(h) && !(wave.r > 0 && grown(h.x, h.z) > .2)) this.near.push(h);
     this.trees.forEach((L, k) => L.forEach((P, l) => { P[0].count = cnt[k][l]; const q = P[0].instanceMatrix; q.clearUpdateRanges(); q.addUpdateRange(0, Math.max(1, cnt[k][l]) * 16); q.needsUpdate = true; })); for (const b of this.houses) { b.count = nh; b.instanceMatrix.needsUpdate = true; b.instanceColor.needsUpdate = true; }
@@ -284,7 +309,8 @@ export class Ground {
   update(p, dt, cam, force, dir = { x: 0, z: -1 }, high = 0) {
     raw(() => { for (const L of this.levels) L.center(p.x, p.z); }); const O = this.org;
     this.rings.forEach((r, l) => { const s = this.levels[l].s, cx = Math.floor(p.x / (2 * s)) * 2, cz = Math.floor(p.z / (2 * s)) * 2; r.u.uCell.value.set(cx & 255, cz & 255); r.position.set(cx * s - O.x, 0, cz * s - O.z); r.u.uL.value.z = O.y; });
-    for (const g of this.grass) { const s = this.levels[g.lvl].s, w = g.u.uCt, t = 2 * g.R * (w ? WEDGE : 1), k = w ? g.R * .44 : 0; if (w) w.value.set(dir.x * k, dir.z * k); const wx = cam.x + O.x + dir.x * k, wz = cam.z + O.z + dir.z * k; g.visible = high < g.R * 1.5 + 30; if (!g.visible) continue; g.u.uCell.value.set(((O.x / s) % 256 + 256) % 256, ((O.z / s) % 256 + 256) % 256); g.u.uOff.value.set(((wx / t) % 1 + 1) % 1, ((wz / t) % 1 + 1) % 1); g.u.uL.value.z = O.y; g.geometry.instanceCount = Math.floor(g.max * this.q.grass); }
+    const gq = this.q.grass, gk = this.gk = this.gk === undefined || force ? gq : this.gk + Math.max(-dt * .8, Math.min(dt * .12, gq - this.gk));          // the number of blades drifts, it never jumps; fewer blades are a little broader
+    for (const g of this.grass) { const s = this.levels[g.lvl].s, w = g.u.uCt, t = 2 * g.R * (w ? WEDGE : 1), k = w ? g.R * .44 : 0; if (w) w.value.set(dir.x * k, dir.z * k); const wx = cam.x + O.x + dir.x * k, wz = cam.z + O.z + dir.z * k; g.visible = high < g.R * 1.5 + 30; if (!g.visible) continue; g.u.uCell.value.set(((O.x / s) % 256 + 256) % 256, ((O.z / s) % 256 + 256) % 256); g.u.uOff.value.set(((wx / t) % 1 + 1) % 1, ((wz / t) % 1 + 1) % 1); g.u.uL.value.z = O.y; g.geometry.instanceCount = Math.floor(g.max * gk); if (g.w) g.u.uGeo.value.x = g.w * (1 + .55 * (1 - gk) ** 2); }
     this.shade(wave.r > 900); const still = wave.r < 1e6 && !wave.start; this.wakeT = (this.wakeT || 0) + dt;                 // while the wave runs outwards everything near it is set down again a few times
     if (still && wave.r < 0) { if (this.px !== null) { this.px = null; this.near = []; } } else if (force || this.px == null || Math.hypot(p.x - this.px, p.z - this.pz) > 34 || wave.r > 0 && wave.r < 2600 && this.wakeT > (LITE ? .6 : .3)) { this.wakeT = 0; this.placeThings(p.x, p.z); }
     const m = new T.Matrix4(), a = new T.Matrix4(), T_ = this.turb, n = Math.min(T_.list.length, 90); for (let i = 0; i < n; i++) { const t = T_.list[i]; a.makeRotationY(.35).setPosition(t.x - O.x, t.y - O.y - low(t), t.z - O.z); T_.body.forEach(b => b.setMatrixAt(i, a)); m.makeRotationZ(-U.uT.value * .95 - t.p).setPosition(0, 62.5, 0); a.multiply(m); T_.rot.forEach(b => b.setMatrixAt(i, a)); } for (const b of [...T_.body, ...T_.rot]) { b.count = n; b.instanceMatrix.needsUpdate = true; }
