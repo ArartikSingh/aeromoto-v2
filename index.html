@@ -49,13 +49,13 @@ h1{font:italic 400 clamp(64px,14.5vw,210px)/.84 var(--slab);text-transform:upper
 @media(prefers-reduced-motion:reduce){#dash,#slam,#card,.word{transition:none!important;animation:none}}
 #dim{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none}
 #bfast{display:none}body.quick #bfast{display:inline-block}
-#saved{font-size:14px;opacity:.85;text-shadow:0 1px 3px rgba(18,6,31,.9)}#saved:empty{display:none}
+#saved{font-size:14px;opacity:.85;text-shadow:0 1px 3px rgba(18,6,31,.9)}#saved:empty{display:none}#fresh{position:fixed;left:50%;top:max(14px,env(safe-area-inset-top));transform:translateX(-50%);z-index:60;font-size:15px}
 </style>
 <meta name="robots" content="noindex"><meta name="apple-mobile-web-app-title" content="Aeromoto 2"><meta name="theme-color" content="#12061f"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="icon192.png"><link rel="apple-touch-icon" href="icon180.png"></head><body>
 <canvas id="view" tabindex="-1" aria-label="Aeromoto game view"></canvas><div id="dim"></div>
 <div id="menu"><div><h1>Aeromoto</h1><p>If you can see it, you can ride to it.</p></div>
 <div class="low"><div id="lastride"></div><div class="go"><button id="ride">Ride</button><button id="bspace">Space</button><button id="bnight">Night</button><button id="brider">Rider</button><button id="mpix" aria-pressed="false">Pixel art</button><button id="newworld">New world <b id="wname"></b></button></div>
-<div id="saved" role="status"></div><div class="keys kb"><span><kbd>W</kbd><kbd>S</kbd>gas, brake</span><span><kbd>A</kbd><kbd>D</kbd>steer, whip in the air</span><span><kbd>S</kbd>+<kbd>A</kbd><kbd>D</kbd>power slide</span><span><kbd>Shift</kbd>nitro</span><span><kbd>E</kbd>eject, fly the wingsuit</span><span><kbd>Space</kbd>in the wingsuit: skydive head first</span><span><kbd>Q</kbd>green world, once you have been there</span><span><kbd>↑</kbd><kbd>↓</kbd>flips, dive and climb</span><span><kbd>Space</kbd>hold, release to pop</span><span><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd><kbd>I</kbd>tricks</span><span><kbd>B</kbd>sand buggy, in the desert</span><span><kbd>C</kbd>camera: close, far, first person</span><span><kbd>Mouse</kbd>hold and drag: look around</span></div>
+<div id="saved" role="status"></div><button id="fresh" hidden>New version ready: tap to switch</button><div class="keys kb"><span><kbd>W</kbd><kbd>S</kbd>gas, brake</span><span><kbd>A</kbd><kbd>D</kbd>steer, whip in the air</span><span><kbd>S</kbd>+<kbd>A</kbd><kbd>D</kbd>power slide</span><span><kbd>Shift</kbd>nitro</span><span><kbd>E</kbd>eject, fly the wingsuit</span><span><kbd>Space</kbd>in the wingsuit: skydive head first</span><span><kbd>Q</kbd>green world, once you have been there</span><span><kbd>↑</kbd><kbd>↓</kbd>flips, dive and climb</span><span><kbd>Space</kbd>hold, release to pop</span><span><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd><kbd>I</kbd>tricks</span><span><kbd>B</kbd>sand buggy, in the desert</span><span><kbd>C</kbd>camera: close, far, first person</span><span><kbd>Mouse</kbd>hold and drag: look around</span></div>
 <div class="keys gp"><span><kbd>R2</kbd><kbd>L2</kbd>gas, brake</span><span><kbd>Left stick</kbd>steer, flip</span><span><kbd>Right stick</kbd>look around</span><span><kbd>L2</kbd>in a turn: power slide</span><span><kbd>R1</kbd>nitro</span><span><kbd>L1</kbd>eject</span><span><kbd>A</kbd>pop, in the wingsuit: skydive</span><span><kbd>X</kbd><kbd>Y</kbd><kbd>B</kbd>tricks</span><span><kbd>D-pad down</kbd>sand buggy, green world</span><span><kbd>Select</kbd>camera: close, far, first person</span><span><kbd>Start</kbd>pause</span></div>
 <div class="keys tt"><span>Drag on the left: steer, flip and fly</span><span>Drag on the right: look around</span><span>Pull down to brake, or down and sideways to slide</span><span>The gas is automatic</span><span>Controller: tap the screen once, then press one of its buttons</span></div></div></div>
 <div id="hud" data-level="0"><div id="pad"></div><div id="nub"></div><div id="mark"><div class="slab"><b id="mname"></b> <span id="md"></span></div></div><div id="words" aria-hidden="true"></div><div id="live" aria-hidden="true"><small></small><b class="slab"></b></div>
@@ -74,15 +74,22 @@ h1{font:italic 400 clamp(64px,14.5vw,210px)/.84 var(--slab);text-transform:upper
 <script>
 // Keep a copy on this device, so the game also opens without internet. Starts once the game is up, so it never slows the first load.
 if ('serviceWorker' in navigator && isSecureContext) (async () => {
-  const note = t => document.getElementById('saved').textContent = t, wait = ms => new Promise(r => setTimeout(r, ms));
-  while (!window.aero?.boot) await wait(400);
+  const MINE = 'aeromoto2-6da8f48a69f1', STAMP = 'Dec 28, 12:41', box = document.getElementById('saved'), fresh = document.getElementById('fresh'), note = t => { if (!busy) box.textContent = t; }, wait = ms => new Promise(r => setTimeout(r, ms)), had = !!navigator.serviceWorker.controller; let busy = false, next = '';
+  // A new version switches itself on: at once in the menu, never in the middle of a ride. There a button waits in the pause menu
+  const change = () => { if (sessionStorage.getItem('to') === next) return; sessionStorage.setItem('to', next); location.reload(); };
+  navigator.serviceWorker.addEventListener('message', e => { const m = e.data || {};
+    if (m.t === 'load' && had && m.v !== MINE) { busy = true; box.textContent = `Getting the new version: ${Math.round(100 * m.n / m.all)} %`; }
+    if (m.t === 'new') { e.ports[0]?.postMessage(1); if (m.v !== MINE) { next = m.v; busy = true; box.textContent = 'New version ready'; } } });
+  setInterval(() => { if (!next) return; const c = document.body.classList; if (!c.contains('play')) change(); else fresh.hidden = !c.contains('paused'); }, 700); fresh.onclick = change;
+  while (!window.aero?.boot) await wait(400); note('Version ' + STAMP);
   try {
-    await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; navigator.storage?.persist?.().catch(() => { });
+    const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }), look = () => reg.update().catch(() => { }); if (had) look(); document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); }); setInterval(look, 6e5);
+    await navigator.serviceWorker.ready; navigator.storage?.persist?.().catch(() => { });
     // the songs are a second, separate download, so saving them never holds up the one that is playing
     const c = await caches.open('aeromoto2-song-f25c619ec2'), songs = ["music/journey.mp3", "music/filaments.mp3", "music/magic.mp3", "music/home.mp3", "music/solitude.mp3"]; let all = 0;
     for (const song of songs) { note(`Saving for offline play: ${all} of ${songs.length} songs`); for (let i = 0; i < 5 && !await c.match(song); i++) { if (i) await wait(8000); try { const r = await fetch(song + '?keep', { cache: 'no-store', priority: 'low' }); if (r.status === 200) await c.put(song, r); } catch { } }
     if (await c.match(song)) all++; }
-    note(all === songs.length ? 'Saved on this device. Plays without internet.' : '');
+    note((all === songs.length ? 'Saved on this device. Plays without internet. ' : '') + 'Version ' + STAMP);
   } catch { }
 })();
 </script>
