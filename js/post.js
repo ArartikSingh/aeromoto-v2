@@ -56,7 +56,7 @@ export class Post {
       }`, { tC:t(), tD:t(), uInv:{value:new T.Matrix4()}, uPrev:{value:new T.Matrix4()}, uR:{value:new T.Vector2()}, uK:{value:1}, tA:t(), uNF:this.shade.nf, uAR:{value:new T.Vector2()}, uAC:{value:new T.Color(.12,.11,.24)}, uA:{value:0} });
     this.down = M(`varying vec2 v; uniform sampler2D tC; uniform vec2 uP; uniform float uF; void main(){ vec3 s=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ float w=(x==0?2.:1.)*(y==0?2.:1.); vec3 c=min(texture2D(tC,v+vec2(x,y)*uP).rgb,vec3(30.)); if(uF>.5){ float b=max(c.r,max(c.g,c.b)); c*=smoothstep(.75,2.2,b)*.9+.012; } s+=c*w; } gl_FragColor=vec4(s/16.,1.); }`, { tC: t(), uP: { value: new T.Vector2() }, uF: { value: 0 } });
     this.up = M(`varying vec2 v; uniform sampler2D tC,tB; uniform vec2 uP; void main(){ vec3 s=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) s+=texture2D(tC,v+vec2(x,y)*uP).rgb*(x==0?2.:1.)*(y==0?2.:1.); gl_FragColor=vec4(s/16.*.92+texture2D(tB,v).rgb,1.); }`, { tC: t(), tB: t(), uP: { value: new T.Vector2() } });
-    this.fin = M(P + `varying vec2 v; uniform sampler2D tC,tB,tM,tD; uniform vec2 uR,uNF,uHero; uniform vec3 uS,uSC,uA,uB,uC,uTint; uniform float uT,uT12,uSat,uBl,uExp,uFlash,uSpeed,uNight,uToon,uDot,uStyle,uKick,uImpact,uGlitch,uSmash,uBoost,uLens,uHs,uFp,uPix,uRet,uWx,uUp; varying float fV;
+    this.fin = M(P + `varying vec2 v; uniform sampler2D tC,tB,tM,tD; uniform vec2 uR,uNF,uHero; uniform vec3 uS,uSC,uA,uB,uC,uTint; uniform float uT,uT12,uSat,uBl,uExp,uFlash,uSpeed,uNight,uToon,uDot,uStyle,uKick,uImpact,uGlitch,uSmash,uBoost,uLens,uHs,uFp,uPix,uRet,uWx,uUp,uWn; uniform vec4 uWv[3],uWc; uniform vec2 uWd; varying float fV;
       vec3 curve(vec3 x){ x=max(x,0.); vec3 a=x*(x*2.35+.045); vec3 b=x*(x*2.25+.62)+.10; return a/b; }
       float h1(float x){ return fract(sin(x*12.9898)*43758.5453); } float h2(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
       float dots(float s,float a){ float c=cos(a),n=sin(a); vec2 p=mat2(c,n,-n,c)*gl_FragCoord.xy*(6.2832/s); return .5+.25*(cos(p.x)+cos(p.y)); }
@@ -78,6 +78,10 @@ export class Post {
         return g; }
       void main(){ float px=uR.y/1000.,asp=uR.x/uR.y; vec2 vv=lens(v);
         if(uGlitch>.01&&uPix<.5){ float row=floor(v.y*(14.+20.*h1(uT12))),q=h2(vec2(row,uT12)); vv.x+=(q-.5)*step(.45,h2(vec2(row,uT12+7.)))*.22*uGlitch; vv=mix(vv,(floor(vv*vec2(48.,27.))+.5)/vec2(48.,27.),step(.82,h2(floor(v*vec2(7.,5.))+uT12))*step(.25,uGlitch)); }
+        // waves of pressed air that run out from the rider when nitro fires: clear as glass, they only bend what is seen through them. Each is a round front that
+        // stands across the way he rides, so it turns with the view; its edge is a little uneven. uWv: radius, strength, thickness, seed
+        float air=0.; if(uWn>.5){ vec2 v0=vv,as=vec2(asp,1.),w=(v-uWc.xy)*as; vec2 e=w+uWd*dot(w,uWd)*uWc.z; float an=atan(e.y,e.x),l0=length(e); vec2 dr=w/max(length(w),.001);
+          for(int i=0;i<3;i++){ vec4 q=uWv[i]; if(q.y<.0004) continue; float r=l0*(1.+.030*sin(an*5.+q.w)+.018*sin(an*9.-q.w*1.7)),s=(r-q.x)/q.z; if(abs(s)>1.) continue; float g=1.-s*s,k=-2.6*s*g*g; vv-=dr/as*k*q.y; air+=k*q.y; } if(max(hero(v0),hero(vv))>.3){ vv=v0; air=0.; } }          /* the rider himself stays as he is */
         vec2 c=v-.5; float r2=dot(c,c); vec2 plate=(1.-uPix)*mix(c*r2*(.006+.010*uSpeed),c*(.0016+r2*(.010+.030*uSpeed)+.020*uKick)+vec2(.0011,-.0006)*(1.+uStyle*.35)+vec2(.016,.004)*uGlitch*(h1(uT12)-.3),uToon);
         float rh=length((v-uHero)*vec2(asp,1.)),cl=smoothstep(mix(.08,.20,uHs),mix(.16,.38,uHs),rh); plate*=cl*.50; { float q0=texture2D(tD,vv).r; plate*=mix(1.,.22,smoothstep(900.,3200.,uNF.x*uNF.y/(uNF.y-q0*(uNF.y-uNF.x)))); } /* clean print round the rider: no dots, no colour slip */
         vec3 x=vec3(texture2D(tC,vv+plate).r,texture2D(tC,vv).g,texture2D(tC,vv-plate).b); x+=texture2D(tB,vv).rgb*uBl*mix(1.,.75,uToon);
@@ -87,6 +91,7 @@ export class Post {
           for(int i=0;i<${ZOOM};i++) zz+=texture2D(tC,vv+(uHero-vv)*zk*(float(i)+jz)/${ZOOM}.).rgb; x=mix(x,zz/${ZOOM + 1}.,smoothstep(.24,.50,rh)*cl); } }
 
         vec2 p=(vv-uS.xy)*vec2(asp,1.); float d=length(p),a=atan(p.y,p.x); float fk=uS.z*fV; if(fk>.002){ float pt=.5+.27*sin(a*3.+.6)*sin(a*2.-1.1)+.23*sin(a*5.+2.1); x+=uSC*fk*(exp(-d*d*620.)*2.2+exp(-d*10.)*.95+exp(-d*3.8)*.17*pt+.034/(d*7.+.10)*.7); }          // the glow round the sun: soft and a little uneven, never a line
+        if(uWn>.5) x*=1.+clamp(air*6.,-.14,.22);        /* the pressed side of the front catches a little light, the thin side loses some */
         x=grade(x); if(uRet>.01&&uPix<.5){ vec2 o=vec2(2.6*px/uR.x,0.); vec3 e=grade((texture2D(tC,vv+o).rgb+texture2D(tC,vv-o).rgb)*.5+texture2D(tB,vv).rgb*uBl*.75),w=vec3(.299,.587,.114); x=mix(x,max(e+(dot(x,w)-dot(e,w)),0.),.75*uRet); }          /* an old tube: the colour is a little softer than the drawing */
         if(uBoost>.01&&uPix<.5){ float bl=dot(x,vec3(.3,.59,.11)); vec3 du=bl<.5?mix(vec3(.05,.0,.16),uB,bl*2.):mix(uB,mix(uC,vec3(1.),.45),bl*2.-1.); float ed=smoothstep(.22,.80,rh)*(1.-.75*uFp*hero(vv)); x=mix(x,mix(vec3(bl)*mix(vec3(.62,.50,1.05),vec3(1.05,.98,1.12),bl),du,.72),uBoost*.86*ed); }
         if(uPix>.5){ }                            /* pixel art: the plain picture. No ink, no dots, no streaks, no flashes of other colours */
@@ -112,8 +117,16 @@ export class Post {
         } else x+=(h2(gl_FragCoord.xy+uT*61.)-.5)*.006*cl;
         if(fk>.002&&uPix<.5){ vec3 g=flare((v-.5)*vec2(asp,1.),(uS.xy-.5)*vec2(asp,1.))*min(1.,fk*1.15)*2.3*mix(vec3(1.),uSC/max(uSC.r,max(uSC.g,uSC.b)),.55); g*=1.-.80*hero(vv); x=1.-(1.-min(x,1.))*(1.-min(g,.92)); }
         x*=1.-r2*mix(.42,.95,uNight)*mix(1.,.55,uToon); if(uRet>.01&&uPix<.5){ x=mix(x,vec3(.050,.016,.095)+x*vec3(.97,.965,.93),uRet); float per=max(3.,floor(uR.y/300.)); x*=1.-uRet*mix(.085,.045,uUp)*(.5+.5*cos(gl_FragCoord.y*6.28318/per)); } x=mix(x,vec3(1.),uFlash); gl_FragColor=vec4(x,1.); }`,
-      { tC: t(), tB: t(), tM: t(), tD: t(), uR: { value: new T.Vector2() }, uNF: { value: new T.Vector2(.25, 9000) }, uHero: { value: new T.Vector2(.5, .5) }, uHs: { value: 1 }, uFp: { value: 0 }, uRet: { value: 0 }, uWx: { value: 0 }, uUp: { value: 0 }, uPix: U.uPix, uS: { value: new T.Vector3() }, uSC: { value: new T.Color() }, uA: U.uA, uB: U.uB, uC: U.uC, uTint: U.uA, uT: { value: 0 }, uT12: U.uT12, uSat: { value: 1.16 }, uBl: { value: .30 }, uExp: { value: 1 }, uFlash: { value: 0 }, uSpeed: { value: 0 }, uNight: U.uNight, uToon: U.uToon, uDot: U.uDot, uStyle: U.uStyle, uKick: { value: 0 }, uImpact: { value: 0 }, uGlitch: { value: 0 }, uSmash: { value: 0 }, uBoost: { value: 0 }, uLens: { value: 0 }, tV: t() });
+      { tC: t(), tB: t(), tM: t(), tD: t(), uR: { value: new T.Vector2() }, uNF: { value: new T.Vector2(.25, 9000) }, uHero: { value: new T.Vector2(.5, .5) }, uHs: { value: 1 }, uFp: { value: 0 }, uRet: { value: 0 }, uWx: { value: 0 }, uUp: { value: 0 }, uPix: U.uPix, uS: { value: new T.Vector3() }, uSC: { value: new T.Color() }, uA: U.uA, uB: U.uB, uC: U.uC, uTint: U.uA, uT: { value: 0 }, uT12: U.uT12, uSat: { value: 1.16 }, uBl: { value: .30 }, uExp: { value: 1 }, uFlash: { value: 0 }, uSpeed: { value: 0 }, uNight: U.uNight, uToon: U.uToon, uDot: U.uDot, uStyle: U.uStyle, uKick: { value: 0 }, uImpact: { value: 0 }, uGlitch: { value: 0 }, uSmash: { value: 0 }, uBoost: { value: 0 }, uLens: { value: 0 }, tV: t(), uWn: { value: 0 }, uWv: { value: [0, 1, 2].map(() => new T.Vector4()) }, uWc: { value: new T.Vector4(.5, .5, 0, 0) }, uWd: { value: new T.Vector2(0, 1) } }); this.wv = [0, 1, 2].map(() => ({ t: 9, k: 0, s: 0 })); this.wt = 9;
     this.fin.vertexShader = 'varying vec2 v; varying float fV; uniform sampler2D tV; void main(){ v=uv; fV=texture2D(tV,vec2(.5)).r; gl_Position=vec4(position.xy,0.,1.); }';
+  }
+  // a wave of air, k: how strong. pulse: the smaller ones that follow while nitro burns
+  warp(k = 1) { if (this.wt < .22) return; this.wt = 0; const w = this.wv.reduce((a, b) => b.t > a.t ? b : a); w.t = 0; w.k = k; w.s = Math.random() * 6; }
+  pulse(k) { if (this.wt > .40) this.warp(k); }
+  // where the rider is in the picture, and which way he goes as the camera sees it
+  air(dt, x, y, dx, dy, dz) {
+    this.wt += dt; const u = this.fin.uniforms, l = Math.hypot(dx, dy) || 1; let n = 0; u.uWc.value.set(x, y, 1 / Math.max(.42, Math.abs(dz)) - 1, 0); u.uWd.value.set(dx / l, dy / l);
+    this.wv.forEach((w, i) => { w.t += dt; const on = w.t < .95, wide = .13 + .36 * w.t, a = on ? .34 * wide * w.k * Math.min(1, w.t * 22) * Math.exp(-w.t * 1.5) * (1 - w.t / .95) : 0;       /* never stronger than about a third of its thickness: beyond that the picture would fold over and tear */ if (on) n = 1; u.uWv.value[i].set(.04 + 1.55 * (1 - Math.exp(-w.t * 2.5)), a, wide, w.s); }); u.uWn.value = n;
   }
   // where the sun is in the picture, how strong, how large its disc, how bright it is there (0: do not ask), and the time since the last picture
   sun(x, y, k, r, lum, dt) { this.fin.uniforms.uS.value.set(x, y, k); const u = this.see.uniforms; u.uP.value.set(x, y, r, lum); u.uE.value = this.first ? 1 : 1 - Math.exp(-dt * 9); }

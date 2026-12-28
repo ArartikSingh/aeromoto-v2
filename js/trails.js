@@ -1,91 +1,226 @@
-// The loud part: ribbons behind the wheels, streaks rushing past, shock rings on the ground. Every pattern is a comic
-// drawing made in the shader; uDeck says which one is dealt, uStyle how loud it is.
+// Airbrush packets. History lives in world coordinates so origin shifts and
+// portals can move the wake along with the vehicle.
 import * as T from '../vendor/three.module.min.js';
-import { U, SKY, LITE, keepAlpha } from './shared.js';
-export const TRAILS = ['White', 'Comic', 'Neon', 'Fire', 'Lightning', 'Stars', 'Rainbow']; const WIDE = [1.25, 1, 1.6, 1.8, 2.1, 1.6, 1.15];
-const N = 110, RIB = 7, v = () => new T.Vector3();
-const PAT = `vec4 pattern(float deck,vec2 q,float age,float id){       // q: metres along, -1..1 across. returns colour and keep
-  vec3 a=id<.5?uA:id<1.5?uB:uC,b=id<.5?uC:id<1.5?uA:uB;
-  float phase=q.x*.12+id*.31;
-  float wave=1.-abs(fract(phase)*2.-1.);
-  float axis=0., edge=.78;
-  if(deck<.5) edge+=.14*wave;
-  else if(deck<1.5) axis=(wave-.5)*.92;
-  else if(deck<2.5) edge=.38+.55*wave;
-  else if(deck<3.5) axis=.31*sin(phase*5.);
-  else if(deck<4.5) axis=.22*sign(wave-.5);
-  else edge=.42+.48*pow(wave,3.);
-  float x=abs(q.y-axis)/max(.01,edge*(1.-age*age));
-  vec3 pigment=mix(a,b,step(.69,wave)*step(.38,x));
-  vec3 c=mix(vec3(1.6),pigment,smoothstep(.12,.24,x));
-  float lane=floor(q.y*2.5+3.),run=fract(q.x*.055-uT*2.4+lane*.37); c=mix(c,vec3(1.75),step(run,.30-.22*age)*step(x,.70)*step(.16,x)*(1.-age)*.85);   /* light running along it */
-  c=mix(vec3(2.6,2.3,1.9),c,smoothstep(.0,.016,age));   /* white hot where it is born */
-  c=mix(c,vec3(.015,.008,.043),smoothstep(.78,.91,x));
-  return vec4(c,step(x,1.)*step(age,.985));
-}`;
+import { U, LITE, keepAlpha } from './shared.js';
+export const TRAILS = ['White','Comic','Neon','Fire','Lightning','Stars','Rainbow'];
+const v=()=>new T.Vector3(), sat=x=>Math.max(0,Math.min(1,x));
+const smooth=x=>{x=sat(x);return x*x*(3-2*x);};
+const N=104, STEP=.62, slices=LITE?16:24;
+const width=[1,1.28,.88,1.46,1.23,1.48,1.35];
+const rand=n=>{const x=Math.sin(n*13.713+1.73)*4375.213;return x-Math.floor(x);};
+const vert=`
+  attribute vec4 aQ;
+  uniform vec3 focus;
+  uniform float preview;
+  varying vec4 ink;
+  varying vec2 screen;
+  void main(){
+    vec4 p=viewMatrix*vec4(position,1.);
+    gl_Position=projectionMatrix*p;
+    vec4 rider=viewMatrix*vec4(focus,1.);
+    vec2 slope=p.xy/max(.01,-p.z);
+    float miss=length((slope-rider.xy/max(.01,-rider.z))*vec2(1.,.56))*max(.01,-rider.z);
+    ink=aQ;
+    ink.z*=mix(smoothstep(1.25,2.7,length(p.xyz))*(.72+.28*smoothstep(2.7,6.,length(p.xyz)))*smoothstep(.32,1.1,-p.z)*smoothstep(.49,.91,miss),smoothstep(.7,1.8,-p.z),preview);
+    screen=gl_Position.xy/max(.01,gl_Position.w);
+  }`;
+const frag=`
+  uniform vec3 uA,uB,uC;
+  uniform float style,pixel;
+  varying vec4 ink;
+  varying vec2 screen;
+  void main(){
+    float x=ink.x,y=ink.y,h=ink.w,d=abs(y);
+    float aa=clamp(fwidth(y)*.68,.014,.55);
+    float phase=x*17.+h*32.;
+    float tooth=.058*sin(phase)+.043*sin(phase*2.72);
+    float mask=.85+tooth;
+    vec3 a=h<.33?uA:h<.66?uB:uC,b=h<.33?uB:h<.66?uC:uA;
+    vec3 c=mix(vec3(.49,.76,1.),vec3(1.28,1.19,1.04),smoothstep(-.37-aa,-.37+aa,y+tooth*2.+x*.28));
+    if(style>.5 && style<1.5){
+      c=d>.62?vec3(.023,.014,.052):y<-.18?b:a*1.4;
+      mask=.95-.17*step(.4,x)*step(y,0.);
+    }else if(style>=1.5 && style<2.5){
+      c=mix(a*1.65,vec3(2.),1.-smoothstep(.08,.36,d));mask=.71;
+    }else if(style>=2.5 && style<3.5){
+      mask=.7+.23*sin(phase+3.*y);
+      c=d<.32?vec3(2.,1.74,1.13):mix(a,b,step(.57,d+x*.22))*1.64;
+    }else if(style>=3.5 && style<4.5){
+      c=d<.27?vec3(2.):a*1.7;mask=.59+tooth;
+    }else if(style>=4.5 && style<5.5){
+      float k=abs(fract(x*2.5+h)-.5);
+      mask=.21+.78*pow(1.-2.*k,6.);c=mix(b,vec3(1.95),step(.4,mask));
+    }else if(style>=5.5){c=(y<-.25?a:y<.32?b:(h<.33?uC:h<.66?uA:uB))*1.36;}
+    // A dragged brush splits at the tip. Keep the notches fixed to the
+    // stroke and filter them out at subpixel widths.
+    float cut=abs(y-.39+.1*x-tooth*.43);
+    float split=(1.-smoothstep(.054,.054+aa,cut))*smoothstep(.37,.76,x)*(1.-smoothstep(.1,.38,aa));
+    float alpha=ink.z*(1.-smoothstep(mask-aa,mask+aa,d))*(1.-split);
+    if(pixel>.5)alpha=ink.z*step(d,.76);
+    alpha*=1.-smoothstep(.76,.97,max(abs(screen.x),abs(screen.y)));
+    if(alpha<.008)discard;
+    gl_FragColor=vec4(c,alpha);
+  }`;
 export class Trails {
-  constructor(scene) {
-    this.r = Array.from({ length: RIB }, () => ({ pts: [], u: 0, w: 0 })); const c = RIB * N * 2, g = new T.BufferGeometry(), ix = []; for (let r = 0; r < RIB; r++) for (let i = 0; i < N - 1; i++) { const a = (r * N + i) * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    this.P = new T.BufferAttribute(new Float32Array(c * 3), 3).setUsage(T.DynamicDrawUsage); this.Q = new T.BufferAttribute(new Float32Array(c * 4), 4).setUsage(T.DynamicDrawUsage); g.setAttribute('position', this.P); g.setAttribute('aQ', this.Q); g.setIndex(ix);
-    const m = new T.ShaderMaterial({ uniforms: U, side: T.DoubleSide, vertexShader: 'attribute vec4 aQ; varying vec4 vQ; void main(){ vQ=aQ; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }', fragmentShader: SKY + 'uniform float uDeck; varying vec4 vQ;' + PAT + ' void main(){ float th=fwidth(vQ.y)*uDot; if(vQ.z>=1.||th>.95) discard; vec4 p=pattern(uDeck,vQ.xy,clamp(vQ.z,0.,1.),mod(floor(vQ.w),3.)); if(p.a<.5) discard; if(th>.30) p.rgb=mix(p.rgb,uC,step(dot(p.rgb,vec3(1.)),.3)); gl_FragColor=vec4(p.rgb*(1.05+1.3*uNight),th>.30?.75:.5); }' });
-    // the softer kinds: light instead of ink
-    const wh = this.wh = { value: 1 }, u2 = this.tu = { ...U, uTr: { value: 0 }, uPu: { value: new T.Vector2(0, 9) } }, soft = new T.ShaderMaterial({ uniforms: u2, side: T.DoubleSide, ...keepAlpha, depthWrite: false, vertexShader: 'attribute vec4 aQ; varying vec4 vQ; void main(){ vQ=aQ; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }', fragmentShader: SKY + `uniform float uTr; uniform vec2 uPu; varying vec4 vQ;
-      float hs(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-      void main(){ if(vQ.z>=1.) discard; float id=mod(floor(vQ.w),3.),ag=clamp(vQ.z,0.,1.),y=vQ.y,u=vQ.x,d=abs(y),al=0.; vec3 a=id<.5?uA:id<1.5?uB:uC,b=id<.5?uC:id<1.5?uA:uB,c=vec3(0.);
-        if(uTr<.5){                               /* plain white, drawn like anime speed: one strong stroke with loose ones round it, all running out to a point */
-          float aa=fwidth(y)*.8+.004,ln=0.,hl=0.; for(int k=0;k<5;k++){ float fk=float(k),h=hs(vec2(id*3.+fk,4.)),L=k==0?1.:.42+.50*h,t=ag/L; if(t<1.){ float w=(k==0?.21:.045+.05*h)*(1.-t)*(1.+uPu.x*1.5*exp(-pow((ag-uPu.y)*7.,2.))),cy=k==0?0.:((fk-2.5)*.46+(h-.5)*.35)*(1.-.45*t),d1=abs(y-cy),gap=k==0?1.:step(.14,fract(u*.021+h*7.)); ln=max(ln,(1.-smoothstep(w-aa,w+aa,d1))*gap*smoothstep(0.,.02,ag)); hl=max(hl,exp(-d1*d1/(w*w*5.+.003))*.30*(1.-t)*gap); } }
-          c=mix(vec3(.70,.86,1.05),vec3(1.65),ln); al=max(ln*(.97-.45*ag),hl); }
-        else if(uTr<1.5) discard;
-        else if(uTr<2.5){ float core=exp(-d*d*46.),halo=exp(-d*3.4)*(1.-d),pu=.7+1.1*pow(.5+.5*sin(u*.30+uT*24.),8.); c=mix(a,b,ag)*(halo*3.+core*.6)*pu+vec3(1.7)*exp(-d*d*130.)*pu*(1.-.6*ag); al=clamp(core+halo*.9,0.,1.); c/=max(al,.25); }
-        else if(uTr<3.5){ float n=texture2D(uNoise,vec2(u*.030+uT*.35,y*.30+id*.3)).r*.62+texture2D(uNoise,vec2(u*.10+uT*1.1,y*.55+id*.7)).g*.42,e=(1.-d)*.90+n*1.25-.98-ag*.85,h=smoothstep(0.,.60,e); c=mix(vec3(1.5,.10,.01),vec3(3.3,1.0,.06),smoothstep(.05,.45,h)); c=mix(c,vec3(4.2,3.3,1.5),smoothstep(.55,.95,h)); al=smoothstep(.0,.12,e); }
-        else if(uTr<4.5){ float st=floor(uT*22.)*7.31+id*3.; float z1=(texture2D(uNoise,vec2(u*.011+st*.13,.13+id*.31)).b+texture2D(uNoise,vec2(u*.043+st*.31,.57)).b*.5-.76)*1.7,z2=(texture2D(uNoise,vec2(u*.017+st*.21,.83)).b-.5)*2.1; float d1=abs(y-z1*(.35+ag)),d2=abs(y-z2*(.25+ag)),g=exp(-d1*24.)*1.6+exp(-d2*40.)*.9,hl=exp(-d1*4.5)*.42; c=vec3(1.7,2.0,2.7)*g+a*hl*2.2; al=clamp(g+hl,0.,1.); c/=max(al,.3); }
-        else if(uTr<5.5){ float band=pow(max(0.,1.-d),1.6)*.42; c=mix(a,b,.5+.5*sin(u*.05+id))*1.3; al=band; for(int k=0;k<2;k++){ float sc=k==0?.55:1.05; vec2 g=vec2(u*sc,y*(k==0?1.6:2.6)+id*3.+float(k)*7.); vec2 ce=floor(g),p=fract(g)-.5; float h=hs(ce),h2=hs(ce+3.7); p-=(vec2(h,h2)-.5)*.45; p.x*=1.5; float s=exp(-abs(p.x)*7.-abs(p.y)*34.)+exp(-abs(p.y)*7.-abs(p.x)*34.)+exp(-dot(p,p)*160.); s*=step(.45,h2)*(.55+.45*sin(uT*11.+h*40.))*smoothstep(.5,.3,max(abs(p.x)/1.5,abs(p.y))); c+=vec3(2.6,2.5,2.2)*s; al+=s; } al=min(al,1.); }
-        else { float k=(y*.5+.5)*6.,h=(floor(k)+.5)/6.; c=clamp(abs(fract(h*.86+vec3(0.,.667,.333))*6.-3.)-1.,0.,1.); c=c*c*1.5+.05; c=mix(c,vec3(1.8),.55*exp(-pow((y-.35)/.10,2.))+.18*step(.93,fract(k))); c*=.85+.3*sin(u*.16+uT*14.); al=(1.-smoothstep(.94,1.,d))*.95; }
-        al*=(1.-smoothstep(.45,1.,ag))*smoothstep(0.,.012,ag+.004); if(al<.004) discard; gl_FragColor=vec4(c*(1.+.5*uNight),al); }` });
-    this.kinds = [soft, m]; this.style = 0; this.puT = 9; this.puK = 0; this.m = new T.Mesh(g, m); this.m.frustumCulled = false; scene.add(this.m);
-    // the air itself: a thin bow of streaks bending round the rider at full speed
-    { const L = [], E = LITE ? 20 : 36; for (let i = 0; i <= 14; i++) { const z = i / 14; L.push(new T.Vector2(.02 + 1.55 * Math.sqrt(z), z * 5.6)); } const bg = new T.LatheGeometry(L, E); this.bu = { ...U, uWh: wh, uK: { value: 0 } }; this.bow = new T.Mesh(bg, new T.ShaderMaterial({ uniforms: this.bu, side: T.DoubleSide, ...keepAlpha, depthWrite: false, vertexShader: 'varying vec2 q; varying float vF; void main(){ q=uv; vec4 p=modelViewMatrix*vec4(position,1.); vF=smoothstep(.8,2.6,-p.z); gl_Position=projectionMatrix*p; }', fragmentShader: SKY + 'uniform float uK,uWh; varying vec2 q; varying float vF; void main(){ float n=texture2D(uNoise,vec2(q.x*3.,q.y*.30-uT*2.6)).g*.6+texture2D(uNoise,vec2(q.x*9.,q.y*.22-uT*3.4)).b*.5; float l=smoothstep(.66,.86,n); float a=l*smoothstep(0.,.10,q.y)*smoothstep(1.,.25,q.y)*vF*uK; if(a<.004) discard; gl_FragColor=vec4(mix(vec3(1.35),uA*1.5,smoothstep(.1,.8,q.y)*(1.-uWh)),a*.62); }' })); this.bow.frustumCulled = false; this.bow.renderOrder = 8; this.bow.visible = false; scene.add(this.bow); }
-    // glowing sparks for the hot kinds. Thrown once, then they fly by themselves
-    { const n = this.kn = LITE ? 60 : 130, kg = new T.InstancedBufferGeometry(); kg.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); kg.setIndex([0, 1, 2, 0, 2, 3]); this.kp = new T.InstancedBufferAttribute(new Float32Array(n * 4).fill(-99), 4).setUsage(T.DynamicDrawUsage); this.kv = new T.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(T.DynamicDrawUsage); kg.setAttribute('aP', this.kp); kg.setAttribute('aV', this.kv); kg.instanceCount = n; this.ku = { ...U, uTr: u2.uTr, uNow: { value: 0 }, uOff: { value: v() } }; this.kb = v(1e9, 0, 0); this.ki = 0; this.kc = 0;
-      this.km = new T.Mesh(kg, new T.ShaderMaterial({ uniforms: this.ku, ...keepAlpha, depthWrite: false, vertexShader: 'attribute vec4 aP,aV; uniform float uNow; uniform vec3 uOff; varying vec2 q; varying float vA,vH; void main(){ float t=uNow-aP.w,l=.45+.55*aV.w; vA=t<0.||t>l?0.:1.-t/l; vH=aV.w; q=position.xy; vec3 w=aP.xyz+uOff+aV.xyz*t*(1.-.3*t)+vec3(0.,-7.*t*t,0.); vec3 dv=aV.xyz+vec3(0.,-14.*t,0.); vec4 c=viewMatrix*vec4(w,1.); vec3 d=(viewMatrix*vec4(dv,0.)).xyz; vec2 a=normalize(d.xy+1e-4),b=vec2(-a.y,a.x); c.xy+=(a*position.x*.11+b*position.y*.026)*(1.+.02*-c.z); vA*=smoothstep(1.5,5.,-c.z); gl_Position=vA>0.?projectionMatrix*c:vec4(3.,3.,3.,1.); }', fragmentShader: SKY + 'uniform float uTr; varying vec2 q; varying float vA,vH; void main(){ float g=exp(-dot(q,q)*3.)*(1.-smoothstep(.7,1.,length(q))); vec3 c=uTr<3.5?mix(vec3(3.6,.8,.06),vec3(4.,3.2,1.4),vA):uTr<4.5?mix(uA*2.,vec3(2.6),vA):mix(vH<.5?uB:uC,vec3(2.),vA)*1.5; gl_FragColor=vec4(c,g*min(1.,vA*2.)); }' })); this.km.frustumCulled = false; this.km.renderOrder = 8; this.km.visible = false; scene.add(this.km); }
-    // streaks
-    const S = 150; this.sn = S; const sg = new T.InstancedBufferGeometry(); sg.setAttribute('position', new T.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); sg.setIndex([0, 1, 2, 0, 2, 3]); const R = new Float32Array(S * 4); for (let i = 0; i < R.length; i++) R[i] = Math.random(); sg.setAttribute('aR', new T.InstancedBufferAttribute(R, 4)); sg.instanceCount = S; this.su = { ...U, uWh: wh, uV: { value: v() }, uK: { value: 0 }, uTr: { value: v() }, uFl: { value: 9 } };
-    this.s = new T.Mesh(sg, new T.ShaderMaterial({ uniforms: this.su, side: T.DoubleSide, transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.SrcAlphaFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor, vertexShader: `#define VERT\n${SKY} attribute vec4 aR; uniform vec3 uV,uTr; uniform float uK,uFl; varying float vC,vY; void main(){ vC=aR.w; vY=position.y; vec3 d=normalize(uV),x=normalize(cross(d,vec3(0.,1.,0.))),y=cross(x,d); float a=aR.x*6.283,r=3.2+aR.y*aR.y*17.; float L=120.; float z=(fract(aR.z-dot(uTr,vec3(1.)))-.32)*L; vec3 c=uCam+d*z+(x*cos(a)+y*sin(a)*.8)*r; float low=step(aR.w,.46)*step(uFl,7.); if(low>.5){ r=1.6+aR.y*13.; z=(fract(aR.z-dot(uTr,vec3(1.))*2.)-.12)*60.; c=uCam+d*z+x*sign(aR.x-.5)*r-y*(uFl-.10-.35*fract(aR.x*17.)); } vec3 p=c+d*position.y*(2.+9.*uK); vec3 s=normalize(cross(d,p-uCam)); p+=s*position.x*(.012+.030*aR.w)*(1.-position.y*.8)*(1.+r*.10)*smoothstep(0.,.2,uK); gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`, fragmentShader: SKY + 'uniform float uK,uWh; varying float vC,vY; void main(){ vec3 c=vC<.55||uWh>.5?vec3(1.):vC<.7?uA:vC<.85?uB:uC; gl_FragColor=vec4(c*(1.+uNight),smoothstep(0.,.35,uK)*.85); }' })); this.s.frustumCulled = false; this.s.renderOrder = 9; scene.add(this.s);
-    // rings and star bursts that lie on the ground or stand in the air
-    this.rings = Array.from({ length: 8 }, () => { const u = { ...U, uWh: wh, uG: { value: 1 }, uKind: { value: 0 }, uSd: { value: 0 } }, m = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ uniforms: u, side: T.DoubleSide, depthWrite: false, transparent: true, blending: T.CustomBlending, blendSrc: T.SrcAlphaFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -40, vertexShader: 'varying vec2 q; varying vec3 vE; void main(){ q=position.xy; vec4 e=modelViewMatrix*vec4(position,1.); vE=e.xyz; gl_Position=projectionMatrix*e; }', fragmentShader: SKY + `uniform float uG,uKind,uSd,uWh; varying vec2 q; varying vec3 vE; void main(){ float nr=smoothstep(2.6,6.2,length(vE)); if(nr<.01) discard; float r=length(q),a=atan(q.y,q.x); float n=16.,s=floor((a/6.2832+.5)*n),f=abs(fract((a/6.2832+.5)*n)-.5)*2.; float h=fract(sin(s*12.98+uSd*78.2)*43758.5); float R=uKind<.5?.78+.20*f*(.4+h):(.36+.62*(1.-f)*(.45+.55*h)); float inn=R*(uKind<.5?mix(.25,.97,uG):mix(-.2,1.02,uG*uG)); if(uKind>1.5){ n=26.; s=floor((a/6.2832+.5)*n); f=abs(fract((a/6.2832+.5)*n)-.5)*2.; h=fract(sin(s*12.98+uSd*78.2)*43758.5); inn=mix(.50,.90,uG); R=inn+(.12+.42*h)*(1.-uG*.6); float k=(r-inn)/(R-inn); if(k<0.||k>1.||f>(1.-k)*.62*(1.-uG*.55)||h<.18) discard; gl_FragColor=vec4(mix(vec3(1.3),uWh>.5?vec3(.75,.90,1.15):mix(uA,uB,step(.6,h))*1.3,smoothstep(.35,1.,k)),.96*nr); return; }
-      if(r>R||r<inn) discard; float e=(R-r)/max(R-inn,.001); vec3 c=e<.16?vec3(.03,.0,.08):e<.5?uC:e<.8?uB:vec3(1.); if(uWh>.5) c=e<.10?vec3(.55,.72,.95):vec3(1.25); if(uG>.985) discard; gl_FragColor=vec4(c*(1.1+uNight),1.);  gl_FragColor.a*=nr; }` })); m.visible = false; m.frustumCulled = false; m.renderOrder = 7; scene.add(m); return { m, u, t: 9, p: v(), n: v() }; }); this.ri = 0;
+  constructor(scene){
+    this.r=Array.from({length:7},()=>({pts:[],pool:Array.from({length:N},()=>({p:v()})),head:v(),dir:v(),rem:0,turn:0}));
+    this.line=Array.from({length:slices+1},v);
+    const count=46*(slices+1)*2,g=new T.BufferGeometry(),idx=[];
+    for(let i=0;i<count;i+=2)if((i/2)%(slices+1)!==slices)idx.push(i,i+1,i+2,i+1,i+3,i+2);
+    this.P=new T.BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage);
+    this.Q=new T.BufferAttribute(new Float32Array(count*4),4).setUsage(T.DynamicDrawUsage);
+    g.setAttribute('position',this.P);g.setAttribute('aQ',this.Q);g.setIndex(idx);
+    this.u={uA:U.uA,uB:U.uB,uC:U.uC,style:{value:0},pixel:U.uPix,preview:{value:0},focus:{value:v()}};
+    this.m=new T.Mesh(g,new T.ShaderMaterial({uniforms:this.u,side:T.DoubleSide,...keepAlpha,
+      forceSinglePass:true,depthWrite:false,vertexShader:vert,fragmentShader:frag}));
+    this.m.visible=false;this.m.frustumCulled=false;this.m.renderOrder=8;scene.add(this.m);
+    this.s=new T.Group();this.bow=new T.Group();this.s.visible=this.bow.visible=false;
+    this.su={uFl:{value:9},uK:{value:0},uTr:{value:v()},uV:{value:v()}};
+    this.raw=0;this.rings=[];this.age=1;this.time=0;this.style=0;this.air=0;this.boost=0;
+    this.axis=v();this.side=v();this.normal=v();this.point=v();this.delta=v();this.prev=v();
+    this.garage=[{p:v(),w:1,o:-1},{p:v(),w:1,o:1}];this.vel=v();
   }
-  set(k) { this.style = k; this.tu.uTr.value = k; this.wh.value = k ? 0 : 1; this.m.material = this.kinds[k === 1 ? 1 : 0]; this.m.renderOrder = k === 1 ? 0 : 8; }
-  // the push: a swell of light runs back down the trail
-  push(b, k = 1) { this.puT = 0; this.puK = k; }
-  // the bow of air in front of the rider, and sparks off the back wheel
-  wind(dt, b, org, k, hot, from) {
-    const s = b.vel.length(); this.bk = (this.bk || 0) + (k - (this.bk || 0)) * Math.min(1, dt * 5); const B = this.bow; B.visible = false;      // (switched off: the screen stays clean on a push)
-    if (B.visible) { this.bu.uK.value = Math.min(1, this.bk); const d = b.vel.clone().normalize(); B.position.copy(b.p).sub(org).addScaledVector(d, 1.9); B.quaternion.setFromUnitVectors(v().set(0, 1, 0), d.negate()); }
-    const now = this.ku.uNow.value += dt; if (this.kb.distanceToSquared(org) > 4e6) { this.kb.copy(org); this.kp.array.fill(-99); this.kp.needsUpdate = true; } this.ku.uOff.value.subVectors(this.kb, org); this.kt = hot > 0 && from && this.style > 2 && this.style < 6 ? 1.1 : (this.kt || 0) - dt; this.km.visible = this.kt > 0; if (!(hot > 0) || !from || this.style < 3 || this.style > 5) return;
-    this.kc += dt * 95 * hot; let any = false; while (this.kc > 1) { this.kc--; any = true; const i = this.ki++ % this.kn, a = Math.random() * 6.283, r = Math.random() * 5; this.kp.setXYZW(i, from.x - this.kb.x, from.y - this.kb.y, from.z - this.kb.z, now - Math.random() * dt); this.kv.setXYZW(i, b.vel.x * .72 + Math.cos(a) * r, b.vel.y * .72 + 2 + Math.random() * 5, b.vel.z * .72 + Math.sin(a) * r, Math.random()); } if (any) this.kp.needsUpdate = this.kv.needsUpdate = true;
+  set(k){this.style=this.u.style.value=k;}
+  push(b,k=1){this.age=0;this.power=k;}
+  ring(){} // Retain event hooks without drawing screen effects.
+  rush(){}
+  wind(dt,b){
+    this.air+=((b.grounded?0:1)-this.air)*Math.min(1,5*dt);
   }
-  // a still picture of the trail behind the parked bike, for the garage
-  pose(b, org, cam, dt) { const t = U.uT.value, bk = v().set(0, 0, 1).applyQuaternion(b.q).setY(0).normalize(), sd = v().set(bk.z, 0, -bk.x), life = .75 + .55, e = []; for (const [i, x, y] of [[0, 0, -.30], [1, -.34, .42], [2, .34, .42]]) { const R = this.r[i], n = 60; R.w = 1; R.u = 4000 + t * 26; R.pts = Array.from({ length: n }, (_, j) => { const a = j / (n - 1), d = .9 + a * 7.5; return { p: b.p.clone().addScaledVector(bk, d).addScaledVector(sd, x * (1 + a * 1.4) + Math.sin(a * 5 + t * 2 + i) * .16 * a).add(v().set(0, y + a * .5 + Math.sin(a * 6 - t * 2.4 + i * 2) * .10 * a - bk.y, 0)), t: a * life * .97, u: R.u - d * 5, o: 0, w: 1 }; }); e.push({ p: R.pts[0].p, w: 1, o: 0 }); } this.update(0, e, 1, org, cam, bk.clone().multiplyScalar(-30), true, 0); this.s.visible = false; }
-  ring(p, n, size, life = .5, kind = 0, go = null) { const r = this.rings[this.ri++ % 8]; Object.assign(r, { t: 0, size, life, kind, go }); r.p.copy(p); n ? r.n.copy(n) : r.n.set(0, 0, 0); r.u.uKind.value = kind; r.u.uSd.value = Math.random(); }
-  // the wind along the airliner's roof: streaks low over the panels, faster than the machine itself
-  rush(dt, k) { this.su.uTr.value.x = (this.su.uTr.value.x + 150 * dt / 120) % 1; this.su.uK.value = Math.max(this.su.uK.value * k, .62 * k); this.s.visible = this.su.uK.value > .01 && !U.uPix.value; }
-  // em: list of world points to draw from, k: 0..1.5 how thick
-  update(dt, em, k, org, cam, vel, on, bo = 0) {
-    this.puT += dt; this.tu.uPu.value.set(this.puK * Math.exp(-this.puT * 2.6), this.puT * 1.7);
-    
-    const P = this.P.array, Q = this.Q.array, a = v(), b = v(), c = v(), life = (.75 + .55 * Math.min(1.4, k)) * (this.style === 0 ? 1.25 + .5 * bo : this.style > 1 && dt ? 1.3 : 1), t = U.uT.value, W = WIDE[this.style];
-    this.m.visible = !!on;
-    this.r.forEach((R, ri) => {
-      if (!on) { R.pts.length = 0; R.w = 0; return; } if (U.uPix.value && ri && em.length > 2) { R.pts.length = 0; R.w = 0; for (let i = 0; i < N * 2; i++) Q[(ri * N * 2 + i) * 4 + 2] = 2; return; }     // pixel art stays clean: only the short trail behind the wheel
-      const e = on && ri < em.length ? em[ri] : null; R.w += ((e ? 1 : 0) - R.w) * Math.min(1, dt * 9); if (e) { const L = R.pts[0]; const d = L ? L.p.distanceTo(e.p) : 9; if (d > 60) R.pts.length = 0; if (d > 1) { R.u += d; R.pts.unshift({ p: e.p.clone(), t: 0, u: R.u, o: e.o || 0, w: k * (e.w || 1) }); if (R.pts.length > N - 1) R.pts.pop(); } }
-      for (const q of R.pts) q.t += dt; while (R.pts.length && R.pts[R.pts.length - 1].t > life) R.pts.pop(); const n = R.pts.length;
-      for (let i = 0; i < N; i++) { const o = (ri * N + i) * 2, q = i === 0 && e ? { p: e.p, t: 0, u: R.u + (n ? e.p.distanceTo(R.pts[0].p) : 0), o: 0, w: k * (e.w || 1) } : R.pts[Math.min(n - 1, i - (e ? 1 : 0))]; if (!q || n < 2) { for (const s of [0, 1]) { P[(o + s) * 3] = P[(o + s) * 3 + 1] = P[(o + s) * 3 + 2] = 0; Q[(o + s) * 4 + 2] = 2; } continue; }
-        const nx = R.pts[Math.min(n - 1, i + (e ? 0 : 1))]; a.copy(q.p).sub(org); b.copy(i === 0 ? q.p : (R.pts[Math.max(0, i - 2)] || q).p).sub(nx.p); if (b.lengthSq() < 1e-6) b.copy(vel); b.normalize(); c.copy(a).sub(cam); const dist = c.length(); c.cross(b); if (c.lengthSq() < 1e-6) c.set(0, 1, 0); c.normalize(); const ag = U.uPix.value && e ? Math.min(1, Math.max(q.t / life, a.distanceTo(b.copy(e.p).sub(org)) / 5.5)) : q.t / life, w = W * (U.uPix.value ? .55 : 1) * (.065 + .79 * Math.sqrt(ag) * (1 - ag * .5)) * q.w * R.w * Math.min(1, Math.max(.22, .25 + (dist - 3) / 12)); a.addScaledVector(c, q.o * ag * 3.8 + Math.sin(q.u * .11 - t * 5 + ri * 2.1) * ag * .5); a.y += ag * .35;
-        for (const s of [0, 1]) { const g = s ? 1 : -1, z = (o + s) * 3, y = (o + s) * 4; P[z] = a.x + c.x * w * g; P[z + 1] = a.y + c.y * w * g; P[z + 2] = a.z + c.z * w * g; Q[y] = q.u - Math.floor(R.u / 10000) * 10000; Q[y + 1] = g; Q[y + 2] = i >= n ? 1 : ag; Q[y + 3] = ri + Math.min(.99, w / 4); } }
-    });
-    this.P.needsUpdate = this.Q.needsUpdate = true; const s = vel.length(); if (s > 1) this.su.uV.value.copy(vel); this.su.uTr.value.x = (this.su.uTr.value.x + s * dt / 120 * 1.15) % 1; this.su.uK.value = 0; this.s.visible = this.su.uK.value > .01 && !!on && !U.uPix.value;
-    for (const r of this.rings) { r.t += dt * .3 + (this.raw ?? dt) * .7; const g = r.t / r.life; r.m.visible = g < 1; if (g >= 1) continue; if (r.go) r.p.addScaledVector(r.go, dt); const z = r.size * (1 - (1 - g) ** 3) * (r.kind ? .8 : 1) + r.size * .2; r.m.position.copy(r.p).sub(org); const flat = Math.abs(r.n.y) > .6, near = flat ? 1e9 : r.m.position.distanceTo(cam), Z = Math.min(z, near * .42); if (near < 2.5) r.m.visible = false; r.m.scale.set(Z, Z, Z);          // standing ones never fill the screen when the camera flies through them
-      if (r.n.lengthSq()) r.m.quaternion.setFromUnitVectors(a.set(0, 0, 1), r.n); else r.m.lookAt(cam); r.u.uG.value = g; }
+  pose(b,org,cam,dt){
+    const back=this.vel.set(0,0,1).applyQuaternion(b.q).setY(0).normalize();
+    for(let i=0;i<2;i++){
+      const e=this.garage[i],r=this.r[i];
+      e.p.copy(b.p);e.p.x+=back.z*e.o*.44;e.p.z-=back.x*e.o*.44;e.p.y+=.32;
+      r.pts.length=0;r.head.copy(e.p);r.rem=0;r.turn=0;
+      for(let j=0;j<24;j++){const q=r.pool[j];q.p.copy(e.p).addScaledVector(back,STEP*j);r.pts.push(q);}
+    }
+    this.update(dt,this.garage,1,org,cam,back.multiplyScalar(-40),true,0);
+  }
+  record(r,p){
+    const pts=r.pts,delta=this.delta.subVectors(p,r.head),d=delta.length();
+    if(!pts.length||d>40){
+      pts.length=0;pts.push(r.pool[0]);pts[0].p.copy(p);r.rem=r.turn=0;r.dir.set(0,0,0);
+    }else if(d>.0001){
+      delta.divideScalar(d);
+      const bend=r.dir.x*delta.z-r.dir.z*delta.x;
+      r.turn+=(Math.max(-1,Math.min(1,bend*5))-r.turn)*Math.min(1,d*.26);
+      r.dir.lerp(delta,Math.min(1,d*.15)).normalize();
+      let s=STEP-r.rem;
+      for(;s<=d;s+=STEP){
+        const q=pts.length===N?pts.pop():r.pool[pts.length];
+        q.p.copy(r.head).addScaledVector(delta,s);pts.unshift(q);
+      }
+      r.rem=STEP+d-s;
+    }
+    r.head.copy(p);
+  }
+  // Each packet travels back along its own emitter's sampled path. A
+  // small change in pressure is held for two animation exposures.
+  stroke(r,e,org,cam,start,len,w,alpha,h,offset,bend,curl,pix,lift=0){
+    if(r.pts.length<2||alpha<.012||start>=STEP*(r.pts.length-1)+r.rem)return;
+    const axis=this.axis,side=this.side,n=this.normal,p=this.point;
+    const tick=Math.floor(this.time*12+h),pressure=pix?0:Math.sin(tick*.67+h*31)*.075;
+    const sign=e.o?Math.sign(e.o):h>.5?1:-1;
+    const last=r.pts.length-1,prev=this.prev;
+    for(let i=0;i<=slices;i++){
+      const t=i/slices,d=start+t*len,u=(d-r.rem)/STEP,j=Math.max(0,Math.min(last-1,Math.floor(u)));
+      const a=r.pts[j].p,b=r.pts[j+1].p;
+      p.lerpVectors(a,b,sat(u-j)).sub(org);
+      axis.subVectors(r.pts[Math.min(j+2,last)].p,r.pts[Math.max(j-1,0)].p).normalize();
+      side.set(axis.z,0,-axis.x).normalize();
+      if(side.lengthSq()<.01)side.set(1,0,0);
+      n.crossVectors(axis,side);
+      const sweep=Math.sin(Math.PI*t),roll=this.air*(d*.13+h*4.7);
+      const fan=sign*(.27+.066*d)*(1+this.air*.35)+offset;
+      const hook=curl*t*t*t*(1.6*t-1);
+      const kick=this.style===4?(i%3===1?1:-.35)*.19*sweep:0;
+      p.addScaledVector(side,fan*Math.cos(roll)+bend*sweep+hook+r.turn*t*t*1.4+kick)
+       .addScaledVector(n,.21+lift+.036*d+fan*Math.sin(roll)+sweep*(h-.55)*.67+hook*.56);
+      side.subVectors(p,cam).cross(axis);
+      if(side.lengthSq()<.00001)side.copy(n);
+      side.normalize();if(i&&side.dot(prev)<0)side.negate();prev.copy(side);
+      const brush=Math.sqrt(sweep)*(1.39-.94*t)*(1+pressure*Math.sin(t*12+h*9));
+      const size=w*brush,opacity=alpha*smooth((last-u)*.42);
+      for(let f=-1;f<=1;f+=2){
+        const z=this.cursor++;
+        this.P.setXYZ(z,p.x+side.x*size*f,p.y+side.y*size*f,p.z+side.z*size*f);
+        this.Q.setXYZW(z,t,f,opacity,h);
+      }
+    }
+  }
+  // A curl drawn across his path: it leaves the emitter, turns by sweep and
+  // tightens towards the tip. t0..t1 is the part of it that is on the picture.
+  swoosh(r,org,cam,start,len,w,alpha,h,R,from,sweep,sign,t0,t1,reach,lift){
+    if(r.pts.length<3||alpha<.012||start+len*t0>=STEP*(r.pts.length-2)+r.rem)return;
+    const L=this.line,last=r.pts.length-1,axis=this.axis,side=this.side,n=this.normal,prev=this.prev;
+    const spin=this.air*(h-.5)*1.5,cs=Math.cos(spin),sn=Math.sin(spin),x0=R*Math.cos(from),y0=R*Math.sin(from);
+    for(let i=0;i<=slices;i++){
+      const t=t0+(t1-t0)*i/slices,d=start+t*len,u=(d-r.rem)/STEP,j=Math.max(0,Math.min(last-1,Math.floor(u)));
+      const p=L[i].lerpVectors(r.pts[j].p,r.pts[j+1].p,sat(u-j)).sub(org);
+      axis.subVectors(r.pts[Math.min(j+2,last)].p,r.pts[Math.max(j-1,0)].p).normalize();
+      side.set(axis.z,0,-axis.x);if(side.lengthSq()<.01)side.set(1,0,0);side.normalize();n.crossVectors(axis,side);if(n.y<0)n.negate();
+      const a=from+sweep*t,q=R*(1-.42*t*t),kick=this.style===4?(i%3===1?1:-.4)*.13:0;
+      const x=q*Math.cos(a)-x0+.06+kick,y=q*Math.sin(a)-y0+lift-kick;
+      p.addScaledVector(side,sign*(x*cs-y*sn)-r.turn*t*t*1.1).addScaledVector(n,x*sn+y*cs);
+    }
+    for(let i=0;i<=slices;i++){
+      const t=i/slices,p=L[i],d=start+(t0+(t1-t0)*t)*len;
+      axis.subVectors(L[Math.min(i+1,slices)],L[Math.max(i-1,0)]);side.subVectors(p,cam).cross(axis);
+      if(side.lengthSq()<1e-7)side.copy(n);side.normalize();if(i&&side.dot(prev)<0)side.negate();prev.copy(side);
+      const size=w*Math.sqrt(Math.sin(Math.PI*Math.min(1,t*.97+.015)))*(1.42-1.0*t);
+      const o=alpha*(1-smooth((d-reach*.66)/(reach*.34)));
+      for(let f=-1;f<=1;f+=2){const z=this.cursor++;this.P.setXYZ(z,p.x+side.x*size*f,p.y+side.y*size*f,p.z+side.z*size*f);this.Q.setXYZW(z,t,f,o,h);}
+    }
+  }
+  update(dt,em,k,org,cam,vel,on,bo=0){
+    this.cursor=0;this.m.visible=false;
+    const preview=em===this.garage,pix=!!U.uPix.value,was=this.u.preview.value;
+    this.u.preview.value=preview?1:0;
+    if(bo>.1&&this.boost<=.1&&this.age>.33)this.push(null);
+    this.boost=bo;this.time+=dt;this.age+=dt;
+    const count=on?Math.min(em.length,7):0;
+    for(let i=0;i<7;i++){
+      const r=this.r[i];
+      if(i>=count||(!preview&&was))r.pts.length=0;
+      if(i<count)this.record(r,em[i].p);
+    }
+    if(!count||k<=0)return;
+    const focus=this.u.focus.value.set(0,0,0);
+    for(let i=0;i<count;i++)focus.add(em[i].p);
+    focus.multiplyScalar(1/count).sub(org);focus.y+=.45;
+    const intensity=sat(k*1.65),scale=width[this.style]*(.066+.074*Math.min(k,1.6));
+    if(pix){ // one clean stroke in the picture made of pixels
+      const h=rand(11);this.stroke(this.r[0],em[0],org,cam,1.65,4.3,scale*(em[0].w||1)*(.69+h*.55),intensity,h,0,0,0,true);
+    }else{
+      // Swooshes peel off his wheel and shoulders, curl round and let go. They
+      // stay between him and the lens and never run past it to the edges.
+      const far=this.delta.subVectors(cam,focus).length(),reach=preview?6.5:Math.max(3.1,Math.min(9,far*.84)),room=smooth((reach-3)/3.5);      // close behind him there is less room: smaller, and right beside him
+      const lanes=Math.min(9,count+(bo>.15?6:4)),big=(.50+.50*room)*(1+.3*bo);
+      for(let i=0;i<lanes;i++){
+        const j=i%count,e=em[j],speed=(.95+.5*rand(i+3))*(1+.35*bo),clock=this.time*speed+rand(17+i),cycle=Math.floor(clock);
+        for(let part=0;part<2;part++){
+          const life=(clock+part*.5)%1,q=Math.floor(clock+part*.5),h=rand(i*71+q+part*33+11),g=rand(i*29+q*3+part*7+5);
+          // drawn from the root to the tip, held a moment, then eaten away from the root
+          const t1=smooth(life*2.7),t0=smooth((life-.46)*2.1);if(t1-t0<.04||g<.14)continue;
+          const low=!e.o||e.w>1,sign=e.o?Math.sign(e.o):rand(q*7+i+part)>.5?1:-1,up=low||h>.62;
+          const R=big*(.34+.95*g*g+.3*h)*(.72+.5*life),from=up?-1.57+.7*(h-.35):1.57-.7*(h-.35),sweep=(up?1:-1)*(.85+1.25*h*h+.35*g);
+          const start=(low?.75:-.1)+(low?.30:.85)*room+h*.4+Math.pow(life,1.35)*reach*(.34+.21*room),len=reach*(.34+.36*rand(q*5+i*3+part));
+          const w=scale*(low?1:.82)*(i>=count?.72:1)*(.62+h*.62),alpha=intensity*(i>=count+2?smooth(bo*2.4):1)*(i>=count?.86:1);
+          this.swoosh(this.r[j],org,cam,start,len,w,alpha,h,R,from,sweep,sign,t0,t1,reach,low?.02:0);
+          if(h>.34)this.swoosh(this.r[j],org,cam,start+.12,len*1.05,w*.34,alpha*.9,g,R*1.24,from,sweep*.86,sign,t0+(t1-t0)*.16,t0+(t1-t0)*.82,reach,low?.05:.03);
+        }
+      }
+      if(!preview&&this.age<.62){ // the push: two broad wings of paint thrown out low at his sides
+        const t=this.age/.62,t1=smooth(t*3.2),t0=smooth((t-.34)*1.6);
+        if(t1-t0>.03)for(let i=0;i<6;i++){
+          const h=rand(14+i),j=i%count,sign=i%2?1:-1;
+          this.swoosh(this.r[j],org,cam,1+.4*h+t*reach*.4,reach*(.45+.35*h),(.09+.14*h)*this.power,1,h,big*(.62+.5*(i>>1)+.7*h)*(.7+.6*t),-1.75+.5*h,.95+.75*rand(31+i),sign,t0,t1,reach,.02+.2*rand(41+i));
+        }
+      }
+    }
+    this.m.visible=this.cursor>0;
+    this.m.geometry.setDrawRange(0,this.cursor/(2*(slices+1))*6*slices);
+    this.P.needsUpdate=this.Q.needsUpdate=true;
   }
 }

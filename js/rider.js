@@ -216,17 +216,98 @@ export class RiderView {
   // ---- landed out of the sky: a fist, a knee and a foot in the ground, the other arm swung up behind; then up on one knee, and
   // standing. Measured from the point on the ground below the rider: forward, up, sideways. Three poses in a row ----
   down(b, O) {
-    const w = b.free, F = v(-Math.sin(w.yaw), 0, -Math.cos(w.yaw)), R = v(Math.cos(w.yaw), 0, -Math.sin(w.yaw)), U = v(0, 1, 0), t = SU.uT.value, i = w.up < .5 ? 0 : 1, x = clamp(w.up * 2 - i, 0, 1), k = x * x * (3 - 2 * x), P = a => { const p = a[i], q = a[i + 1]; return typeof p === 'number' ? lerp(p, q, k) : p.map((y, j) => lerp(y, q[j] ?? 0, k)); }, bump = Math.sin(Math.PI * x), low = 1 - ss(0, .5, w.up), press = w.sink * low, look = w.gaze;
-    const Kh = this.build.hip, D = (f, u, r = 0) => v().addScaledVector(F, f * Kh).addScaledVector(U, u * Kh).addScaledVector(R, r * Kh), dir = p => D(p[0], p[1], p[2] || 0).normalize(), G = b.p.clone().sub(O).addScaledVector(U, -.55), gy = p => clamp(land(p.x + O.x, p.z + O.z, b.p.y) - O.y - G.y, -.4, .4), W = p => { const q = D(p[0], p[1], p[2]).add(G); return q.addScaledVector(U, gy(q)); }, br = Math.sin(t * 2.6) * .008;
-    const hip = D(P([-.14, -.02, 0]), P([.47, .53, .925]) + br - .10 * press, P([-.02, 0, 0])).add(G), pt = P([24 + 13 * look, 64, 89]) * Math.PI / 180, pp = P([42 + 6 * look, 76, 89]) * Math.PI / 180, tw = P([.62 - .22 * look, .12, 0]) * (1 + .15 * press);
-    // the chest is turned: the shoulder of the fist low, the other one high
-    const T1 = dir([Math.cos(pt), Math.sin(pt) - .10 * press, P([.10, 0, 0])]), ref = dir([Math.sin(pt), -Math.cos(pt)]).applyAxisAngle(T1, tw); ref.addScaledVector(T1, -ref.dot(T1)).normalize();
-    const face = P([[lerp(.62, 1, look), lerp(-.80, .16, look), lerp(.10, -.06, look)], [1, .02], [1, -.03]]), top = P([[lerp(.85, .10, look), lerp(.50, 1, look)], [.12, 1], [.02, 1]]); this.torso(hip, dir([Math.cos(pp), Math.sin(pp)]), T1, ref, dir(top), dir(face));
-    for (const s of ['L', 'R']) { const l = s === 'L', g = l ? -1 : 1, fist = !l && low > .02, sway = Math.sin(t * 1.7) * .012;
-      const hand = P(l ? [[-.16, 1.16 - .10 * press + sway - .05 * look, -.56], [.30, .62, -.16], [.06, .93, -.25]] : [[.50, .115, .15], [.16, .52, .30], [.06, .93, .25]]), foot = P(l ? [[.34, .100, -.36], [.36, .100, -.20], [0, .100, -.105]] : [[-.60, .150, .24], [-.42, .140, .13], [0, .100, .105]]); if (!l && i === 1) foot[1] += .07 * bump;
-      const wr = fist ? W(hand) : D(...hand).add(G), an = W(foot);
-      this.arm(s, wr, dir(P(l ? [[-.8, .55, -.5], [-.5, .1, -.7], [-1, 0, -.35]] : [[-.75, .25, .62], [-.5, .1, .7], [-1, 0, .35]])), dir(P(l ? [[.80, .42, .30], [.7, -.6], [.25, -.95]] : [[.16, -1, -.04], [.6, -.7], [.25, -.95]])), dir(P(l ? [[-.35, .85, -.2], [.5, .4, .7], [1, 0]] : [[1, .15], [.5, .4, -.7], [1, 0]])));
-      this.leg(s, an, dir(l ? P([[.85, .62, -.62], [.9, .5, -.15], [1, 0, -.12]]) : P([[.62, -.75, .42], [.8, -.6], [1, 0, .12]])), dir(l ? P([[.92, 0, -.42], [1, 0, -.1], [1, 0, -.1]]) : P([[.30, -1, .06], [.35, -1], [1, 0, .1]])), dir(l ? [0, 1] : P([[1, .3], [1, .35], [0, 1]]))); }
+    const w=b.free,t=w.t,u=w.up,look=w.gaze,press=w.sink;
+    const F=v(-Math.sin(w.yaw),0,-Math.cos(w.yaw)),R=v(-F.z,0,F.x),U=v(0,1,0);
+    const G=b.p.clone().sub(O).addScaledVector(U,-.55);
+    const D=(f,y,r=0)=>v().addScaledVector(F,f).addScaledVector(R,r).setY(y);
+    const ground=(f,r)=>{
+      const x=b.p.x+F.x*f+R.x*r,z=b.p.z+F.z*f+R.z*r;
+      return land(x,z,b.p.y)-O.y-G.y;
+    };
+    const point=(f,h,r)=>D(f,h+ground(f,r),r).add(G);
+    const load=ss(0,.31,u),drive=ss(.16,.865,u),stand=ss(.36,.95,u);
+    const step=ss(.31,.69,u),close=ss(.70,.94,u);
+    const extend=1-ss(0,.145,t),settle=Math.sin(Math.PI*ss(.76,.99,u));
+    const breath=.005*Math.sin(t*3.8)*ss(.38,.76,t);
+    // Rotate the pelvis about the planted knee, then transfer weight
+    // onto the leading leg before lifting the trailing boot.
+    const kneeF=-.042,kneeR=.132,kneeY=ground(kneeF,kneeR)+.115;
+    const lean=.128+.09*press-.026*look-.068*extend;
+    const low=kneeY+Math.sqrt(this.len.R[2]**2-lean*lean)+.002;
+    const hipF=lerp(kneeF-lean+.046,.128,load)-.128*stand;
+    const hipH=lerp(low+.078*extend+.006*load,this.rp.Pelvis.y-.012,drive)+breath-.018*settle;
+    const hip=D(hipF,hipH,.025-.159*load+.134*stand).add(G);
+    const tilt=lerp(15+6*look-10*press+13*extend,89,ss(.04,.88,u))-.04*settle;
+    const a=tilt*Math.PI/180,pel=lerp(.99,1.56,drive);
+    const aim=lerp(-.87+.76*look-.15*press,-.045,stand);
+    const contact=point(.5,.024,.15);
+    // On a downhill slope reach the lower ground by folding at the hip.
+    // Keep a little elbow travel in reserve rather than stretching the arm.
+    const fold=1-ss(.025,.22,u);
+    let pitch=a;
+    for(let pass=0;pass<3;pass++){
+      const spine=D(Math.cos(pitch),Math.sin(pitch));
+      const front=D(Math.sin(pitch),-Math.cos(pitch)).applyAxisAngle(spine,(.60-.1*look+.045*press)*(1-ss(.01,.68,u)));
+      this.torso(hip,D(Math.cos(pel),Math.sin(pel)),spine,front,
+        D(-Math.sin(aim),Math.cos(aim)),D(Math.cos(aim),Math.sin(aim)));
+      if(!fold||pass===2)break;
+      const over=this.wp.R_UpperArm.distanceTo(contact)-(this.len.R[0]+this.len.R[1]+.083-.028*press+.13*extend);
+      if(over<.002)break;
+      pitch-=Math.min(.30,over*2.22)*fold;
+    }
+
+    // Desired sole orientation relative to the actual bind foot. Its
+    // ankle-to-toe axis already points down, even when the sole is flat.
+    const plant=(s,f,r,pitch,lift,pole)=>{
+      const slope=Math.atan2(ground(f+.10,r)-ground(f-.10,r),.2);
+      const angle=slope-pitch;
+      const height=this.build.ankle*Math.cos(pitch)+.24*Math.sin(pitch);
+      const ankle=point(f,height+lift,r);
+      const rot=new T.Quaternion().setFromAxisAngle(R,angle)
+        .multiply(new T.Quaternion().setFromAxisAngle(U,w.yaw+Math.PI+(s==='L'?-.105:.19)));
+      const toe=v().subVectors(this.rp[s+'_Toe0'],this.rp[s+'_Foot']).applyQuaternion(rot);
+      this.leg(s,ankle,pole,toe,U.clone().applyQuaternion(rot));
+    };
+    plant('L',.208-.208*close,-.224+.102*close,0,.057*Math.sin(Math.PI*close),D(1,.14,-.16));
+    const toeAngle=1.08*(1-ss(.34,.68,u));
+    plant('R',-.424+.41*step,kneeR-.011*step,toeAngle,.109*Math.sin(Math.PI*step),
+      D(1,-.89*(1-step),.028+.085*step));
+
+    // Solve through the knuckles. The second IK link includes the fist,
+    // so the wrist stays on the elbow-to-contact axis throughout release.
+    const release=ss(.015,.32,u),follow=ss(.12,.81,u),rest=ss(.59,.99,u);
+    const reach=D(.46-.37*stand,.12+.36*load+.405*drive,.244+.066*load-.054*rest).add(G);
+    const target=contact.lerp(reach,release).addScaledVector(U,.15*extend);
+    const pole=D(-.68,.14,.73-.35*stand);
+    const right=ik(this.wp.R_UpperArm,target,this.len.R[0],this.len.R[1]+.104,pole);
+    const fist=v().subVectors(right.end,right.mid).normalize();
+    this.arm('R',right.end.addScaledVector(fist,-.104),pole,fist,D(1,.1,-.18));
+    const left=this.wp.L_UpperArm.clone().add(D(-.457+.58*follow-.086*rest,
+      .159-.123*press-.11*look-.66*follow,-.184+.132*follow));
+    const back=D(-.68,-.72+.66*follow,-.43);
+    this.arm('L',left,back,F,U);
+    this.set('L_Hand',v().subVectors(this.wp.L_Hand,this.wp.L_Forearm),D(.41,.91-.82*follow,.14+.69*Math.sin(Math.PI*follow)));
+
+    // Reset from the cached grip every frame before tightening the fingers.
+    // The walking clip otherwise opens both hands even during contact.
+    this.hands(0);
+    if(this.moves && this.fist){
+      for(let i=0;i<this.moves.fingers.length;i++){
+        const name=this.moves.fingers[i],bone=this.B[name];
+        if(!bone||!this.fist[name])continue;
+        const loose=name[0]==='L'?.24:0;
+        bone.quaternion.copy(this.fist[name]).slerp(this.moves.ease[i],lerp(loose,1,rest));
+      }
+      const hd=v().subVectors(this.rp.R_Finger2,this.rp.R_Hand).normalize();
+      const axis=v().subVectors(this.rp.R_Finger1,this.rp.R_Finger4).normalize();
+      axis.addScaledVector(hd,-hd.dot(axis)).normalize();
+      for(let i=1;i<=4;i++)this.curl('R_Finger'+i,axis,18*(1-rest));
+      // the thumb lies folded over the fingers, on both hands
+      this.curl('R_Finger0',hd,20*(1-rest));this.curl('R_Finger0',axis,40*(1-rest));this.curl('R_Finger01',axis,36*(1-rest));this.curl('R_Finger02',axis,30*(1-rest));
+      const h2=v().subVectors(this.rp.L_Finger2,this.rp.L_Hand).normalize(),a2=v().subVectors(this.rp.L_Finger4,this.rp.L_Finger1).normalize();a2.addScaledVector(h2,-h2.dot(a2)).normalize();
+      this.curl('L_Finger0',a2,30*(1-rest));this.curl('L_Finger01',a2,30*(1-rest));this.curl('L_Finger02',a2,24*(1-rest));
+      this.loose=rest;
+    }
   }
   // ---- on foot: walk, run, jump, or stand and breathe. The feet follow the ground they are over ----
   foot(b, O, dt) {

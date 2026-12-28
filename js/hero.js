@@ -91,55 +91,53 @@ export function kestrelHelmet(K){
 
 // Overlapping breast scales with a central keel. The lower lames move
 // with the abdomen instead of bridging the pelvis and shoulders.
-export function mantle(K,S){
+export function mantle(K,S,body,torso){
   for(let row=0;row<3;row++){
     const bone=row===2?'Spine1':'Spine2';
-    const scale=(u,t)=>V(t*(.193-.014*row),1.315-.064*row+.051*u+.029*Math.abs(t),
-      .207-.019*row-.097*t*t-.012*Math.abs(t)+.009*u);
-    const normal=t=>V(t,.06,1).normalize();
-    flange(K,bone,row===0?M.silver:M.iron,range(14,-1,1),(u,t)=>[scale(u,t),normal(t),.012]);
+    // Measured on the chest itself, so the plates lie flat on the jacket.
+    const turn=t=>t*(.82-.07*row),normal=t=>V(Math.sin(turn(t)),0,Math.cos(turn(t)));
+    const scale=(u,t)=>{
+      const o=V(0,1.322-.058*row+.044*u+.024*Math.abs(t),0),d=normal(t);
+      return o.addScaledVector(d,body.out(torso,o,d)+.021-.002*row+.003*u);
+    };
+    flange(K,bone,row===0?M.silver:M.iron,range(14,-1,1),(u,t)=>[scale(u,t),normal(t),.008]);
     K.sheet([-.78,-.66],range(14,-1,1),bone,row?M.brass:M.fire,(u,t)=>scale(u,t).addScaledVector(normal(t),.009));
   }
-  pin(K,'Spine2',V(.002,1.313,.221),V(0,0,1),.041);
+  {const o=V(.002,1.320,0),d=V(0,0,1);pin(K,'Spine2',o.addScaledVector(d,body.out(torso,o,d)+.031),d,.028);}
   for(const d of [-1,1]){
     const bone=d>0?'L_UpperArm':'R_UpperArm';
     const center=V(d*S.sh.x,S.sh.y,S.sh.z);
     // Left pauldron sweeps upward behind the head. Right stays low for
     // clearance when reaching across the body.
     const large=d>0;
-    for(let j=0;j<(large?4:3);j++){
+    for(let j=0;j<(large?3:2);j++){
       const cap=(u,t)=>{
         const a=t*1.47,fall=1-Math.cos(a);
-        const radius=.114+.014*j+.05*u;
-        return center.clone().add(V(d*(radius*Math.cos(a)-.026+.009*j),
-          .124-.052*j-.044*u-.079*fall+(large?.052:0)*Math.max(0,-t),
-          .144*Math.sin(a)*(1+.19*u)-.028));
+        const dome=j?0:Math.max(0,-u)**2,radius=.090+.008*j+.026*u-.040*dome;
+        return center.clone().add(V(d*(radius*Math.cos(a)-.030+.008*j),
+          .097-.041*j-.036*u-.066*fall+(large?.022:0)*Math.max(0,-t),
+          .104*Math.sin(a)*(1+.12*u-.62*dome)-.024));
       };
       const n=t=>V(d*Math.cos(t*1.47),.89,Math.sin(t*1.47)).normalize();
-      flange(K,bone,j===0?M.silver:M.iron,range(LITE?10:18,-1,1),(u,t)=>[cap(u,t),n(t),.014]);
-      K.sheet([.71,.9],range(10,-1,1),bone,j===1?M.fire:M.brass,(u,t)=>cap(u,t).addScaledVector(n(t),.008));
+      flange(K,bone,j===0?M.silver:M.iron,range(LITE?10:18,-1,1),(u,t)=>[cap(u,t),n(t),.008]);
+      K.sheet([.71,.9],range(10,-1,1),bone,j===1?M.fire:M.brass,(u,t)=>cap(u,t).addScaledVector(n(t),.005));
     }
     if(large){
-      for(let j=0;j<3;j++){
-        const vane=(u,t)=>center.clone().add(V(.027+.051*j+t*.04,
-          .115-.026*j+.094*t*t+.025*u*(1-t),.065-t*(.312-.032*j)));
-        flange(K,bone,M.iron,range(7),(u,t)=>[vane(u,t),V(.69,.72,0),.017*(1-t)]);
-      }
-      pin(K,bone,center.clone().add(V(.177,-.013,-.027)),V(1,.2,0),.054);
+      pin(K,bone,center.clone().add(V(.112,.012,-.024)),V(1,.2,0),.030);
     }
     // Long split hip guards on the thigh bones; an angled hem avoids
     // the kneecap when tucked on the bike.
     const thigh=d>0?'L_Thigh':'R_Thigh';
     const tasset=(u,t)=>{
       const a=1.58+u*1.05;
-      return V(d*(.093+(.11+.022*t)*Math.sin(a)),
+      return V(d*(.088+(.098+.016*t)*Math.sin(a)),
         .954-t*(.257+.079*u+.03*d),(.135+.015*t)*Math.cos(a)-.036*t);
     };
     flange(K,thigh,M.leather,range(8),(u,t)=>[tasset(u,t),V(d,0,-u),.01]);
     for(let j=0;j<3;j++){
       flange(K,thigh,j?M.iron:M.silver,range(5),(u,t)=>{
         const n=V(d,0,-u).normalize();
-        return [tasset(u*.86,.04+j*.19+.25*t).addScaledVector(n,.024-.01*t),n,.008];
+        return [tasset(u*.86,.04+j*.19+.25*t).addScaledVector(n,.014-.005*t),n,.006];
       });
     }
     K.sheet([.78,.88],range(8),thigh,M.brass,(u,t)=>tasset(u,t).add(V(d*.009,0,-.005)));
@@ -152,7 +150,7 @@ export function greaves(K,S){
   const C=around(S.knee,S.ankle,V(0,0,1));
   // Sliding scales overlap towards the wrist and ankle. The bright ridge
   // faces outwards so it remains visible when the hands grip the bars.
-  for(const [bone,axis,r,count] of [['L_Forearm',A,.082,3],['L_Calf',C,.103,3]]){
+  for(const [bone,axis,r,count] of [['L_Forearm',A,.069,3],['L_Calf',C,.089,3]]){
     const leg=axis===C;
     for(let j=0;j<count;j++){
       const section=(u,t)=>{
@@ -167,7 +165,7 @@ export function greaves(K,S){
       });
     }
     const {o,d}=axis.at(leg?-.28:0,leg?.31:.22);
-    pin(K,bone,o.addScaledVector(d,r+.013),d,.025);
+    pin(K,bone,o.addScaledVector(d,r+.010),d,.019);
   }
   // Curved sabaton and a bronze strip across the toe.
   const toe=(u,t)=>{

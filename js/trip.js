@@ -68,13 +68,25 @@ class Fall {
 }
 const q3v = v(), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 // down out of the sky at full speed: one knee, one foot and a fist in the ground. Holds it, looks up, and stands
-const HOLD = 1.75, RISE = 1.35;
+const HOLD = 1.78, RISE = 1.62;
 class Down {
-  constructor(b, yaw) { this.kind = 'down'; this.t = 0; this.yaw = yaw; this.sp = 0; this.up = 0; this.gaze = 0; this.sink = 1; this.sv = 0; }
+  constructor(b, yaw) {
+    this.kind = 'down'; this.yaw = yaw; this.T1 = HOLD;
+    this.t = this.sp = this.up = this.gaze = this.sink = 0;
+  }
   move(dt, b) {
-    // sink: how deep the blow presses you into the pose; it springs back once and settles
-    this.t += dt; const n = Math.max(1, Math.ceil(dt * 120)); for (let i = 0; i < n; i++) { this.sv += (-this.sink * 190 - this.sv * 17) * dt / n; this.sink += this.sv * dt / n; } this.gaze = ss(.75, 1.7, this.t); this.up = clamp((this.t - HOLD) / RISE, 0, 1);
-    b.p.y = lerp(b.p.y, height(b.p.x, b.p.z) + .55, ease(60, dt)); b.vel.set(0, 0, 0); b.q.setFromAxisAngle(UP, this.yaw); still(b); if (this.up >= 1) { b.free = new Walk(b, b.p.x, b.p.z, this.yaw); b.events.push({ t: 'up' }); }
+    const t = this.t += dt;
+    // The incoming fall blends into this pose. Peak compression lands
+    // just as the blend finishes, then there is one small recoil.
+    this.sink = ss(0,.18,t) - 1.09*ss(.18,.43,t) + .09*ss(.43,.65,t);
+    this.gaze = ss(.69,1.67,t);
+    this.up = clamp((t-HOLD)/RISE,0,1);
+    b.p.y = height(b.p.x,b.p.z)+.55;
+    b.vel.set(0,0,0); b.q.setFromAxisAngle(UP,this.yaw); still(b);
+    if(this.up >= 1){
+      b.free = new Walk(b,b.p.x,b.p.z,this.yaw);
+      b.events.push({t:'up'});
+    }
   }
 }
 class Walk {
@@ -276,7 +288,7 @@ export class Trip {
     const h = this.h, b = h.bike, f = b.free, e = this.eye; this.t += dt; const t = this.t; if (this.exit < 1) { this.travel += dt * 120; this.exit = clamp(t / EXIT, 0, 1); if (this.exit >= 1) this.show(); }
     if (f?.kind === 'fall') { const n = ss(900, 40, f.up ?? 999), s = this.front ? ss(190, 24, f.up ?? 999) : 0, want = turnY(-f.vx * .006 * (1 - s) - FRONT * s).multiply(turnX(lerp(lerp(lerp(-1.05, -.72, ss(1, 5, t)), -.20, n), .10, s))); if (s > 0) { e.rest.set(0, lerp(1, .34, s), lerp(4.9, 3.1, s)); e.wide = lerp(68, 54, s); e.off.lerp(e.rest, ease(9 * s, dt)); } e.q.slerp(want, ease(1.1 + 13 * s, dt)); if ((this.next -= dt) < 0) { this.next = .9; h.snd.play('whoosh', .22, .9); } return; }
     if (f?.kind === 'down' && f.t > 1.95 && !this.titled) { this.titled = true; const tall = h.cam().aspect < 1, q = turnX(VIEW.pitch), r = v(...(tall ? VIEW.tall : [VIEW.x, VIEW.y, VIEW.z])); this.title.rise(r.applyQuaternion(q).add(b.p), q, tall ? 84 : VIEW.fov, h.cam().aspect); h.snd.play('whoosh', .5, .7); }
-    if (f?.kind === 'down') { const w = ss(1.05, 3.25, f.t); this.vista(w); e.off.lerp(e.rest, ease(5, dt)); e.q.slerp(turnY(f.yaw - (this.front ? FRONT + .10 * Math.min(f.t, 2) : -.42) * (1 - w)).multiply(turnX(lerp(this.front ? .10 : -.16, VIEW.pitch, w))), ease(11, dt)); return; }
+    if (f?.kind === 'down') { const w = ss(1.05, 3.25, f.t); this.vista(w); e.off.lerp(e.rest, ease(5, dt)); e.q.slerp(turnY(f.yaw - (this.front ? FRONT + .10 * Math.min(f.t, 2) : -.42) * (1 - w)).multiply(turnX(lerp(this.front ? .13 : -.16, VIEW.pitch, w))), ease(11, dt)); return; }
     // the whole view, with you small in it, until you take the first steps
     if (e.k && !e.out) { this.vista(1); e.q.slerp(turnX(VIEW.pitch), ease(1.6, dt)); if (!this.walking || f.t > 1 && Math.abs(f.sp) > .5 || Math.abs(f.turn) > .4 || f.seen) e.out = 2.2; } if (!playing) return; if (h.zen() && (this.walking ? f.t > 14 : this.rode > 14)) this.act(this.walking ? 0 : 1); if (e.out && this.titled && !this.said) { this.said = true; this.title.leave(); } this.afoot(dt);
     this.ascent(dt); if (!b.free) { b.boost = 1; if (b.vel.length() > 95 && !this.fast) { this.fast = true; h.slam('Flat out', 'Nothing in the way', 'hot', 1500); } this.rode += dt; if (!this.waking && wave.spire && !climb.riding && !(this.flying >= 0 && this.flying !== null) && b.p.y - climb.y < 260 && Math.hypot(b.p.x - wave.spire.x, b.p.z - wave.spire.z) < REACH + 60) { this.waking = true; this.hold = .9; this.ask(); } if (this.waking && ((this.hold -= dt) < 0 || this.clear())) return this.wakeUp(); }
@@ -293,7 +305,8 @@ export class Trip {
     if (this.flying !== null && this.flying !== undefined && (this.flying += dt) > 3.4 && !this.waking) { this.flying = null; this.waking = true; this.hold = 0; }
   }
   // the opening picture: low behind you, you on the right, the tower on the left
-  vista(w) { const e = this.eye, tall = this.h.cam().aspect < 1; const f = this.front; const V = tall ? VIEW.tall : [VIEW.x, VIEW.y, VIEW.z]; e.rest.set(lerp(0, V[0], w), lerp(f ? .40 : 1.0, V[1], w), lerp(f ? 3.1 : 4.4, V[2], w)); e.wide = lerp(f ? 54 : 68, tall ? 84 : VIEW.fov, w); }
+  vista(w) { const e = this.eye, tall = this.h.cam().aspect < 1; const f = this.front; const V = tall ? VIEW.tall : [VIEW.x, VIEW.y, VIEW.z]; const n = f && !tall ? ss(.04, 1.2, this.h.bike.free?.t || 0) : 0;      /* low and close for the hit, creeping in on him while he kneels */
+    e.rest.set(lerp(0, V[0], w), lerp(f ? tall ? .40 : lerp(.30, .22, n) : 1.0, V[1], w), lerp(f ? tall ? 3.1 : lerp(2.55, 2.15, n) : 4.4, V[2], w)); e.wide = lerp(f ? 54 : 68, tall ? 84 : VIEW.fov, w); }
 
   // ---- on and off the bike, anywhere ----
   // E: get on, or stop and get off. Q: bring the world back

@@ -1,10 +1,10 @@
-// The rider's build. The model is an ordinary man with a big helmet on; here he becomes a tall one with long legs, broad
-// shoulders and a head of the right size. Every bone stretches what hangs on it, along itself and across, from where its own
+// The rider's build. The model is an ordinary man with a big helmet on; here he becomes a tall, lean one with long legs and
+// a head of the right size. Every bone stretches what hangs on it, along itself and across, from where its own
 // joint has moved to, so suit, armour, helmet and sword all follow and still fit. Runs once, before anything is measured.
 import * as T from '../vendor/three.module.min.js';
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 // bone: [along, across] for a limb, [wide, tall, deep] for the trunk, one number for things that keep their shape
-const SIZE = { Pelvis: [1.08, 1.05, 1.05], Spine: [1.07, 1.07, 1.05], Spine1: [1.09, 1.07, 1.06], Spine2: [1.12, 1.07, 1.07], Neck: [1.04, 1.45, 1.04], Head: .885, Clavicle: [1.13, 1.08], UpperArm: [1.09, 1.10], Forearm: [1.09, 1.07], Hand: 1.05, Thigh: [1.135, 1.07], Calf: [1.135, 1.07], Foot: 1.06 };
+const SIZE = { Pelvis: [1.02, 1.05, 1.00], Spine: [1.00, 1.07, .98], Spine1: [1.02, 1.07, .98], Spine2: [1.05, 1.07, .99], Neck: [1.04, 1.45, 1.04], Head: .885, Clavicle: [1.05, 1.00], UpperArm: [1.09, .97], Forearm: [1.09, .99], Hand: 1.05, Thigh: [1.135, 1.00], Calf: [1.135, .99], Foot: 1.06 };
 const NEXT = { Clavicle: 'UpperArm', UpperArm: 'Forearm', Forearm: 'Hand', Thigh: 'Calf', Calf: 'Foot' };
 export class Build {
   // bones: by name. rest: where each joint is in the resting body

@@ -20,7 +20,7 @@ export function figure(g,names){
         const seat=bell(y-.874,.085),rear=sat(-z*11);
         const crease=.012*fold(y-1.044+.16*z+.063*x,.023)
           +.009*fold(y-1.129-.12*x+.13*z,.029);
-        dx+=w*x*(-.167*waist+.099*chest+.082*seat+crease*5);
+        dx+=w*x*(-.167*waist+.045*chest+.082*seat+crease*5);
         dz+=w*(z*(-.108*waist+crease*6)+seat*(-.033*rear*bell(x-.092,.071)-.015*sat(z*9))
           +chest*(.034*bell(x-.093,.085)*sat(z*11)-.026*rear*bell(x-.114,.067)));
         dy-=w*.009*seat*rear;
@@ -40,7 +40,7 @@ export function figure(g,names){
         const r=(x-.21)*.693+(y-1.428)*.721;
         const depth=z+.024-.37*Math.max(0,t-.28);
         const cuff=.19*fold(t-.259+.36*depth,.021)+.17*fold(t-.314-.26*r,.019);
-        const shape=.30*bell(t-.036,.083)+.106*bell(t-.168,.063)
+        const shape=.13*bell(t-.036,.083)+.106*bell(t-.168,.063)
           +.13*bell(t-.377,.059)-.072*bell(t-.497,.055)+cuff;
         dx+=w*r*shape*.693;
         dy+=w*(r*shape*.721+.012*bell(t-.026,.065));
