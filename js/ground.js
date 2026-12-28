@@ -91,7 +91,10 @@ export class Ground {
           float hy=mix(h0.x,hc,mo); vec3 objectNormal=normalize(vec3(hf(gc-ivec2(st,0)).x-hf(gc+ivec2(st,0)).x,2.*uL.x*float(st),hf(gc-ivec2(0,st)).x-hf(gc+ivec2(0,st)).x));
           if(uQ.w>0.){ vec2 qd=position.xz*uL.x+modelMatrix[3].xz-uCam.xz; if(distance(qd,uQ.xy)<uQf+30.){ float s1=uL.x*float(st); vec3 g=objectNormal/objectNormal.y; g.x+=(torn(qd-vec2(s1,0.))-torn(qd+vec2(s1,0.)))/(2.*s1); g.z+=(torn(qd-vec2(0.,s1))-torn(qd+vec2(0.,s1)))/(2.*s1); objectNormal=normalize(g);
             if(mo>0.&&(od.x==1||od.y==1)){ vec2 q1=vec2(od)*uL.x,q2=q1; if(od.x==1&&od.y==1&&(((gc.x>>1)+(gc.y>>1)&1)!=0)) q2=vec2(q1.x,-q1.y); hy+=mo*(.5*(torn(qd-q2)+torn(qd+q2))-torn(qd)); } } } float on=step(1.6,h0.y),wet=step(4.,h0.y); vDirt=mix(h0.y,-wet,on); vPt=vec2(h0.y-4.*wet,1.)*on; vSl=objectNormal.y;`,
-        begin: `vec3 transformed=vec3(position.x*uL.x,hy-uL.z,position.z*uL.x); vW=transformed.xz+modelMatrix[3].xz+uOrg.xz; vAlt=transformed.y-uGY-.19*(transformed.z+modelMatrix[3].z-uCam.z);`,
+        begin: `vec3 transformed=vec3(position.x*uL.x,hy-uL.z,position.z*uL.x); vW=transformed.xz+modelMatrix[3].xz+uOrg.xz;
+          vec2 seaRel=transformed.xz+modelMatrix[3].xz-uCam.xz;
+          if(vDirt<-.19&&dot(seaRel,seaRel)<422500.)transformed.y+=seaMotion(uCW+seaRel,-vDirt,length(seaRel)).x;
+          vAlt=transformed.y-uGY-.19*(transformed.z+modelMatrix[3].z-uCam.z);`,
         fhead: 'uniform vec4 uBike; varying vec2 vW,vPt; varying float vDirt,vSl,vAlt; uniform sampler2D uLights;' + GRASSCOL + TEAR,
         color: `float rd=length(vRel.xz); ${LITE ? '' : 'if(rd>6000.) discard;'} vec4 bio=bioAt(uCW+vRel.xz); float ej=edgeJ(vW),sand=smoothstep(.44,.54,edgeOf(bio.g,ej)),snow=smoothstep(.44,.54,edgeOf(max(bio.b,0.),ej)),bare=max(sand,snow); float pv0=vPt.x/max(vPt.y,.01),rmp=step(.7,vPt.y)*step(abs(pv0-2.5),.45)*(uWave<1e6?step(.5,grown(uCW+vRel.xz)):1.),sea=smoothstep(.05,.30,-vDirt)*(1.-rmp),rod=smoothstep(.75,1.05,vDirt)*(1.-rmp);
           vec4 n1=texture2D(uNoise,vW/8.),n2=texture2D(uNoise,vW/32.); vec3 gr=grassTone(vW)*mix(.62,1.05,smoothstep(12.,190.,rd))*(.71+.46*n1.b+.15*n2.r); vec3 di=mix(vec3(.215,.104,.044),vec3(.330,.176,.080),smoothstep(.45,.55,n1.r*.6+n2.g*.5));
@@ -161,7 +164,7 @@ export class Ground {
             outgoingLight=mix(outgoingLight,district*(uAmb+uSunC*.25)+street*uNight*vec3(.33,.15,.04),amount);
           }
           if(uWet>.02&&rd<900.){ float pud=smoothstep(.55,.66,n2.g*.62+n1.r*.38)*(1.-sand)*(1.-snow)*smoothstep(.90,.96,vSl)*(1.-smoothstep(500.,900.,rd)),flat0=max(dm,max(rod,rmp*.6)); vec3 rn=normalize(vec3((n1.r-.5)*.05,1.,(n1.b-.5)*.05+.19)); vec3 rv=reflect(vd,rn); float fr=.10+.90*pow(1.-clamp(dot(-vd,rn),0.,1.),4.); outgoingLight=mix(outgoingLight,skyBase(rv)*1.1+uHor*.10,uWet*fr*clamp(.22*(1.-flat0)*pud+flat0*(.45+.55*pud),0.,1.)); }
-          if(sea>0.){ vec3 wc=seaCol(vW,vd,rd,smoothstep(1.,.35,-vDirt),clamp(1.-vSl,0.,1.)); outgoingLight=mix(outgoingLight,wc*mix(1.,.62+.38*clamp(sh*1.6,0.,1.),.5),sea); } outgoingLight+=uNight*texture2D(uLights,vW/8192.).r*vec3(1.,.62,.22)*1.6*smoothstep(90.,500.,rd)*(1.-sea)*(1.-bare);
+          if(sea>0.){ vec3 wc=seaCol(place,vd,rd,1.-smoothstep(.31,1.,-vDirt),clamp(1.-vSl,0.,1.),-vDirt); outgoingLight=mix(outgoingLight,wc*mix(1.,.62+.38*clamp(sh*1.6,0.,1.),.5),sea); } outgoingLight+=uNight*texture2D(uLights,vW/8192.).r*vec3(1.,.62,.22)*1.6*smoothstep(90.,500.,rd)*(1.-sea)*(1.-bare);
           if(sand>0. && rd>35.){
             float drift=sin(dot(vW,vec2(.02454,.0767))-uT*.64+3.*n2.g);
             float low=1.-smoothstep(8.,100.,vAlt);
@@ -224,7 +227,14 @@ export class Ground {
   makeTrees() {
     this.trees = []; const leaf = patch(new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }), { key: 'puff', ink: true, sprout: true, near: '12.5', color: `
       float nd=length(vRel);
-      if(nd<8.5) discard;
+      if(nd<8.5+17.*uSee.w) discard;
+      if(uSee.w>.01){
+        float far=length(uSee.xyz); vec3 to=uSee.xyz/max(far,1.); float along=dot(vRel,to);
+        if(along<far-1.5){
+          float open=length(vRel-to*along)/((1.2+5.4*along/far)*uSee.w);
+          if(open<.80+.55*(texture2D(uNoise,vTwig.xy*.21+vTwig.z*.13).g-.3)) discard;
+        }
+      }
       float snow=step(.35,bioAt(uCW+vRel.xz).b);
       vec3 wood=vec3(.12,.055,.025);
       vec3 fir=mix(vec3(.012,.094,.069),vec3(.15,.40,.096),vColor.g);
@@ -238,7 +248,7 @@ export class Ground {
       vec3 tuft=mix(vec3(.28,.44,.68),vec3(1.22,1.13,.80),lightLeaf);
       diffuseColor.rgb=leafTint*mix(vec3(.62+.33*clusters.r),tuft,foliage);
       diffuseColor.rgb*=.62+.38*smoothstep(.15,3.8,vTwig.y);
-      `, fhead: 'uniform vec3 uLeaf; varying vec3 vTwig;', vhead: 'uniform vec2 uWind; varying vec3 vTwig;',
+      `, fhead: 'uniform vec3 uLeaf; uniform vec4 uSee; varying vec3 vTwig;', vhead: 'uniform vec2 uWind; varying vec3 vTwig;',
       begin: `vec3 transformed=position; vTwig=position;
         vec3 iw=instanceMatrix[3].xyz+uOrg;
         float gu=texture2D(uNoise,iw.xz/128.-uBlow*.055).r;

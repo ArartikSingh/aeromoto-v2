@@ -27,12 +27,12 @@ ${SKY} ${CLEAR} attribute vec4 aR; uniform float uGo,uK; varying vec2 q,vS; vary
   step(dt, k, from, p, V, org, near = 1) {
     this.me.value.copy(p).sub(org); this.me.value.y += .35; const now = this.u.uNow.value += dt, c = V.length(); if (this.kb.distanceToSquared(org) > 4e6) { this.kb.copy(org); this.P.array.fill(-99); this.P.needsUpdate = true; } this.u.uOff.value.subVectors(this.kb, org);
     if (k > .06 && from.length && c > 8) {
-      this.last = now; this.c = Math.min(this.c + dt * (LITE ? 62 : 150) * Math.min(1, .35 + k), 24); let any = false; const f = V.clone().divideScalar(c), s = v().set(-f.z, 0, f.x).normalize();
+      this.last = now; this.c = Math.min(this.c + dt * (LITE ? 42 : 84) * Math.min(1, .35 + k), 24); let any = false; const f = V.clone().divideScalar(c), s = v().set(-f.z, 0, f.x).normalize();
       while (this.c > 1) { this.c--; any = true; const i = this.i++ % this.n, a = i % from.length, o = from[a], back = Math.random() * dt, sd = from.length > 1 ? (a % 2 ? 1 : -1) : Math.random() < .5 ? -1 : 1, w = (2.2 + Math.random() * 5.5) * sd, up = .3 + Math.random() * 1.6, d = .34 + Math.random() * .12;
         this.P.setXYZW(i, o.x - V.x * back - this.kb.x, o.y - V.y * back - this.kb.y, o.z - V.z * back - this.kb.z, now - back); this.V.setXYZW(i, V.x * d + s.x * w, V.y * d + up, V.z * d + s.z * w, Math.random()); }
       if (any) this.P.needsUpdate = this.V.needsUpdate = true;
     }
-    this.m.visible = now - this.last < 1.2; const K = this.su.uK; K.value += (Math.max(0, k - .1) * 1.1 * near - K.value) * Math.min(1, dt * 6); this.s.visible = K.value > .01 && c > 6; if (!this.s.visible) return;
+    this.m.visible = now - this.last < 1.2; const K = this.su.uK; K.value += (Math.max(0, k - .1) * .36 * near - K.value) * Math.min(1, dt * 6); this.s.visible = K.value > .01 && c > 6; if (!this.s.visible) return;
     this.su.uGo.value = (this.su.uGo.value + dt * Math.max(c, 40) * 1.05 / 170) % 1; this.s.position.copy(p).sub(org); this.s.quaternion.setFromRotationMatrix(M.lookAt(v(), V, UP));
   }
 }

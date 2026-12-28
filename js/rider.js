@@ -34,6 +34,15 @@ function digits(n) { let c = digits.c; if (!c) { c = digits.c = document.createE
 import { Cape } from './cape.js';
 // how much of a look each part of the body takes on
 const TURN = { Spine1: .10, Spine2: .16, Neck: .32, Head: .42 };
+// The rider is a tall man, so the bike is drawn a size larger too: it grows from the ground up, wheels stay on the grass, and
+// saddle, bars and pegs move with it. Only the picture grows; the way it rides does not change.
+export const SIZE = 1.14; const saddle = v(0, 1.035, .27).multiplyScalar(SIZE - 1);
+// fatter tyres: only the rubber gets wider, hub and spokes keep clear of the fork
+const FAT = 1.34;
+function fat(o, w, R) {
+  const g = o.geometry; if (!g || g.userData.fat) return; g.userData.fat = true; const P = g.attributes.position, off = v(); for (let a = o; a && a !== w; a = a.parent) off.add(a.position);
+  for (let i = 0; i < P.count; i++) { const r = Math.hypot(P.getY(i) + off.y, P.getZ(i) + off.z) / R, k = ss(.70, .84, r); if (k > 0) P.setX(i, (P.getX(i) + off.x) * (1 + (FAT - 1) * k) - off.x); } P.needsUpdate = true; g.computeBoundingSphere();
+}
 export class RiderView {
   dress(l) {
     const c = k => COLORS[l[k]]?.[1] || COLORS[LOOK0[k]][1], M = this.mats; ['suit', 'trim', 'lid', 'bike', 'glove', 'boot', 'lens'].forEach((k, i) => LOOK['uR' + (i + 1)].value.set(c(k)));
@@ -44,7 +53,7 @@ export class RiderView {
   addRaw(G) {
     if (this.raw) return; const A = this.fold, seen = {}; this.raw = []; this.enduro = []; this.bike.traverse(o => { if (o.isMesh) this.enduro.push(o); });
     for (const [n, to] of Object.entries(this.joint)) { const from = G.getObjectByName(n), L = from.isMesh ? [from] : [...from.children], still = n.startsWith('wheel'); for (const o of L) {
-      if (o === from) o.position.set(0, 0, 0); to.add(o); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; pieces(o, this.bike, still); o.customDepthMaterial = this.foldShade; const k = o.material.name; this.raw.push(o);
+      if (o === from) o.position.set(0, 0, 0); to.add(o); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; if (still) fat(o, to, this.rad[n === 'wheel_front' ? 0 : 1]); pieces(o, this.bike, still); o.customDepthMaterial = this.foldShade; const k = o.material.name; this.raw.push(o);
       if (RAWS[k]) { if (!seen[k]) { seen[k] = o.material; const x = morphing(A, false, { vhead: 'varying vec3 vP0;', begin: 'vec3 transformed=position; vP0=position;', fhead: RAW.head }); this.fix(o.material, 'raw', RAW.color, { ...x, tag: 'W', frag: RAW.frag, u: { ...A, uRw: { value: new T.Vector4(...RAWS[k]) } } }); } o.material = seen[k]; } else o.material = this.mats[k === 'plastic_black' && still ? 'rim' : k] || o.material; } }
     this.frame(this.want || 0);
   }
@@ -71,7 +80,7 @@ export class RiderView {
     this.bike = new T.Group(); scene.add(this.bike); const get = n => bikeG.getObjectByName(n), root = this.bike; bikeG.updateMatrixWorld(true);
     this.steerG = new T.Group(); this.steerG.position.copy(get('steer').position); this.swing = new T.Group(); this.swing.position.copy(get('swingarm').position);
     this.joint = {}; const put = (n, g) => { let o = get(n); const p = o.position.clone().sub(g === root ? v() : g.position); o.removeFromParent(); if (o.isMesh) { const h = new T.Group(); o.position.set(0, 0, 0); h.add(o); o = h; } g.add(o); o.position.copy(p); return this.joint[n] = o; };
-    root.add(this.steerG, this.swing); put('body', root); put('shock', root); put('steer', this.steerG); this.fork = put('fork_lower', this.steerG); this.wf = put('wheel_front', this.steerG); put('swingarm', this.swing); this.wr = put('wheel_rear', this.swing); this.f0 = this.fork.position.clone(); this.r0 = this.wr.position.clone(); this.mats = {}; this.fold = folds(0, 0, .5); const shade = this.foldShade = shadowOf(this.fold), rolls = new Set(); for (const w of [this.wf, this.wr]) { w.rotation.order = 'ZYX'; w.traverse(o => rolls.add(o)); } this.rad = [this.wf, this.wr].map(w => { const s = new T.Box3().setFromObject(w).getSize(v()); return s.y / 2; }); this.xf = this.xr = 0;
+    root.add(this.steerG, this.swing); put('body', root); put('shock', root); put('steer', this.steerG); this.fork = put('fork_lower', this.steerG); this.wf = put('wheel_front', this.steerG); put('swingarm', this.swing); this.wr = put('wheel_rear', this.swing); this.f0 = this.fork.position.clone(); this.r0 = this.wr.position.clone(); this.mats = {}; this.fold = folds(0, 0, .5); const shade = this.foldShade = shadowOf(this.fold), rolls = new Set(); for (const w of [this.wf, this.wr]) { w.rotation.order = 'ZYX'; w.traverse(o => rolls.add(o)); } this.rad = [this.wf, this.wr].map(w => { const s = new T.Box3().setFromObject(w).getSize(v()); return s.y / 2; }); this.xf = this.xr = 0; [this.wf, this.wr].forEach((w, i) => w.traverse(o => { if (o.isMesh) fat(o, w, this.rad[i]); }));
     root.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; pieces(o, root, rolls.has(o)); o.customDepthMaterial = shade; if (o.material.name === 'plastic_black' && rolls.has(o)) o.material = this.mats.rim || (this.rimM ||= Object.assign(o.material.clone(), { name: 'rim', roughness: .24, metalness: .35 })); if (!seen.has(o.material)) { seen.add(o.material); this.mats[o.material.name] = o.material; fix(o.material, o.material.name.startsWith('plastic') || o.material.name === 'rim' ? 'c' + (o.material.clearcoat > 0) : o.material.name === 'plate' ? 'plate' : '', o.material.name === 'plate' ? 'vec2 pq=vec2(vP0.x/.175,(vP0.y-.80)/.100); float pd=uNumOn>.5?texture2D(uNumT,pq+.5).r:0.; diffuseColor.rgb=mix(vec3(.92),uR1,step(.44,max(abs(pq.x),abs(pq.y)))); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.02,.015,.05),step(.5,pd));' : '', o.material.name === 'plate' ? morphing(this.fold, false, { vhead: 'varying vec3 vP0;', begin: 'vec3 transformed=position; vP0=position;', fhead: 'varying vec3 vP0;' }) : morphing(this.fold, false)); } } });
     this.tail = this.mats.taillight; this.head = this.mats.headlight;
     // rider skeleton
@@ -118,7 +127,7 @@ export class RiderView {
   // first person: machine and arms are drawn turned up a little about the eye, so that they stay in the lower part of the view
   tilt(q, x, y, z) { const e = v(x, y, z); for (const G of this.on) { G.position.sub(e).applyQuaternion(q).add(e); G.quaternion.premultiply(q); } const H = this.hold; m4.makeRotationFromQuaternion(q).setPosition(v().copy(e).applyQuaternion(q).negate().add(e)); H.matrix.premultiply(m4); H.matrixWorldNeedsUpdate = true; }
   // seen from far away in the airliner's entrance, bike and rider are drawn larger so you never lose yourself
-  grow(x, y, z, k) { for (const G of this.on) { G.scale.setScalar(k); if (k !== 1) G.position.set(x + (G.position.x - x) * k, y + (G.position.y - y) * k, z + (G.position.z - z) * k); } if (k === 1) return; const H = this.hold; H.matrix.premultiply(m4.makeScale(k, k, k).setPosition(x * (1 - k), y * (1 - k), z * (1 - k))); H.matrixWorldNeedsUpdate = true; }
+  grow(x, y, z, k) { for (const G of this.on) { G.scale.multiplyScalar(k); if (k !== 1) G.position.set(x + (G.position.x - x) * k, y + (G.position.y - y) * k, z + (G.position.z - z) * k); } if (k === 1) return; const H = this.hold; H.matrix.premultiply(m4.makeScale(k, k, k).setPosition(x * (1 - k), y * (1 - k), z * (1 - k))); H.matrixWorldNeedsUpdate = true; }
   // ---- changing from one machine to another ----
   // remember where body and machine were, so both can travel from there into the new shape. Asked back halfway, it runs backwards.
   change(from, to, b, dt) {
@@ -140,13 +149,13 @@ export class RiderView {
     const u = M ? M.t / M.T : 1, k = M ? clamp((u - M.u0) / (1 - M.u0), 0, 1) : 1, slip = M ? 1 - ss(0, .6, k) : 0, hop = M ? Math.sin(Math.PI * k) * (M.to === 'wing' ? 0 : M.from === 'wing' ? .12 : .24) : 0; N.q.copy(b.q); N.p.copy(b.p); if (M) { N.q.multiply(I.clone().slerp(M.qo, slip)); N.p.addScaledVector(v().copy(M.po).applyQuaternion(b.q), slip); }
     // ---- machines ----
     const eO = 1 - clamp(u / .78, 0, 1), eI = M ? clamp((u - .22) / .78, 0, 1) : 1, e = { bike: 0, board: 0, buggy: 0, wing: 0 }, into = { bike: '', board: '', buggy: '', wing: '' }; if (mode in e) e[mode] = eI; if (M && mode !== 'fall') { if (M.from in e) e[M.from] = eO; into[M.from] = M.to; into[M.to] = M.from; } this.on = []; if (this.keep) { e.bike = mode === 'bike' ? 1 : 0; into.bike = ''; }          /* a parked bike stays a bike */
-    for (const n in e) { const F = this.folds[n], x = e[n], a = INTO[n][into[n]]; F.uMf.value = x; if (a) { F.uMs.value.set(a[0], a[1], a[2]); F.uMo.value.set(a[3], a[4], a[5]); } const G = this.obj[n]; if (!G) continue; G.visible = x > .002; if (!G.visible) continue; this.on.push(G); G.scale.setScalar(1); G.quaternion.copy(N.q); G.position.copy(COM).negate().applyQuaternion(N.q).add(N.p).sub(O); }
+    for (const n in e) { const F = this.folds[n], x = e[n], a = INTO[n][into[n]]; F.uMf.value = x; if (a) { F.uMs.value.set(a[0], a[1], a[2]); F.uMo.value.set(a[3], a[4], a[5]); } const G = this.obj[n]; if (!G) continue; G.visible = x > .002; if (!G.visible) continue; this.on.push(G); G.scale.setScalar(n === 'bike' ? 1 + (SIZE - 1) * x : 1); G.quaternion.copy(N.q); G.position.copy(COM).negate().applyQuaternion(N.q).add(N.p).sub(O); }
     RD.pack.visible = e.wing > .002; if (this.gear.sword) this.gear.sword.visible = this.gear.armed && !RD.pack.visible;
     if (RD.board.visible) { const t = SU.uT.value, f = b.grounded ? clamp(b.vel.length() / 40, 0, 1) : 0; RD.board.position.y += .02 + Math.sin(t * 5.3) * .025 * f; RD.board.rotateX(.05 * f + Math.sin(t * 4.1) * .018 * f); }
-    if (mode === 'bike') { this.xf = b.wheels[0].x - SAG; this.xr = b.wheels[1].x - SAG; this.wf.rotation.x = -b.wheels[0].ang; this.wr.rotation.x = -b.wheels[1].ang; } else if (M) for (const w of [this.wf, this.wr]) w.rotation.x -= Math.min(b.vel.length(), 60) / .34 * dt;
+    if (mode === 'bike') { this.xf = (b.wheels[0].x - SAG) / SIZE; this.xr = (b.wheels[1].x - SAG) / SIZE; this.wf.rotation.x = -b.wheels[0].ang; this.wr.rotation.x = -b.wheels[1].ang; } else if (M) for (const w of [this.wf, this.wr]) w.rotation.x -= Math.min(b.vel.length(), 60) / .34 * dt;
     this.steerG.quaternion.setFromAxisAngle(FORK, -b.steer); this.fork.position.copy(this.f0).addScaledVector(FORK, this.xf); this.wf.position.copy(this.fork.position); this.wr.position.copy(this.r0); this.swing.rotation.x = -clamp(this.xr * .985 / .585, -.3, .5);
     // the bike's two wheels: they split into the buggy's four, lie down into the board, or fly up into the pack
-    let bw = null; { const w = [this.wf, this.wr], bk = into.bike; if (bk === 'buggy') { bw = [{ p: this.wf.position.clone().applyQuaternion(this.steerG.quaternion).add(this.steerG.position), r: this.rad[0] }, { p: this.wr.position.clone().applyQuaternion(this.swing.quaternion).add(this.swing.position), r: this.rad[1] }]; }
+    let bw = null; { const w = [this.wf, this.wr], bk = into.bike; if (bk === 'buggy') { const g = this.bike.scale.x; bw = [{ p: this.wf.position.clone().applyQuaternion(this.steerG.quaternion).add(this.steerG.position).multiplyScalar(g), r: this.rad[0] * g }, { p: this.wr.position.clone().applyQuaternion(this.swing.quaternion).add(this.swing.position).multiplyScalar(g), r: this.rad[1] * g }]; }
       w.forEach((o, i) => { const g = i ? this.swing : this.steerG, x = e.bike; o.visible = !(bk === 'buggy' && RD.buggy.visible); if (!M || !bk || bk === 'buggy') { o.scale.setScalar(1); o.rotation.z = 0; return; } const y = 1 - x, up = bk === 'wing', c = v(0, up ? .86 : .12, up ? (i ? .05 : -.30) : (i ? .45 : -.45)).sub(g.position).applyQuaternion(g.quaternion.clone().invert()), h = ss(0, 1, y); o.position.lerp(c, h); o.rotation.z = h * 1.5708 * (i ? 1 : -1); o.scale.setScalar(Math.max(.001, ss(0, .45, x))); }); }
     RD.update(b, e.buggy, into.buggy, into.buggy === 'bike' ? bw : null, e.buggy);
     this.tail.emissiveIntensity = (b.input.brake > .1 ? 9 : 2.2) * (.6 + .8 * night); this.head.emissiveIntensity = 1.2 + night * 9;
@@ -168,11 +177,11 @@ export class RiderView {
   wear(D) { const w = this.wp, up = v().subVectors(w.Neck, w.Pelvis).normalize(), x = v().subVectors(w.R_UpperArm, w.L_UpperArm); x.addScaledVector(up, -x.dot(up)).normalize(); const z = up.clone().negate(), y = v().crossVectors(z, x); D.quaternion.setFromRotationMatrix(m4.makeBasis(x, y, z)); D.position.copy(w.Neck).addScaledVector(up, -.20).addScaledVector(y, .13); }
   // on the dirt bike
   ride(b, O, dt) {
-    const q = b.q, F = v(0, 0, -1).applyQuaternion(q), R = v(1, 0, 0).applyQuaternion(q), U = v(0, 1, 0).applyQuaternion(q), W = p => p.clone().sub(COM).applyQuaternion(q).add(b.p).sub(O);
+    const q = b.q, F = v(0, 0, -1).applyQuaternion(q), R = v(1, 0, 0).applyQuaternion(q), U = v(0, 1, 0).applyQuaternion(q), W = p => p.clone().multiplyScalar(SIZE).sub(COM).applyQuaternion(q).add(b.p).sub(O);
     const K = this.build, t = SU.uT.value, go = b.vel.length(), tk = b.trickT * b.trickT * (3 - 2 * b.trickT), tr = b.trick, soft = r => 1 - Math.exp(-dt * r);
     // standing still he puts a foot on the ground and looks about; hard in a turn the inside leg comes off the peg and reaches forward
     const still = this.still = lerp(this.still || 0, b.grounded && go < 1.4 && !b.boosting ? 1 : 0, soft(go < 1.4 ? 3.5 : 7)), bank = this.bank = lerp(this.bank || 0, b.grounded && go > 9 && !tr ? -R.y : 0, soft(7)), out = ss(.30, .56, Math.abs(bank));
-    const hip = this.hipAt.clone().sub(O).addScaledVector(U, (.012 + .05 * b.stand) * (1 - tk) - .035 * still - (tr === 'superman' ? .16 * tk : 0)).addScaledVector(F, tr === 'superman' ? .30 * tk : 0).addScaledVector(R, -.05 * still), Td = v().subVectors(this.chestAt, this.hipAt).normalize().addScaledVector(U, (.15 * (1 - tk) * (b.stand > 0 ? 1 - .25 * b.stand : 1) + .10 * still) * (1 - .9 * (this.fp || 0)) + Math.sin(t * 1.9) * (.006 + .010 * still)).normalize(); this.lookX = lerp(this.lookX, clamp(b.steer * 1.6 + b.input.steer * .35 - (this.gaze || 0) * .9 + still * .55 * Math.sin(t * .55) * Math.sin(t * .23 + 1), -1.05, 1.05), soft(6));
+    const hip = this.hipAt.clone().sub(O).add(saddle.clone().applyQuaternion(q)).addScaledVector(U, (.012 + .05 * b.stand) * (1 - tk) - .035 * still - (tr === 'superman' ? .16 * tk : 0)).addScaledVector(F, tr === 'superman' ? .30 * tk : 0).addScaledVector(R, -.05 * still), Td = v().subVectors(this.chestAt, this.hipAt).normalize().addScaledVector(U, (.15 * (1 - tk) * (b.stand > 0 ? 1 - .25 * b.stand : 1) + .10 * still) * (1 - .9 * (this.fp || 0)) + Math.sin(t * 1.9) * (.006 + .010 * still)).normalize(); this.lookX = lerp(this.lookX, clamp(b.steer * 1.6 + b.input.steer * .35 - (this.gaze || 0) * .9 + still * .55 * Math.sin(t * .55) * Math.sin(t * .23 + 1), -1.05, 1.05), soft(6));
     const ref = v().crossVectors(Td, R).addScaledVector(R, this.lookX * .22).normalize(), pel = v().lerpVectors(U, Td, .62).normalize();
     const vh = b.vel.clone().normalize(), hf = F.clone().multiplyScalar(.8).addScaledVector(R, this.lookX * .7); hf.y = lerp(hf.y, b.grounded ? F.y * .6 - .06 : clamp(vh.y * .9, -.8, .2), .7); hf.normalize(); const acc = clamp((b.wheels[0].vx + b.wheels[1].vx) * .05, -.25, .5); this.nod = lerp(this.nod, acc, 1 - Math.exp(-dt * 14));
     const hu = v(0, U.y < -.2 ? -.4 : .85, 0).addScaledVector(Td, .45).addScaledVector(U, .35).addScaledVector(hf, .10 + this.nod).normalize(); this.torso(hip, pel, Td, ref, hu, hf);
@@ -282,11 +291,14 @@ export class RiderView {
     const right=ik(this.wp.R_UpperArm,target,this.len.R[0],this.len.R[1]+.104,pole);
     const fist=v().subVectors(right.end,right.mid).normalize();
     this.arm('R',right.end.addScaledVector(fist,-.104),pole,fist,D(1,.1,-.18));
-    const left=this.wp.L_UpperArm.clone().add(D(-.457+.58*follow-.086*rest,
-      .159-.123*press-.11*look-.66*follow,-.184+.132*follow));
-    const back=D(-.68,-.72+.66*follow,-.43);
-    this.arm('L',left,back,F,U);
-    this.set('L_Hand',v().subVectors(this.wp.L_Hand,this.wp.L_Forearm),D(.41,.91-.82*follow,.14+.69*Math.sin(Math.PI*follow)));
+    // The left arm is swept back and out, almost straight. Elbow and thumb go where they end up when a hanging arm is simply
+    // swung there, so shoulder, elbow and wrist never twist against each other.
+    const left=this.wp.L_UpperArm.clone().add(D(-.43+.55*follow-.086*rest,
+      .20-.13*press-.11*look-.70*follow,-.33+.278*follow));
+    const swing=new T.Quaternion().setFromUnitVectors(v(0,-1,0),v().subVectors(left,this.wp.L_UpperArm).normalize());
+    this.arm('L',left,F.clone().negate().addScaledVector(R,-.35).applyQuaternion(swing),F,U);
+    const fore=v().subVectors(this.wp.L_Hand,this.wp.L_Forearm).normalize();
+    this.set('L_Hand',fore,F.clone().addScaledVector(R,-.25*(1-follow)).applyQuaternion(swing.setFromUnitVectors(v(0,-1,0),fore)));
 
     // Reset from the cached grip every frame before tightening the fingers.
     // The walking clip otherwise opens both hands even during contact.
@@ -295,8 +307,7 @@ export class RiderView {
       for(let i=0;i<this.moves.fingers.length;i++){
         const name=this.moves.fingers[i],bone=this.B[name];
         if(!bone||!this.fist[name])continue;
-        const loose=name[0]==='L'?.24:0;
-        bone.quaternion.copy(this.fist[name]).slerp(this.moves.ease[i],lerp(loose,1,rest));
+        bone.quaternion.copy(this.fist[name]).slerp(this.moves.ease[i],rest);
       }
       const hd=v().subVectors(this.rp.R_Finger2,this.rp.R_Hand).normalize();
       const axis=v().subVectors(this.rp.R_Finger1,this.rp.R_Finger4).normalize();
@@ -305,7 +316,9 @@ export class RiderView {
       // the thumb lies folded over the fingers, on both hands
       this.curl('R_Finger0',hd,20*(1-rest));this.curl('R_Finger0',axis,40*(1-rest));this.curl('R_Finger01',axis,36*(1-rest));this.curl('R_Finger02',axis,30*(1-rest));
       const h2=v().subVectors(this.rp.L_Finger2,this.rp.L_Hand).normalize(),a2=v().subVectors(this.rp.L_Finger4,this.rp.L_Finger1).normalize();a2.addScaledVector(h2,-h2.dot(a2)).normalize();
-      this.curl('L_Finger0',a2,30*(1-rest));this.curl('L_Finger01',a2,30*(1-rest));this.curl('L_Finger02',a2,24*(1-rest));
+      // the left fist is the exact mirror of the right one
+      for(let i=1;i<=4;i++)this.curl('L_Finger'+i,a2,18*(1-rest));
+      this.curl('L_Finger0',h2,-20*(1-rest));this.curl('L_Finger0',a2,40*(1-rest));this.curl('L_Finger01',a2,36*(1-rest));this.curl('L_Finger02',a2,30*(1-rest));
       this.loose=rest;
     }
   }
@@ -336,21 +349,118 @@ export class RiderView {
   hands(k) { if (!this.moves || Math.abs(k - (this.loose || 0)) < .002) return; this.loose = k; this.moves.fingers.forEach((n, i) => { const b = this.B[n]; if (!b) return; this.fist ||= {}; this.fist[n] ||= b.quaternion.clone(); b.quaternion.copy(this.fist[n]).slerp(this.moves.ease[i], k); }); }
   // ---- wingsuit: chest down, arms and legs out, cloth stretched between them ----
   wings() {
-    const n = 6; this.wn = n; const g = new T.BufferGeometry(), c = 3 * (n + 1) * (n + 1), ix = [], uv = []; for (let p = 0; p < 3; p++) for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { uv.push(i / n, j / n + p); if (i < n && j < n) { const o = p * (n + 1) * (n + 1) + j * (n + 1) + i; ix.push(o, o + 1, o + n + 1, o + 1, o + n + 2, o + n + 1); } }
-    g.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(c * 3), 3)); g.setAttribute('normal', new T.Float32BufferAttribute(new Float32Array(c * 3), 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(ix);
-    this.wing = new T.Mesh(g, patch(new T.MeshLambertMaterial({ side: T.DoubleSide }), { key: 'wing', mask: true, uniforms: LOOK, vhead: 'varying vec2 vQ;', begin: 'vec3 transformed=position; vQ=uv;', fhead: LOOKG + 'varying vec2 vQ;', color: 'float wv=fract(vQ.y); vec3 wc=vQ.y>2.?uR3:mix(uR2,uR1,step(.5,fract(vQ.x*2.5+wv*.8))); wc=mix(wc,vec3(.98),step(.88,vQ.x)); diffuseColor.rgb=wc;', light: 'outgoingLight+=diffuseColor.rgb*.16;' })); this.wing.frustumCulled = false; this.wing.visible = false; this.hold.add(this.wing);
+    const g=new T.BufferGeometry(),ix=[],uv=[],n=this.wn=16;
+    this.sail={F:v(),U:v(),R:v(),root:v(),edge:v(),point:v(),empty:new Float32Array(32)};
+    for(let panel=0;panel<3;panel++)for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
+      const o=uv.length/2;
+      uv.push(i/n,j/n+panel*2);
+      if(i<n&&j<n)ix.push(o,o+1,o+n+1,o+1,o+n+2,o+n+1);
+    }
+    g.setAttribute('position',new T.BufferAttribute(new Float32Array(uv.length*1.5),3).setUsage(T.DynamicDrawUsage));
+    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(ix);
+    this.wing=new T.Mesh(g,patch(new T.MeshLambertMaterial({side:T.DoubleSide}),{
+      key:'wing',mask:true,uniforms:LOOK,vhead:'varying vec2 vQ;',
+      begin:'vec3 transformed=position; vQ=uv;',fhead:LOOKG+'varying vec2 vQ;',
+      color:`
+        bool tail=vQ.y>3.;
+        float x=vQ.x,y=mod(vQ.y,2.),s=tail?abs(2.*x-1.):x;
+        float tip=s+.22*y-.18*y*y;
+        float slash=abs(tip-.71+.23*y);
+        vec3 fabric=mix(uR1*.64,uR2,smoothstep(.28,.32,tip));
+        if(tip>.84||y<.081)fabric=uR1*.74;
+        if(slash<.043||abs(y-.084)<.014||abs(s-.94)<.026)fabric=uR3;
+        float seam=abs(fract(x*8.+.5)-.5);
+        float aa=fwidth(seam);
+        fabric*=.63+.37*smoothstep(.014,.074+aa,seam);
+        fabric+=vec3(.07,.054,.033)*(1.-smoothstep(.013,.036+aa,abs(seam-.09)))*(1.-smoothstep(.04,.21,aa));
+        vec2 crest=(vec2(s,y)-vec2(.50,.41))*vec2(.86,1.28);
+        float stamp=abs(length(crest)-.117);
+        if(!tail&&stamp<.019&&(crest.y<.0||abs(crest.x)>.047))fabric=mix(uR3,vec3(.93,.54,.12),.52);
+        diffuseColor.rgb=fabric*(.76+.24*smoothstep(.0,.25,s));`,
+      light:'outgoingLight+=diffuseColor.rgb*(.19+.17*max(0.,dot(normal,normalize(vViewPosition))));'
+    }));
+    this.wing.frustumCulled=false;this.wing.visible=false;this.hold.add(this.wing);
   }
   fly(b, O) {
-    const q = this.me || b.q, S = b.suit, F = v(0, 0, -1).applyQuaternion(q), R = v(1, 0, 0).applyQuaternion(q), U = v(0, 1, 0).applyQuaternion(q), hip = this.hipAt.clone().sub(O), Td = this.me ? F.clone().addScaledVector(U, .16).normalize() : v().subVectors(this.chestAt, this.hipAt).normalize(), ref = v().crossVectors(Td, R).normalize(), dive = clamp(-S.pitch - .25, 0, 1), t = SU.uT.value, open = clamp(S.t * 4, 0, 1), fl = Math.sin(t * 21) * .012;
-    this.torso(hip, v().copy(F).addScaledVector(U, -.06).normalize(), Td, ref, v().copy(U).addScaledVector(F, .35).normalize(), v().copy(F).addScaledVector(U, -.10).addScaledVector(R, S.bank * .25).normalize());
-    for (const s of ['L', 'R']) { const k = s === 'L' ? -1 : 1, sh = this.wp[s + '_UpperArm']; this.arm(s, this.me ? sh.clone().addScaledVector(R, k * (.13 - dive * .04) * open).addScaledVector(F, .56).addScaledVector(U, .06 + fl - k * S.bank * .06) : sh.clone().addScaledVector(R, k * lerp(.2, .56 - dive * .24, open)).addScaledVector(F, -.16 - dive * .34).addScaledVector(U, .05 + fl - k * S.bank * .10), v().copy(U).addScaledVector(F, -.5), v().copy(R).multiplyScalar(k).addScaledVector(F, -.25 - dive), F);
-      this.leg(s, hip.clone().addScaledVector(F, -.94).addScaledVector(R, k * lerp(.12, .32 - dive * .12, open)).addScaledVector(U, .03 - fl), v().copy(U).negate(), v().copy(F).negate().addScaledVector(U, .15), v().copy(U).negate()); }
+    const q=this.me||b.q,S=b.suit,A=this.sail,P=S.pose||A.empty,t=S.t;
+    const F=A.F.set(0,0,-1).applyQuaternion(q),U=A.U.set(0,1,0).applyQuaternion(q),R=A.R.set(1,0,0).applyQuaternion(q);
+    const open=ss(.19,.53,t),snap=Math.exp(-((t-.49)**2)/.009);
+    const pressure=ss(23,114,S.sp),search=(1-pressure)*Math.sin(3.8*t)*.032;
+    const turn=P[0],flare=clamp(-P[12],0,1),burn=S.burn||0;
+    const tuck=(1-open)*Math.sin(Math.min(1,t/.54)*Math.PI);
+    const twist=.25*P[1]+.085*(P[1]-P[5])+.43*tuck;
+    const hip=this.hipAt.clone().sub(O).addScaledVector(U,.065*snap-.036*flare);
+    const chest=F.clone().addScaledVector(R,.15*P[4]+search)
+      .addScaledVector(U,.13+.26*flare-.1*P[12]+.16*snap-.79*tuck).normalize();
+    const ref=v().crossVectors(chest,R).normalize().applyAxisAngle(chest,twist);
+    const head=F.clone().addScaledVector(R,.54*turn+search).addScaledVector(U,-.09-.36*P[8]).normalize();
+    const pelvis=F.clone().addScaledVector(R,-.18*P[5]).addScaledVector(U,-.13-.14*flare+.6*tuck).normalize();
+    this.torso(hip,pelvis,chest,ref,U.clone().addScaledVector(F,.45+.32*P[8]),head);
+    A.load=.63+.26*pressure+.27*flare+.5*snap;
+    A.flutter=.004+pressure*.013;
+    for(let i=0;i<2;i++){
+      const s=i?'R':'L',k=i?1:-1,inside=Math.max(0,k*P[2]),outside=Math.max(0,-k*P[2]);
+      const dive=ss(.1,1,P[10]),sh=this.wp[s+'_UpperArm'];
+      const tremor=(Math.sin(23*t+2*k)+.48*Math.sin(37*t-k))*(.004+.011*pressure);
+      const sweep=-.145-.37*dive+.14*flare+.18*burn-.17*inside+.084*outside-.22*tuck;
+      const wrist=sh.clone().addScaledVector(F,this.me?.51:sweep)
+        .addScaledVector(R,k*(this.me?.22:lerp(.17,.582-.32*dive-.135*inside+.03*outside,open)))
+        .addScaledVector(U,.046-.19*k*P[3]+.07*pressure+.082*snap+tremor+k*search);
+      const elbow=U.clone().addScaledVector(F,-.55-.52*inside).addScaledVector(R,k*.23);
+      const hand=v().subVectors(wrist,sh).normalize().addScaledVector(U,-.13+tremor*2);
+      this.arm(s,wrist,elbow,hand,F.clone().addScaledVector(U,.31));
+      // Let each wrist follow its actual forearm, even in a tucked dive.
+      this.set(s+'_Hand',v().subVectors(this.J['ha'+s],this.J['el'+s]).normalize()
+        .addScaledVector(U,tremor*3-.065),F.clone().addScaledVector(U,.3));
+      const legDive=ss(.10,.99,P[14]);
+      const span=lerp(.124,.348+.09*flare-.235*legDive,open);
+      const ankle=hip.clone().addScaledVector(F,-.855-.053*legDive+.235*tuck+.065*inside)
+        .addScaledVector(R,k*span-.161*P[6]+k*search*.63)
+        .addScaledVector(U,.09+.13*k*P[6]+.085*pressure+.32*tuck-.038*flare-tremor);
+      this.leg(s,ankle,U.clone().negate().addScaledVector(R,k*.18),
+        F.clone().negate().addScaledVector(R,k*.18-.27*P[7]).addScaledVector(U,.21+.11*P[15]-tremor*2),
+        U.clone().negate().addScaledVector(R,.35*P[7]));
+    }
   }
-  // the cloth shoots out from the ribs to the hands (a) and from the hips to the feet (c)
   cloth(q, a, c) {
-    const F = v(0, 0, -1).applyQuaternion(q), R = v(1, 0, 0).applyQuaternion(q), U = v(0, 1, 0).applyQuaternion(q), hip = this.wp.Pelvis, t = SU.uT.value, P = this.wing.geometry.attributes.position, n = this.wn, rough = (1 - a) * a * .5; let i = 0;
-    const panel = (A, B, C, D, puff, sx, sy) => { for (let j = 0; j <= n; j++) for (let k = 0; k <= n; k++) { const x = k / n, y = j / n, p = v().lerpVectors(A, B, x * sx).lerp(v().lerpVectors(C, D, x * sx), y * sy); p.addScaledVector(U, Math.sin(Math.PI * y) * Math.sin(Math.PI * Math.min(1, x + .1)) * (puff + rough) + Math.sin(t * 34 + x * 6 + y * 4) * (.008 + rough * .25) * x); P.setXYZ(i++, p.x, p.y, p.z); } };
-    for (const s of ['L', 'R']) panel(this.wp[s + '_UpperArm'], this.J['ha' + s], hip.clone().addScaledVector(R, (s === 'L' ? -1 : 1) * .10), this.J['an' + s].clone().lerp(this.J['kn' + s], .25), .10, a, .35 + .65 * a); panel(hip.clone().addScaledVector(F, -.10), hip.clone().addScaledVector(F, -.12), this.J.anL, this.J.anR, .07, 1, c); P.needsUpdate = true; this.wing.geometry.computeVertexNormals();
+    const A=this.sail,n=this.wn,geo=this.wing.geometry,P=geo.attributes.position;
+    const U=A.U.set(0,1,0).applyQuaternion(q),R=A.R.set(1,0,0).applyQuaternion(q);
+    const hip=this.wp.Pelvis,t=SU.uT.value,load=A.load||.7,flutter=A.flutter||.01;
+    // Stow the cape before the shoulder fabric unfolds.
+    if(this.cape)this.cape.k=0;
+    let idx=0;
+    for(let panel=0;panel<3;panel++){
+      const tail=panel===2,s=panel?'R':'L',k=panel?1:-1;
+      const shoulder=this.wp[s+'_UpperArm'],el=this.J['el'+s],hand=this.J['ha'+s];
+      const knee=this.J['kn'+s],ankle=this.J['an'+s];
+      for(let j=0;j<=n;j++){
+        const y=j/n,z=y*c;
+        for(let i=0;i<=n;i++){
+          const x=i/n,r=x*a,p=A.point,edge=A.edge;
+          if(tail){
+            const left=z<.5?A.root.lerpVectors(this.wp.L_Thigh,this.J.knL,z*2):A.root.lerpVectors(this.J.knL,this.J.anL,z*2-1);
+            if(z<.5)edge.lerpVectors(this.wp.R_Thigh,this.J.knR,z*2);
+            else edge.lerpVectors(this.J.knR,this.J.anR,z*2-1);
+            p.lerpVectors(left,edge,x);
+          }else{
+            if(r<.5)p.lerpVectors(shoulder,el,2*r);
+            else p.lerpVectors(el,hand,2*r-1);
+            edge.copy(hip).addScaledVector(R,k*.097);
+            if(r<.6)edge.lerp(knee,r/.6);
+            else edge.lerpVectors(knee,ankle,(r-.6)*1.92);
+            p.lerp(edge,y*(.35+.65*a));
+            p.addScaledVector(R,k*Math.sin(y*Math.PI)*r*.147*a);
+          }
+          const filled=tail?c:a,arc=Math.sin(Math.PI*x),cell=Math.sin(Math.PI*8*x);
+          const puff=arc*Math.sin(Math.PI*y)*.103+.022*cell*cell*Math.sin(Math.PI*y);
+          const lip=.037*arc*Math.sin(Math.PI*Math.min(1,y*5));
+          const edgeWave=(tail?arc*y:r*Math.sin(Math.PI*y))*Math.sin(t*21-11*y+6*x+panel);
+          p.addScaledVector(U,filled*(load*(puff+lip)+edgeWave*(flutter+.081*(1-filled))));
+          P.setXYZ(idx++,p.x,p.y,p.z);
+        }
+      }
+    }
+    P.needsUpdate=true;geo.computeVertexNormals();
   }
   // ---- loose body: 15 points, fixed bone lengths, hits the hill ----
   startRag(b, O) {

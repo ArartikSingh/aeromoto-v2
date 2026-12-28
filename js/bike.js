@@ -2,6 +2,8 @@
 // hips and chest are separate masses held on by leg, arm and spine forces, and every one of those forces
 // pushes back on the bike. Leaning, standing, soaking up a landing and being thrown all come from that.
 import { Vector3 as V3, Quaternion as Q4, Matrix4 } from '../vendor/three.module.min.js';
+import { U as seaClock } from './shared.js';
+import { swell } from './swell.js';
 import { climb, ride } from './climb.js';
 import { realm, surf, surfNormal, height, dirt, smoothstep, seaAt, boostAt, towerAhead, towerAt, plat, FH, deck, deckTop, deckPad, sandAt, floorRamp } from './terrain.js';
 
@@ -80,7 +82,7 @@ export class Bike {
   velAt(p, out) { return out.copy(p).sub(this.p).cross(t5.copy(this.w)).negate().add(this.vel); }
   force(F, at) { this.F.add(F); this.T.add(t5.copy(at).sub(this.p).cross(F)); }
 
-  update(dt) { if (this.free) { this.acc = 0; this.free.move(dt, this); if (this.free?.kind === 'drift') this.seat(); const e = this.events; this.events = []; return e; } this.acc = Math.min(this.acc + dt, .1); while (this.acc >= DT) { this.acc -= DT; this.move(DT); if (realm.on) realm.on.hold(this, DT, (x, y, z, a) => this.whirl(x, y, z, a)); if (climb.on) climb.hold(this, DT, (x, y, z, a) => this.whirl(x, y, z, a)); } const e = this.events; this.events = []; return e; }      // also carries what happened between frames, such as ejecting
+  update(dt) { if (this.free) { this.acc = 0; this.free.move(dt, this); if (this.free?.kind === 'drift') this.seat(); const e = this.events; this.events = []; return e; } /* as many small steps as fit this picture, all the same length, so that he is always exactly where this moment has him: leftovers would show as jitter at speed */ const n = Math.max(1, Math.ceil(Math.min(dt, .1) / DT - .15)), h = Math.min(dt, .1) / n; for (let i = 0; i < n; i++) { this.move(h); if (realm.on) realm.on.hold(this, h, (x, y, z, a) => this.whirl(x, y, z, a)); if (climb.on) climb.hold(this, h, (x, y, z, a) => this.whirl(x, y, z, a)); } const e = this.events; this.events = []; return e; }      // also carries what happened between frames, such as ejecting
   // On the airliner everything is worked out as seen from its roof, so standing still means flying along with it.
   move(dt) {
     if (!deck.on) { this.aboard = false; return this.step(dt); } deck.p.addScaledVector(deck.v, dt); const d = this.suit ? -1e9 : deckTop(this.p.x, this.p.z, this.p.y), a = d > -1e8 && this.p.y - d < (this.aboard ? 9 : 5); this.aboard = a; if (!a) return this.step(dt);
@@ -98,7 +100,14 @@ export class Bike {
     const go = near && I.brake > .2 && Math.abs(this.steerIn) > (this.sliding ? .12 : .4) && s > (this.sliding ? 9 : 15) && !this.aboard;
     if (go) { if (!this.sliding) this.slideT = 0; this.slideT += dt; } else if (this.sliding && this.slideT > .7) this.events.push({ t: 'slide', time: this.slideT }); this.sliding = go;
     this.slide = lerp(this.slide || 0, go ? 1 : 0, 1 - Math.exp(-dt * (go ? 9 : 7))); this.hold = lerp(this.hold ?? 1, near ? 1 : .36, 1 - Math.exp(-dt * 14));
-    const turn = this.turn = this.steerIn * 54 / (s + 12) * clamp(s / 7, 0, 1) * this.hold * (this.kind === 'board' ? 1.08 : 1) * (1 + .45 * this.slide) * (this.top > 90 ? 1 + .6 * clamp((s - 58) / 60, 0, 1) : 1) + (realm.on ? realm.on.turn(this) : 0); if (near) this.straight(dt, s); if (Math.abs(turn) < 1e-4) return;
+    // Rolling from rail to rail takes longer than deflecting a bar.
+    let helm=this.steerIn;
+    if(this.kind==='board'){
+      const aim=.69*helm+.31*clamp(this.roll*1.55,-1,1);
+      this.carve=lerp(this.carve||0,aim,1-Math.exp(-dt*8.6));
+      helm=.25*helm+.75*this.carve;
+    }
+    const turn = this.turn = helm * 54 / (s + 12) * clamp(s / 7, 0, 1) * this.hold * (this.kind === 'board' ? 1.08 : 1) * (1 + .45 * this.slide) * (this.top > 90 ? 1 + .6 * clamp((s - 58) / 60, 0, 1) : 1) + (realm.on ? realm.on.turn(this) : 0); if (near) this.straight(dt, s); if (Math.abs(turn) < 1e-4) return;
     q1.setFromAxisAngle(near ? this.gn : t1.set(0, 1, 0), -turn * dt); for (const o of [this.vel, this.hip.v, this.chest.v]) o.applyQuaternion(q1); if (!near) return;
     this.q.premultiply(q1).normalize(); this.w.applyQuaternion(q1); for (const o of [this.hip, this.chest]) o.p.sub(this.p).applyQuaternion(q1).add(this.p);
   }
@@ -128,15 +137,19 @@ export class Bike {
     let on = 0, drive = 0; const NG = car ? v() : null;
     const gas = this.crashed ? 0 : I.gas * (this.aboard && !this.pad ? clamp((ROOF - speed) / 6, 0, 1) : 1), brk = this.crashed ? .15 : I.brake * (1 - .85 * sl), nitro = this.wantBoost(I) && !this.crashed, gift = !nitro && this.burst > 0 && !this.crashed, boosting = nitro || gift; this.burst = Math.max(0, this.burst - dt); if (this.grounded) this.plunge = false;
     if (nitro) this.boost = Math.max(0, this.boost - dt / 1.25); else if (this.grounded) { this.boost = Math.min(1, this.boost + dt * .10 + (this.bank || 0)); this.bank = 0; } this.nitroT = Math.max(0, (this.nitroT || 0) - dt); if (nitro && !this.wasOn && !this.nitroT && this.vel.length() < this.top + 54) { this.nitroT = 1.1; F0.set(0, 0, -1).applyQuaternion(this.q); if (!this.grounded) F0.setY(0).normalize(); for (const o of [this.vel, this.hip.v, this.chest.v]) o.addScaledVector(F0, (this.grounded ? 20 : 8.5) * Math.min(1, .35 + this.boost)); F0.set(fx, fy, fz); this.events.push({ t: 'nitro' }); } this.wasOn = nitro; this.clear();
+    const afloat=this.kind==='board'&&!this.aboard&&!ride.on;
+    const waterTime=seaClock.uT.value-this.acc;
+    const water=afloat?seaAt(this.p.x,this.p.z):0;
     for (const W of this.wheels) {
       const d = W.d; t1.copy(d.a).applyQuaternion(q); const ax = v(t1.x, t1.y, t1.z);
       const C0 = this.world(t2.copy(d.c).addScaledVector(d.a, -SAG), v());       // wheel centre, fully extended
       let hd = F0; if (d.front && !easy) { hd = F0.clone().applyAxisAngle(ax, -this.steer); }
       const side = v().crossVectors(hd, U0).normalize(), down = v().crossVectors(hd, side).normalize(); if (down.y > 0 && U0.y > 0) down.negate();
+      const waveY=afloat?swell(C0.x,C0.z,waterTime,water,t4):0;
       let pen = -1, pk = 0;
       for (let k = -3; k <= 3; k++) {
         const a = k * 20 * D2R, c = Math.cos(a) * d.r, s = Math.sin(a) * d.r;
-        const px = C0.x + down.x * c + hd.x * s, py = C0.y + down.y * c + hd.y * s, pz = C0.z + down.z * c + hd.z * s, pp = surf(px, pz, py) - py;
+        const px = C0.x + down.x * c + hd.x * s, py = C0.y + down.y * c + hd.y * s, pz = C0.z + down.z * c + hd.z * s, pp = surf(px, pz, py) + waveY - py;
         if (pp > pen) { pen = pp; pk = a; }
       }
       const prev = W.x; W.on = pen > 0 && ax.y > .15;
@@ -146,6 +159,16 @@ export class Bike {
       const c = Math.cos(pk) * d.r, s = Math.sin(pk) * d.r;
       const P = W.contact.copy(C0).addScaledVector(ax, x).addScaledVector(down, c).addScaledVector(hd, s);
       surfNormal(P.x, P.z, P.y, .16, W.n); const n = W.n, vc = this.velAt(P, v());
+      if(afloat){
+        n.x-=t4.x*n.y;n.z-=t4.z*n.y;n.normalize();
+        vc.y-=t4.y;
+        if(!d.front){
+          const face=-(F0.x*t4.x+F0.z*t4.z);
+          this.F.addScaledVector(F0,MB*face*39);
+          // A fast lip unloads the tail, leaving takeoff to the suspension.
+          if(waveY>.22&&face>0&&speed>32)this.F.y+=MB*clamp((waveY-.22)*38,0,5);
+        }
+      }
       const vn = vc.dot(n), an = Math.max(ax.dot(n), .45), vx = clamp(-vn / an, -9, 9); W.vx = vx; W.x = x;
       let N = d.k * GS * x + (vx > 0 ? d.cc : d.cr) * Math.sqrt(GS) * vx; if (x > .20) N += 140000 * (x - .20) ** 2; if (hard) N += 90000 * hard + 3400 * Math.max(vx, 0);
       N = clamp(N, 0, 40000) / an; W.N = N; on++;
@@ -175,7 +198,7 @@ export class Bike {
     if (!(this.tick % 12)) { this.pad = on ? boostAt(this.p.x, this.p.z) : 0; this.wet = seaAt(this.p.x, this.p.z); this.sand = sandAt(this.p.x, this.p.z); this.ground = height(this.p.x, this.p.z); this.inside = towerAt(this.p.x, this.p.z) && plat(this.p.x, this.p.z, this.p.y) > this.ground ? 1 : 0; if (ride.on) { this.pad = on ? ride.on.boost(this.p.x, this.p.z) : 0; this.wet = this.sand = this.inside = 0; this.ground = ride.on.y + ride.on.q.h; } if (this.aboard) { this.pad = on ? deckPad(this.p.x, this.p.z) : 0; this.wet = this.inside = this.sand = 0; } if (on && this.inside && !this.pad) this.pad = floorRamp(this.p.x, this.p.z, this.p.y); if (this.pad) this.lift(speed, fx, fy, fz); else this.padWas = 0; if (!(this.tick % 24)) this.suits(); }
     if (on) { const g = this.gn; g.set(0, 0, 0); for (const W of this.wheels) if (W.on) g.add(W.n); g.normalize(); }
     if (!this.crashed) { let push = gift ? (on || realm.on ? 0 : speed < this.most() + 10 ? 2600 : 0) : boosting ? (on ? 10400 : 3000) : on && !this.pad && !this.inside && !ride.on && speed > this.top ? -2600 * Math.min(1, (speed - this.top) / 18) : 0; if (this.aboard && on && !this.pad) push = speed > ROOF ? -3000 * Math.min(1, (speed - ROOF) / 6) : gas > .1 ? 4300 * gas * Math.min(1, (ROOF - speed) / 8) : 0; else if (on && gas > .1 && speed < this.top - 12) push += (easy ? 3000 * Math.min(1, (this.top - 12 - speed) / 10) : 1500) * gas * (1 + Math.max(0, this.top - 58) / 28); if (easy && on && brk > .1 && speed > 2) push -= 2800 * brk * Math.min(1, speed / 6); if (this.pad && speed > 4 && speed < this.most()) push += this.pad === 2 ? 9000 : 7000; if (this.inside && on && gas > .1 && speed < 78) push += 3600; if (push) { const D0 = on ? F0 : t2.set(fx, 0, fz).normalize(); for (const o of [this.vel, this.hip.v, this.chest.v]) o.addScaledVector(D0, push / M * dt); } }
-    for (const b of this.K.belly) { const P = this.world(b, v()), h = surf(P.x, P.z, P.y) - P.y; if (h > 0) { const vc = this.velAt(P, v()); surfNormal(P.x, P.z, P.y, .3, n_); const N = clamp(38000 * h - 900 * vc.dot(n_), 0, 16000); this.force(t3.copy(n_).multiplyScalar(N).addScaledVector(vc, -.25 * N / (vc.length() + 1)), P); } }
+    for (const b of this.K.belly) { const P = this.world(b, v()), h = surf(P.x, P.z, P.y) + (afloat?swell(P.x,P.z,waterTime,water):0) - P.y; if (h > 0) { const vc = this.velAt(P, v()); surfNormal(P.x, P.z, P.y, .3, n_); const N = clamp(38000 * h - 900 * vc.dot(n_), 0, 16000); this.force(t3.copy(n_).multiplyScalar(N).addScaledVector(vc, -.25 * N / (vc.length() + 1)), P); } }
     for (const b of this.K.hull) {
       const P = this.world(b, v()), h = surf(P.x, P.z, P.y) - P.y; if (h <= 0) continue;
       const vc = this.velAt(P, v()); surfNormal(P.x, P.z, P.y, .3, n_); if (!this.crashed && (h > .05 || vc.dot(n_) < -4)) this.crash('hull');
@@ -334,10 +357,41 @@ export class Bike {
   }
   fly(dt) {
     const S = this.suit, I = this.input; S.t += dt; this.tick = (this.tick | 0) + 1; this.air += dt; this.grounded = false; this.pre = 0;
-    let want = I.lean > 0 ? lerp(-.17, -1.2, I.lean) : lerp(-.17, .85, -I.lean); if (S.sp < 27 && want > -.3) want = -.4; S.pitch = lerp(S.pitch, want, 1 - Math.exp(-dt * 2.8)); S.bank = lerp(S.bank, I.steer * 1.2, 1 - Math.exp(-dt * 5)); S.yaw -= clamp(15 * Math.tan(clamp(S.bank, -1.1, 1.1)) * 1.7 / Math.max(S.sp, 22), -1.5, 1.5) * dt;
-    this.boosting = this.wantBoost(I); if (this.boosting) this.boost = Math.max(0, this.boost - dt / 1.25); else this.boost = Math.min(1, this.boost + dt * .09); S.sp = clamp(S.sp + (-24 * Math.sin(S.pitch) - .0016 * S.sp * S.sp + (this.boosting ? 34 : 0)) * dt, 18, 125);
+    // The fixed physics clock also drives the joint springs. A bank
+    // changes the heading first, then the flight path catches up.
+    const turn=clamp(I.steer,-1,1),lean=clamp(I.lean,-1,1);
+    const lift=clamp((S.sp-19)/19,0,1),fast=clamp((S.sp-38)/63,0,1);
+    const bankGoal=turn*(1.09-.11*fast);
+    const pitchGoal=-.15-1.03*Math.max(0,lean)+Math.max(0,-lean)*.99*lift-.31*(1-lift)-.105*S.bank*S.bank;
+    const steps=Math.ceil(dt*120)||1,h=dt/steps;
+    if(!S.pose){
+      S.pose=new Float32Array(32);
+      S.vBank=S.vPitch=S.burn=0;
+    }
+    this.boosting=this.wantBoost(I);
+    this.boost=clamp(this.boost+(this.boosting?-.8:.09)*dt,0,1);
+    S.burn+=((this.boosting?1:0)-S.burn)*(1-Math.exp(-8*dt));
+    const P=S.pose;
+    for(let m=0;m<steps;m++){
+      S.vBank+=((bankGoal-S.bank)*69-12.6*S.vBank)*h;
+      S.bank=clamp(S.bank+h*S.vBank,-1.17,1.17);
+      S.vPitch+=((pitchGoal-S.pitch)*30-9.3*S.vPitch)*h;
+      S.pitch=clamp(S.pitch+h*S.vPitch,-1.29,1.21);
+      for(let j=0;j<16;j++){
+        // Eight independent stations from gaze to toes, for yaw and flare.
+        const i=j&7,rate=25/(1+.265*i),damp=.82-.026*i;
+        const goal=j<8?turn:(.54*lean-.46*S.pitch);
+        const follow=i===0?goal:.46*goal+.54*P[j-1];
+        P[j+16]+=h*(rate*rate*(follow-P[j])-2*damp*rate*P[j+16]);
+        P[j]+=h*P[j+16];
+      }
+    }
+    const curve=clamp(26*Math.tan(S.bank)/Math.max(22,S.sp),-1.55,1.55);
+    S.yaw-=curve*dt;
+    const drag=.00152*S.sp*S.sp+1.9*S.bank*S.bank;
+    S.sp=clamp(S.sp+(-25.8*Math.sin(S.pitch)-drag+36*S.burn)*dt,18,125);
     q1.setFromAxisAngle(t1.set(0, 1, 0), S.yaw); this.q.copy(q1).multiply(qi.setFromAxisAngle(t1.set(1, 0, 0), S.pitch)).multiply(qi.setFromAxisAngle(t1.set(0, 0, 1), -S.bank)); f_.set(0, 0, -1).applyQuaternion(this.q); u_.set(0, 1, 0).applyQuaternion(this.q);
-    t2.copy(f_).multiplyScalar(S.sp); t2.y -= 1.5; this.vel.lerp(t2, 1 - Math.exp(-dt * 5.5)); /* it carries you for as long as you like */ this.p.addScaledVector(this.vel, dt); this.w.set(0, 0, 0); this.roll = S.bank; this.hip.p.copy(this.p); this.hip.v.copy(this.vel); this.chest.p.copy(this.p).addScaledVector(f_, SPINE * .97).addScaledVector(u_, SPINE * .16); this.chest.v.copy(this.vel); this.airTop = Math.max(this.airTop, this.p.y);
+    t2.copy(f_).multiplyScalar(S.sp); t2.y -= 1.2 + 2.7*S.bank*S.bank + 2*(1-lift); this.vel.lerp(t2, 1 - Math.exp(-dt * (6.1-2.2*fast))); /* it carries you for as long as you like */ this.p.addScaledVector(this.vel, dt); this.w.set(0, 0, 0); this.roll = S.bank; this.hip.p.copy(this.p); this.hip.v.copy(this.vel); this.chest.p.copy(this.p).addScaledVector(f_, SPINE * .97).addScaledVector(u_, SPINE * .16); this.chest.v.copy(this.vel); this.airTop = Math.max(this.airTop, this.p.y);
     if (!(this.tick % 12)) { this.wet = seaAt(this.p.x, this.p.z); this.spot(); } if (this.high() < 1.5 + Math.max(0, -this.vel.y) * .012) this.mount(true);
   }
   mount(ground) {                       // back on the bike, on the ground or in mid air

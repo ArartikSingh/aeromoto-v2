@@ -1,3 +1,4 @@
+import { swellGLSL } from './swell.js';
 // Things every material shares: light, sky colours, haze, the curve of the world.
 import * as T from '../vendor/three.module.min.js';
 // phones get a lighter build of everything: same places, same colours, less work per picture (add #lite to the address to see it on a computer)
@@ -10,6 +11,7 @@ export const U = {
   uHaze: { value: 1 / 30000 }, uOrg: { value: new T.Vector3() }, uNoise: { value: null }, uWind: { value: new T.Vector2(.8, -.6) }, uMap: { value: null }, uLift: { value: 0 }, uCW: { value: new T.Vector2() }, uPW: { value: new T.Vector2() }, uGY: { value: 0 },
   uPix: { value: 0 }, uSink: { value: new T.Vector2() }, uBike: { value: new T.Vector4(0, 0, 0, 0) }, uToon: { value: 1 }, uDot: { value: 6 }, uLandT: { value: null }, uLights: { value: null }, uSeaA: { value: new T.Color() }, uSeaB: { value: new T.Color() }, uLeaf: { value: new T.Color() },
   uCloudy: { value: 0 }, uWet: { value: 0 }, uRainK: { value: 0 }, uDustK: { value: 0 }, uBolt: { value: 0 }, uBoltD: { value: new T.Vector3(0, 0, -1) }, uBow: { value: 0 }, uBlow: { value: new T.Vector2() }, uQ: { value: new T.Vector4(0, 0, 1, 0) }, uQ2: { value: new T.Vector4(0, 0, 1, 1) }, uQf: { value: 0 }, uQs: { value: [...Array(8)].map(() => new T.Vector4()) }, uQh: { value: [...Array(8)].map(() => new T.Vector2()) },
+  uSee: { value: new T.Vector4(0, 0, 0, 0) },       // far camera: from the lens to the rider, and how far that view has set in (trees in between open up)
   uA: { value: new T.Color(0, .7, 1) }, uB: { value: new T.Color(1, 0, .4) }, uC: { value: new T.Color(1, .8, 0) }, uGl1: { value: new T.Color() }, uGl2: { value: new T.Color() }, uW1: { value: new T.Color() }, uW2: { value: new T.Color() }, uW3: { value: new T.Color() }, uRoof: { value: new T.Color() }, uRock: { value: new T.Color() }, uBloom: { value: new T.Color() }, uDeck: { value: 0 }, uStyle: { value: 0 }, uWave: { value: 1e9 }, uGW: { value: new T.Vector3() }, uWC: { value: new T.Vector2() },
 };
 // maps that scroll with you: send only the newly uncovered rows and columns to the graphics chip, not the whole map again.
@@ -82,15 +84,15 @@ vec3 hazed(vec3 c,vec3 rel,float k){
   float level=rel.y+uCam.y-uGY-.19*rel.z-dropY(rel.xz);
   float basin=1.-smoothstep(15.,260.+.004*H,level);
   float depth=max(0.,H-65.)*.0001;
-  float density=mix(.18,.37,basin)*mix(1.,.60,high);
-  float tau=depth*(density+.23*depth*depth)+D*(k*.26+uRainK*.00016+uCloudy*.00002)*smoothstep(65.,950.,H);
+  float density=mix(.52,1.02,basin)*mix(1.,.62,high);
+  float tau=depth*(density+.34*depth*depth)+D*(k*.26+uRainK*.00016+uCloudy*.00002)*smoothstep(65.,950.,H);
   float mist=0., dust=0.;
   if(H>700. && basin>.01){
     vec2 w=uCW+rel.xz;
     float billow=texture2D(uNoise,w/9600.+uT*vec2(.00045,.00022)).g*.69
                 +texture2D(uNoise,w/2800.-uT*vec2(.00048,.00025)).r*.31;
     float bank=1.-smoothstep(-30.,160.+H*.004,level+(billow-.5)*340.);
-    mist=basin*bank*smoothstep(700.,6100.,H)*mix(.26,.15,high);
+    mist=basin*bank*smoothstep(600.,4600.,H)*mix(.52,.32,high);
     float desert=bioAt(w).g;
     mist*=1.-.72*smoothstep(.28,.68,desert);
     dust=(1.-.88*high)*smoothstep(.45,.75,desert)*basin*smoothstep(700.,3000.,H)*(.32+.38*billow);
@@ -122,6 +124,7 @@ vec3 country(vec3 g,vec4 b,vec2 w,float D){
   float sn=smoothstep(.44,.54,snow+j*snow*(1.-snow)*3.); if(sn>0.){ vec3 s=mix(vec3(.19,.30,.47),vec3(.285,.385,.52),smoothstep(.42,.56,n1.r*.6+n2.g*.4)); s=mix(s,vec3(.10,.24,.20),smoothstep(.70,.75,n3.g*.7+n1.b*.35)*.8*far); g=mix(g,s,sn); }
   return g; }
 #endif
+${swellGLSL}
 #ifndef VERT
 float dots(float s){ vec2 p=mat2(.866,.5,-.5,.866)*gl_FragCoord.xy*(6.2832/s); return .5+.25*(cos(p.x)+cos(p.y)); }
 // comic light: two flat steps with printed dots where they meet
@@ -134,29 +137,55 @@ vec3 peaks(vec3 c,float alt,float up,vec2 w){
   if(alt+up*150.<85.) return c;   /* low land: no bare rock or snow caps here */
 #endif
   float n=texture2D(uNoise,w/512.).b-.5,n2=texture2D(uNoise,w/2048.).r-.5; vec3 rock=mix(vec3(.066,.054,.066),vec3(.125,.105,.115),step(.30,up+n*.3)); c=mix(c,rock,rockAt(alt,up,w)); return mix(c,vec3(.33,.42,.54),smoothstep(330.,338.,alt+n*90.+n2*160.-up*120.)); }
-vec3 seaCol(vec2 w,vec3 vd,float D,float sh,float sl){
-  vec2 q=w/8192.; vec2 wv=texture2D(uNoise,q*1.+uT*.0004).rg-.5; vec2 f=q*vec2(1.,2.)+wv*1.3; float cur=smoothstep(.80,.84,texture2D(uNoise,f).g*.72+texture2D(uNoise,f*3.+wv).g*.42)*smoothstep(.40,.62,texture2D(uNoise,q).r+.12);
-  float shallow=clamp(sh*sh+.12+.26*wv.x,0.,1.);
-  vec3 c=mix(uSeaA*.71,uSeaB*vec3(.86,1.28,1.04),shallow); c=mix(c,uSeaA*.18+uSeaB*.03,uNight)*(.55+uSunC*.28); float far=smoothstep(900.,5000.,D);
-  c+=(uSunC*.22+uAmb*.35)*cur*.7*far; vec2 r1=texture2D(uNoise,w/256.+uT*vec2(.004,.010)).rb-.5,r2=texture2D(uNoise,w/64.-uT*vec2(.012,-.035)).rb-.5; vec2 swell=(r1+r2*.72)*vec2(.24,.39);
-  vec3 n=normalize(vec3(swell*(1.-far*.7),1.).xzy);
-  float fr=pow(1.-clamp(dot(-vd,n),0.,1.),3.);
-  vec3 reflected=reflect(vd,n);
-  float ribbon=smoothstep(.01,.075,reflected.y)*(1.-smoothstep(.11,.24,reflected.y));
-  c=mix(c,skyBase(reflected),.085+.56*fr);
-  vec3 lagoon=mix(vec3(.001,.022,.139),vec3(.008,.44,.55),smoothstep(.04,.93,shallow+wv.y*.34));
-  lagoon+=vec3(.025,.21,.25)*cur*(.42+shallow);
-  float surfLine=1.-smoothstep(.008,.064,abs(shallow-.61+wv.y*.19));
-  lagoon+=vec3(.055,.29,.34)*surfLine;
-  c=mix(c,lagoon*(.42+.26*uSunC),far*(1.-uNight)*.96);
-  c+=ribbon*(uAmb*.16+uSunC*.044)*(1.-far);
-  c+=uSeaB*(.20+.24*uNight)*smoothstep(.01,.14,swell.y)*(1.-far);
-   float sp0=max(dot(reflected,uSun),0.),sp=pow(sp0,70.); float gk=mix(texture2D(uNoise,vec2(w.x/8.,w.y/2.)+uT*.12).g,texture2D(uNoise,vec2(w.x/128.,w.y/32.)+uT*.03).g,smoothstep(60.,300.,D)); float glint=smoothstep(.78,.89,gk+.21*swell.y)*smoothstep(.54,.95,sp0);
-  c+=(uSunC*.32+uAmb*.19)*glint*(1.-far);
-  c+=(1.-far*.94)*uSunC*mix(sp*(.05+.75*smoothstep(.56,.60,texture2D(uNoise,vec2(w.x/512.,w.y/128.)+r1*.05).g)),(step(.84,sp*(.05+1.42*gk))*.85+sp*.07),uToon*(1.-far));
-  float hi=smoothstep(110.,420.,D),e=mix(texture2D(uNoise,w/64.+vec2(uT*.010,uT*.05)+r1*.10).g,texture2D(uNoise,w/256.+vec2(uT*.003,uT*.012)+r1*.22).g,hi); float pz=texture2D(uNoise,w/1024.+.3).b; float le=e-mix(.86,.72,pz); float ln=smoothstep(.0,.012,le)*(1.-smoothstep(.030,.044,le)*mix(1.,.35,far))*(1.-far); c=mix(c,uSunC*.30+uAmb*.62,ln*.34);                       // drawn wave lines
-  float st=texture2D(uNoise,vec2(w.x/32.,w.y/256.+uT*.16)).g*.6+texture2D(uNoise,vec2(w.x/16.,w.y/128.+uT*.28)).b*.5; c=mix(c,uSeaB*.45+uSunC*.22+uAmb*.45,smoothstep(.76-.36*sl,.79-.36*sl,st)*smoothstep(.03,.16,sl)*.8);   // white water on the slides
-  return c; }
+vec3 seaCol(vec2 w,vec3 vd,float D,float sh,float sl,float wet){
+  // World-space currents warp three scales of ripples. Fade the small
+  // shapes before their footprint is smaller than a pixel.
+  float distant=smoothstep(390.,2600.,D);
+  float detail=(1.-smoothstep(45.,225.,D))*(1.-.76*uPix);
+  vec3 wave=seaMotion(w,wet,D);
+  vec2 flow=vec2(-.31,.91)*uT;
+  vec3 shoal=texture2D(uNoise,w/3937.).rgb-.5;
+  vec2 tide=texture2D(uNoise,w/473.+flow*.002+shoal.rb*.17).rg-.5;
+  vec2 q=mat2(.823,.568,-.568,.823)*w;
+  vec3 r=texture2D(uNoise,q*vec2(.008,.017)+flow*.011+tide*.22).rgb-.5;
+  vec3 fine=texture2D(uNoise,(w+flow*1.4)*vec2(.033,.071)+r.gb*.14).rgb-.5;
+  // out at sea lie shallows of all sizes: turquoise patches you can see from the top of the hill
+  float bank=smoothstep(.17,.34,shoal.g+.42*shoal.b+.22*tide.y+.10*r.r);
+  float depth=clamp(sh+.34*shoal.r+.22*tide.x+.58*bank,0.,1.);
+  vec3 blue=mix(uSeaA*.68,vec3(.003,.048,.256),.45);
+  vec3 aqua=mix(uSeaB*vec3(.7,1.14,1.09),vec3(.015,.63,.69),.48);
+  vec3 water=mix(blue,aqua,smoothstep(.0,.96,depth+.13));
+  vec3 floorNoise=texture2D(uNoise,w/38.+tide*.12+r.gb*.08).rgb;
+  float sandbar=smoothstep(.55,.94,depth-.22*bank)*(1.-distant);
+  water=mix(water,vec3(.25,.72,.56)*(.61+.6*floorNoise.g),sandbar*.68);
+  water+=sandbar*vec3(.21,.25,.145)*(1.-smoothstep(.018,.079,abs(floorNoise.b+.16*fine.g-.58)));
+  vec2 grad=wave.yz+tide*.085+r.rg*.16+detail*fine.rb*.14;
+  vec3 normalSea=normalize(vec3(-grad.x,1.,-grad.y)*(vec3(1.-distant,1.,1.-distant)));
+  float facing=clamp(dot(-vd,normalSea),0.,1.);
+  vec3 reflected=reflect(vd,normalSea);
+  // only here and there a crest rises far enough to break: patches of different sizes, never rows
+  float gust=smoothstep(.02,.20,.62*tide.x+.55*tide.y+.30*shoal.b+.42*r.g),crest=smoothstep(.125,.381,wave.x+.16*r.r+.10*tide.x)*(.16+.84*gust)*(1.-.75*smoothstep(110.,420.,D));
+  water+=vec3(.01,.28,.235)*crest*(.62+.38*facing);
+  water*=mix(uAmb*.64+uSunC*.27+vec3(.24),vec3(.075,.115,.19),uNight);
+  water=mix(water,skyBase(reflected),(.064+.61*pow(1.-facing,3.))*(1.-.84*distant));
+  float sun=max(0.,dot(reflected,uSun));
+  float grain=texture2D(uNoise,q*vec2(.069,.25)+tide*.38+r.br*.32+flow*.07).r;
+  // a second, larger grain at another angle breaks up the first, so the glitter never lines up in rows
+  float grain2=texture2D(uNoise,w.yx*vec2(.0213,.0571)-tide*.6+r.gr*.21-flow.yx*.05).g;
+  float glint=smoothstep(.60,.84,grain*.62+grain2*.52+.42*fine.b-.10)*smoothstep(-.10,.16,r.g+.7*tide.y)*smoothstep(.71,.972,sun);
+  water+=uSunC*(.24*pow(sun,68.)*(1.-distant)+detail*(1.-smoothstep(40.,150.,D))*glint*.52);
+  // foam: drawn lace that hangs on the higher crests and thins out behind them, with a white lip only along the very top
+  float lace=texture2D(uNoise,w*.037+r.rg*.34+tide*.3).g-.5,net=texture2D(uNoise,w.yx*.101+fine.rg*.22+flow*.006).b-.5;
+  float some=crest*gust*smoothstep(-.26,.16,r.g+.5*fine.r),lw=fwidth(lace)*1.2;
+  float veil=(1.-smoothstep(.016+lw,.050+lw*2.,abs(lace)))*smoothstep(.22,.66,some);
+  veil=max(veil,(1.-smoothstep(.030,.085,abs(net)))*smoothstep(.55,.95,some)*(1.-smoothstep(60.,190.,D)));
+  float breaking=max(veil*.9,smoothstep(.90,1.06,some+.30*fine.g+.18*r.b)*.92);
+  float swash=wet+.082*r.g+.061*sin(uT*1.75+6.*tide.x+4.*r.r);
+  float edge=1.-smoothstep(.023,.116,abs(swash-.267));
+  float bubbles=max(breaking,smoothstep(.61,.79,edge*.86+.60*fine.r+.16*lace+sl*1.55+.15*r.g));
+  vec3 milk=(uAmb*.72+uSunC*.26+vec3(.17,.2,.22))*(1.-.6*uNight);
+  return mix(water,milk,(.89*bubbles+.09*edge)*(1.-distant));
+}
 #endif
 `;
 // patch a stock three.js lit material so it bends with the world and fades into the sky

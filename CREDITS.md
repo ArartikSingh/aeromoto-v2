@@ -40,5 +40,6 @@ Used from others:
   - `sfx/cheer.mp3`: short-crowd-cheer-236776
   - `sfx/boom.mp3` (the last great blast): daviddumaisaudio-large-underwater-explosion-190270 layered with dragon-studio-large-underwater-explosion-454253
   - `sfx/crash.mp3` (worlds colliding): dragon-studio-underwater-explosion-386175
+  - `sfx/traffic.mp3` (traffic between the colliding worlds), mixed from: timvenu-traffic-sound-426901, traffic-in-city-309236, car-horn-153261, car-horn-02-153260, car-honk-386166, double-car-honk-352443, car-crash-382137
 - Rendering library: three.js r170, MIT licence. Notice: `licenses/three-MIT.txt`
 - Tyre squeal in the drift (`sfx/squeal.mp3`): "Car tire squeal skid loop" by audible-edge (Tom Haigh), submitted by qubodup, https://opengameart.org/content/car-tire-squeal-skid-loop, licence CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Changed: low rumble cut, quieter, loop crossfaded, turned into MP3

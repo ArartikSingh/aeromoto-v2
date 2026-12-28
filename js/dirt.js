@@ -18,6 +18,7 @@ const blade=new T.Color(0x87b928);
 const vertexShader=`
   attribute vec4 tint;
   attribute vec3 brush;
+  uniform vec4 uSee;
   varying vec4 ink;
   varying vec2 uvInk;
   varying float puff;
@@ -25,9 +26,9 @@ const vertexShader=`
     vec4 p=viewMatrix*vec4(position,1.);
     puff=brush.z;
     uvInk=brush.xy;
-    p.xy+=brush.xy*max(0.,puff)*vec2(1.38,.81);
+    p.xy+=brush.xy*max(0.,puff)*vec2(1.38+.9*uSee.w,.81)*(1.+1.7*uSee.w);
     ink=tint;
-    ink.a*=smoothstep(.65,2.65,-p.z);
+    ink.a*=smoothstep(.65,2.65,-p.z)*(1.-.34*uSee.w*step(.0001,puff));
     gl_Position=projectionMatrix*p;
   }`;
 const fragmentShader=`
@@ -71,7 +72,7 @@ export class TyreDirt {
     this.index=new T.BufferAttribute(new Uint16Array(4*marks*6+bits*12),1).setUsage(T.DynamicDrawUsage);
     g.setIndex(this.index);g.setDrawRange(0,0);
     const m=this.m=new T.Mesh(g,new T.ShaderMaterial({
-      uniforms:{uNight:U.uNight},vertexShader,fragmentShader,side:T.DoubleSide,
+      uniforms:{uNight:U.uNight,uSee:U.uSee},vertexShader,fragmentShader,side:T.DoubleSide,
       ...keepAlpha,forceSinglePass:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1
     }));
     m.visible=false;m.frustumCulled=false;m.renderOrder=6;scene.add(m);

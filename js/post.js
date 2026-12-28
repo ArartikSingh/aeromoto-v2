@@ -87,13 +87,14 @@ export class Post {
         vec3 x=vec3(texture2D(tC,vv+plate).r,texture2D(tC,vv).g,texture2D(tC,vv-plate).b); x+=texture2D(tB,vv).rgb*uBl*mix(1.,.75,uToon);
         cl*=1.-uFp*hero(vv);
         // nitro: the edges of the picture are pulled outwards in one smooth streak. Many samples close together: a few far apart show as rows of copies, and the picture looks coarse
+        float brush=uBoost>.01?1.-smoothstep(.34,.46,texture2D(tM,vv).a):0.;        /* painted strokes stay crisp and keep their colour */
         if(uBoost>.01&&uPix<.5){ vec3 zz=x; float zk=.058*uBoost*smoothstep(.22,.80,rh),jz=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); if(zk>.0005){
-          for(int i=0;i<${ZOOM};i++) zz+=texture2D(tC,vv+(uHero-vv)*zk*(float(i)+jz)/${ZOOM}.).rgb; x=mix(x,zz/${ZOOM + 1}.,smoothstep(.24,.50,rh)*cl); } }
+          for(int i=0;i<${ZOOM};i++) zz+=texture2D(tC,vv+(uHero-vv)*zk*(float(i)+jz)/${ZOOM}.).rgb; x=mix(x,zz/${ZOOM + 1}.,smoothstep(.24,.50,rh)*cl*(1.-.92*brush)); } }
 
         vec2 p=(vv-uS.xy)*vec2(asp,1.); float d=length(p),a=atan(p.y,p.x); float fk=uS.z*fV; if(fk>.002){ float pt=.5+.27*sin(a*3.+.6)*sin(a*2.-1.1)+.23*sin(a*5.+2.1); x+=uSC*fk*(exp(-d*d*620.)*2.2+exp(-d*10.)*.95+exp(-d*3.8)*.17*pt+.034/(d*7.+.10)*.7); }          // the glow round the sun: soft and a little uneven, never a line
         if(uWn>.5) x*=1.+clamp(air*6.,-.14,.22);        /* the pressed side of the front catches a little light, the thin side loses some */
         x=grade(x); if(uRet>.01&&uPix<.5){ vec2 o=vec2(2.6*px/uR.x,0.); vec3 e=grade((texture2D(tC,vv+o).rgb+texture2D(tC,vv-o).rgb)*.5+texture2D(tB,vv).rgb*uBl*.75),w=vec3(.299,.587,.114); x=mix(x,max(e+(dot(x,w)-dot(e,w)),0.),.75*uRet); }          /* an old tube: the colour is a little softer than the drawing */
-        if(uBoost>.01&&uPix<.5){ float bl=dot(x,vec3(.3,.59,.11)); vec3 du=bl<.5?mix(vec3(.05,.0,.16),uB,bl*2.):mix(uB,mix(uC,vec3(1.),.45),bl*2.-1.); float ed=smoothstep(.22,.80,rh)*(1.-.75*uFp*hero(vv)); x=mix(x,mix(vec3(bl)*mix(vec3(.62,.50,1.05),vec3(1.05,.98,1.12),bl),du,.72),uBoost*.86*ed); }
+        if(uBoost>.01&&uPix<.5){ float bl=dot(x,vec3(.3,.59,.11)); vec3 du=bl<.5?mix(vec3(.05,.0,.16),uB,bl*2.):mix(uB,mix(uC,vec3(1.),.45),bl*2.-1.); float ed=smoothstep(.22,.80,rh)*(1.-.75*uFp*hero(vv))*(1.-.8*brush); x=mix(x,mix(vec3(bl)*mix(vec3(.62,.50,1.05),vec3(1.05,.98,1.12),bl),du,.72),uBoost*.86*ed); }
         if(uPix>.5){ }                            /* pixel art: the plain picture. No ink, no dots, no streaks, no flashes of other colours */
         else if(uToon>.01){
           float m0=texture2D(tM,vv).a,hm=hero(vv),dc=texture2D(tD,vv).r,z=uNF.x*uNF.y/(uNF.y-dc*(uNF.y-uNF.x)); bool sky=dc>=.99999; float bld=sky?step(m0,.6):0.,land=sky?smoothstep(.95,.92,m0)*smoothstep(.85,.88,m0):0.; /* .9: far land */

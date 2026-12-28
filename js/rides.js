@@ -1,3 +1,4 @@
+import { BoardWake } from './wake.js';
 // The other two things you ride: a surfboard and a sand buggy, built from simple shapes in the rider's own colours,
 // and the foam a board leaves on the water. The physics behind them is in bike.js.
 import * as T from '../vendor/three.module.min.js';
@@ -65,7 +66,7 @@ export class Rides {
     this.sm = new T.Mesh(g2, new T.ShaderMaterial({ uniforms: U, side: T.DoubleSide, vertexShader: m.vertexShader, fragmentShader: SKY + `varying vec3 vQ; void main(){ float a=vQ.z,y=vQ.y; if(a>=1.) discard; float n=texture2D(uNoise,vec2(vQ.x*.045,y*.22-uT*.35)).g*.6+texture2D(uNoise,vec2(vQ.x*.16,y*.6-uT*.8)).r*.5; float f=n*1.45-.52-y*.72-a*.45; if(f<0.) discard; vec3 c=f<.055?mix(uSeaB,vec3(.4,.8,1.),.45):vec3(.98); gl_FragColor=vec4(c*(uSunC*.26+uAmb*.68),.75); }` })); this.sm.frustumCulled = false; this.sm.visible = false; scene.add(this.sm);
   }
   foam(dt, on, p, side, speed, org, lean = 0) {   // p: tail of the board, side: across it, lean: -1..1
-    const L = this.wl, life = 2.4; for (const q of L) q.t += dt / life; while (L.length && L[L.length - 1].t >= 1) L.pop(); if (on) { const d = L[0] ? L[0].p.distanceTo(p) : 9; if (d > 40 && L[0]) L[0].t = Math.max(L[0].t, .999); if (d > 1.6) { this.wu += Math.min(d, 9); L.unshift({ p: p.clone(), s: side.clone(), t: 0, u: this.wu, k: clamp(speed / 45, .25, 1.3), l: lean }); if (L.length > this.wn) L.pop(); } } this.wm.visible = this.sm.visible = L.length > 1; if (!this.wm.visible) return;
-    const P = this.wP.array, Q = this.wQ.array; for (let i = 0; i < this.wn; i++) { const q = L[Math.min(i, L.length - 1)], w = (.34 + 5.4 * q.t ** .85) * q.k, gone = i >= L.length || q.t > .998 ? 1 : q.t; for (const s of [0, 1]) { const o = (i * 2 + s) * 3, g = s ? 1 : -1; P[o] = q.p.x + q.s.x * w * g - org.x; P[o + 1] = q.p.y + q.s.y * w * g - org.y; P[o + 2] = q.p.z + q.s.z * w * g - org.z; Q[o] = q.u; Q[o + 1] = g; Q[o + 2] = gone; } } { const P = this.sP.array, Q = this.sQ.array, H = life * .9; for (let i = 0; i < this.wn; i++) { const q = L[Math.min(i, L.length - 1)], a = q.t * life / .85, al = Math.abs(q.l), h = Math.max(0, (al - .12) * 1.5) * q.k * Math.sin(Math.min(1, .03 + a) * 3.1416), sd = -Math.sign(q.l || 1); for (const s of [0, 1]) { const o = (i * 2 + s) * 3, out = sd * (.25 + s * h * .9 + a * 1.6); P[o] = q.p.x + q.s.x * out - org.x; P[o + 1] = q.p.y + q.s.y * out + (s ? h : -.05) - org.y; P[o + 2] = q.p.z + q.s.z * out - org.z; Q[o] = q.u; Q[o + 1] = s; Q[o + 2] = i >= L.length || a > .99 || h < .03 ? 1 : a; } } this.sP.needsUpdate = this.sQ.needsUpdate = true; } this.wP.needsUpdate = this.wQ.needsUpdate = true;
+    this.boardWake ||= new BoardWake(this.wm,this.sm);
+    this.boardWake.step(dt,on,p,side,speed,org,lean);
   }
 }
