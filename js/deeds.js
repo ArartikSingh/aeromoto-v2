@@ -12,9 +12,15 @@ export class Deeds {
   }
   // k: how far the string is drawn, up: how steeply he aims. Hips and chest open to the side while he draws, the head stays on the target
   archer(k, up, t, out) {
-    this.at('archer', 0, out); const s = Math.sin(t * 1.7), set = (o, a) => { out[o] = a.x; out[o + 1] = a.y; out[o + 2] = a.z; out[o + 3] = a.w; }, turn = z => q2.setFromAxisAngle(AZ, z), bend = x => q1.setFromAxisAngle(AX, x);
-    out[2] = .950 + .003 * s; bend(up * .10); set(PEL, q1.multiply(turn(lerp(-.60, -1.02, k)))); bend(up * .84 + .012 * s); set(CHE, q1.multiply(turn(lerp(-.52, -1.10, k)))); bend(up * .92); q1.multiply(q2.setFromAxisAngle(AY, .11 * k)); set(HEAD, q1.multiply(turn(-.05 * k)));
-    out.set([-.085, .315, 0, .085, -.315, 0], ANK[0]); return out;
+    this.at('archer',0,out);
+    const breath=Math.sin(1.84*t),open=ss(.04,1,k);
+    out[2]=.947+.002*breath;
+    q1.setFromAxisAngle(AX,up*.12).multiply(q2.setFromAxisAngle(AZ,lerp(-.69,-1.01,open))).toArray(out,PEL);
+    q1.setFromAxisAngle(AX,up*.89+.006*breath-.023).multiply(q2.setFromAxisAngle(AZ,lerp(-.67,-1.14,open))).toArray(out,CHE);
+    q1.setFromAxisAngle(AX,up*.96-.046).multiply(q2.setFromAxisAngle(AY,.103*open))
+      .multiply(q2.setFromAxisAngle(AZ,-.057*open)).toArray(out,HEAD);
+    out[15]=-.085;out[16]=.315;out[17]=0;out[18]=.085;out[19]=-.315;out[20]=0;
+    return out;
   }
   at(n, t, out, loop = false) { const c = this.c[n], W = this.w, x = (loop ? ((t / c.T) % 1 + 1) % 1 : cl(t / c.T)) * (c.N - 1), i = Math.min(Math.floor(x), Math.max(0, c.N - 2)), k = c.N > 1 ? x - i : 0, a = i * W, b = a + (c.N > 1 ? W : 0); for (let j = 0; j < W; j++) out[j] = c.f[a + j] + (c.f[b + j] - c.f[a + j]) * k; return out; }
   // a move is a chain of pieces: [clip, from, to, how fast]. t: time in the move. The way walked so far is added up over the pieces

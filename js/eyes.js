@@ -27,7 +27,7 @@ export class Eyes {
     let r = 16; if (free === 'fall') { q1.copy(o.eye); r = 30; } else if (free === 'down') { if (o.calm) facing(F.set(0, -.25, -1).applyQuaternion(b.q), UP, q1); else { facing(F.set(0, -.06 - 1.05 * (1 - b.free.gaze) - .16 * Math.sin(Math.PI * b.free.up), -1).applyQuaternion(b.q), UP, q1); r = b.free.t < .5 ? 14 : 6; } } else {
       F.set(0, 0, -1).applyQuaternion(b.q); U.set(0, 1, 0).applyQuaternion(b.q); const level = ss(.05, .72, U.y);
       if (b.suit && !o.calm) { const S = b.suit; q1.setFromAxisAngle(UP, S.yaw).multiply(q2.setFromAxisAngle(X.set(1, 0, 0), S.pitch * .85 - .02)); F.set(0, 0, -1).applyQuaternion(q1); U.set(0, 1, 0).applyQuaternion(q1.multiply(q2.setFromAxisAngle(X.set(0, 0, 1), -S.bank * .40))); r = 14; }
-      else if (free) { F.y -= .05; r = 14; } else if (o.calm) { if (s > 3) F.copy(b.vel); F.y = clamp(F.y / Math.max(1, F.length()), -.5, .4); }
+      else if (free) { F.y -= .05; r = 14; const A = b.free.act; if (A) { /* getting on or off the bike: a glance down at the bars and the leg that swings over */ const g = ss(0, .22, A.u) * (1 - ss(.62, .98, A.u)); D.set(-F.z, 0, F.x); F.addScaledVector(D, -A.k * .42 * g); F.y -= .62 * g; r = 11; } } else if (o.calm) { if (s > 3) F.copy(b.vel); F.y = clamp(F.y / Math.max(1, F.length()), -.5, .4); }
       else { if (s > 6) F.lerp(D.copy(b.vel).divideScalar(s), .30 * level); F.addScaledVector(U, -.13); r = b.grounded ? 15 : lerp(80, 24, level); }
       U.lerp(UP, o.calm || free ? 1 : b.suit ? 0 : .74 * level); facing(F, U, q1); }
     if (this.fresh) this.q.copy(q1); else this.q.slerp(q1, ease(r, dt)); this.fresh = false;

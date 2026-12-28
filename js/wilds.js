@@ -36,13 +36,13 @@ export class Wilds {
 
   // ---- what has become of a place. Kept between rides ----
   key(c) { return this.h.seed() + c.id; }
-  state(c) { if (c.st) return c.st; const s = this.made[this.key(c)], free = c.kind === 'village' && c.seed < .24 || c.kind === 'grey' || c.kind === 'castle', P = plan(c); c.st = { clean: !!s?.c || free, nests: P.nests.map((_, i) => s?.c || free ? 0 : 6), relic: !s?.r, life: s?.l ? 1 : 0, wave: s?.l ? 900 : 0, sick: s?.c || free ? 0 : 1, heal: s?.c || free ? 1e9 : 0, met: s?.m || 0 }; c.nests = c.st.nests; return c.st; }
-  keep(c) { const s = c.st; this.made[this.key(c)] = { ...(s.clean ? { c: 1 } : {}), ...(s.relic ? {} : { r: 1 }), ...(s.life > 0 ? { l: 1 } : {}), ...(s.met ? { m: s.met } : {}) }; this.h.store.set('wilds', this.made); }
+  state(c) { if (c.st) return c.st; const s = this.made[this.key(c)], free = c.kind === 'village' && c.seed < .24 || c.kind === 'grey' || c.kind === 'castle', P = plan(c); c.st = { clean: !!s?.c || free, nests: P.nests.map((_, i) => s?.c || free || s?.n & 1 << i ? 0 : TEAR), relic: !s?.r, life: s?.l ? 1 : 0, wave: s?.l ? 900 : 0, sick: s?.c || free ? 0 : 1, heal: s?.c || free ? 1e9 : 0, met: s?.m || 0 }; c.nests = c.st.nests; return c.st; }
+  keep(c) { const s = c.st; this.made[this.key(c)] = { ...(s.clean ? { c: 1 } : c.kind !== 'grey' && s.nests.some(n => n <= 0) ? { n: s.nests.reduce((a, n, i) => a | (n <= 0 ? 1 << i : 0), 0) } : {}), ...(s.relic ? {} : { r: 1 }), ...(s.life > 0 ? { l: 1 } : {}), ...(s.met ? { m: s.met } : {}) }; this.h.store.set('wilds', this.made); }
 
   update(dt, org, cam, dir, on, home) {
     const eye = v().copy(cam).add(org); this.t += dt; if (!this.crowd) return; this.crowd.begin(org, cam); this.org = org; this.px8.update(dt, org);
     this.giants(dt, org, cam, eye, on);
-    if (!on) { U.uWilN.value = U.uGreN.value = U.uGloom.value = 0; U.uBlight.value = 0; this.blight?.update(dt, org, cam, []); if (this.list.length) { this.list = []; this.places?.update(dt, org, cam, []); } this.here = null; for (const m of this.roots) m.visible = false; if (!home) this.sites.clear(); else this.courts(dt, eye); this.showItems(dt); return; }
+    if (!on) { U.uMendN.value = U.uWilN.value = U.uGreN.value = U.uGloom.value = 0; U.uBlight.value = 0; this.blight?.update(dt, org, cam, []); if (this.list.length) { this.list = []; this.places?.update(dt, org, cam, []); } this.here = null; for (const m of this.roots) m.visible = false; if (!home) this.sites.clear(); else this.courts(dt, eye); this.showItems(dt); return; }
     for (const [id, s] of this.sites) if (s.c.kind === 'castle') this.sites.delete(id);
     if ((this.nt = (this.nt || 0) - dt) < 0) { this.nt = .5; this.list = wildsNear(eye.x, eye.z, LITE ? 6500 : 9000).map(c => ({ c, d: Math.hypot(c.x - eye.x, c.z - eye.z) })).sort((a, b) => a.d - b.d).slice(0, 7); for (const { c, d } of this.list) if (d < IN && !this.sites.has(c.id)) this.sites.set(c.id, new Site(this, c)); for (const [id, s] of this.sites) if (Math.hypot(s.c.x - eye.x, s.c.z - eye.z) > OUT) this.sites.delete(id); }
     const L = this.list, last = L[4]?.d ?? 9000; let n = 0, g = 0; const A = U.uWilA.value, B = U.uWilB.value, G = U.uGreA.value;
@@ -52,7 +52,11 @@ export class Wilds {
     { let k = 0; for (const q of L) { const far = WILD[q.c.k].sick, s = q.c.st; if (!far || !(s.heal < 1e8)) continue; k = Math.max(k, ss(far + 60, far * .62, q.d) * (1 - ss(q.d - 40, q.d + 70, s.heal))); } this.bl = lerp(this.bl || 0, k, 1 - Math.exp(-dt * 1.7)); U.uBlight.value = this.bl < .004 ? 0 : this.bl; if (this.bl > .3) { const b = this.h.bike.p; this.px8.motes(dt, b.x, b.y, b.z, this.bl); } }
     { let k = 0; for (const q of L) { const c = q.c, s = c.st, i = c.far ? ss(c.far + 40, c.far - 130, q.d) * (1 - ss(q.d * .7, q.d + 50, s.wave)) * .92 : 0; if (i > k) k = i; } U.uGloom.value = lerp(U.uGloom.value, k, 1 - Math.exp(-dt * 2.2)); }
     this.here = null; const b = this.h.bike; for (const s of this.sites.values()) { s.d = Math.hypot(s.c.x - b.p.x, s.c.z - b.p.z); s.step(dt); if (s.d < s.c.R + 14 && (!this.here || s.d < this.here.d)) this.here = s; }
-    this.showNests(dt); this.showItems(dt);
+    this.showNests(dt); this.showItems(dt); this.mends(dt);
+  }
+  // the parts of the village whose tear is closed: their colours are back already
+  mends(dt) {
+    let s = this.here, m = 1e9, n = 0; if (!s) for (const q of this.sites.values()) if (q.d < m && q.P.nests.length) { m = q.d; s = q; } const M = U.uMend.value; if (s && s.c.st.heal < 1e8) for (let i = 0; i < Math.min(4, s.P.nests.length); i++) { M[i].set(0, 0, 0, 0); if (s.c.st.nests[i] > 0) continue; const R = s.c.R * .5, r = s.mend[i] = Math.min(R, (s.mend[i] ?? R) + dt * (16 + .55 * (s.mend[i] ?? R))), w = s.nestAt(i); s.lit[i] = Math.max(0, (s.lit[i] || 0) - dt * (r < R ? .12 : 1.6)); M[i].set(w.x - this.org.x - this.h.cam().position.x, w.z - this.org.z - this.h.cam().position.z, r, s.lit[i]); n++; } U.uMendN.value = n;
   }
 
   // the light over haunted land: a low amber sun, a violet sky that turns to ink. Called once a picture, after sun and weather have had their say
@@ -113,7 +117,7 @@ export class Wilds {
         for(int i=0;i<3;i++){ float fi=float(i),b=step(.18,fract(uT*.31+fi*.37)); vec2 e=vec2(12.+fi*3.+floor(sin(uT*.9+fi*2.)*2.),10.+fi*7.); vec2 q=g-e; if(b>.5&&q.y>=0.&&q.y<2.&&((q.x>=0.&&q.x<1.)||(q.x>=2.&&q.x<3.))) tc=vec3(2.2,1.3,.05); } diffuseColor.rgb=tc;`,
       light: 'outgoingLight=diffuseColor.rgb*1.25+vec3(1.6)*step(.45,uHit);' }), o = new T.Mesh(g, m); o.frustumCulled = false; return o;
   }
-  showNests(dt) { let k = 0; for (const s of this.sites.values()) { if (s.c.kind === 'grey' || s.d > 420) continue; for (let i = 0; i < s.P.nests.length && k < this.roots.length; i++) { const st = s.c.st, g = st.nests[i] > 0 ? Math.min(1, (s.go[i] ?? 1) + dt) : Math.max(0, (s.go[i] ?? 0) - dt * 1.4); s.go[i] = g; s.jolt[i] = Math.max(0, (s.jolt[i] || 0) - dt * 4); if (g <= 0) continue; const w = s.nestAt(i), m = this.roots[k++]; m.visible = true; m.position.set(w.x - this.org.x, w.y - this.org.y, w.z - this.org.z); m.rotation.y = i * 2.1; m.u.uGo.value = g; m.u.uHit.value = s.jolt[i]; } } for (; k < this.roots.length; k++) this.roots[k].visible = false; }
+  showNests(dt) { let k = 0; for (const s of this.sites.values()) { if (s.c.kind === 'grey' || s.d > 420) continue; for (let i = 0; i < s.P.nests.length && k < this.roots.length; i++) { const st = s.c.st, g = st.nests[i] > 0 ? Math.min(1, (s.go[i] ?? 1) + dt) : Math.max(0, (s.go[i] ?? 0) - dt * 1.4); s.go[i] = g; s.jolt[i] = Math.max(0, (s.jolt[i] || 0) - dt * 4); if (s.nb[i] > 0) { s.nb[i] -= dt; if (st.nests[i] > 0) { const w = s.nestAt(i); this.px8.bar(w.x, w.y + 5.1, w.z, 2.4, st.nests[i] / TEAR); } } if (g <= 0) continue; const w = s.nestAt(i), m = this.roots[k++]; m.visible = true; m.position.set(w.x - this.org.x, w.y - this.org.y, w.z - this.org.z); m.rotation.y = i * 2.1; m.u.uGo.value = g; m.u.uHit.value = s.jolt[i]; } } for (; k < this.roots.length; k++) this.roots[k].visible = false; }
 
   // ---- things to carry, floating where they wait, and the sign over somebody who has something to say ----
   items(near) {
@@ -139,16 +143,19 @@ export class Wilds {
 }
 
 // ---- one place while you are near ----
+const TEAR = 9;          // how many blows a tear takes
 class Site {
   constructor(W, c) {
-    this.W = W; this.c = c; this.P = plan(c); this.dead = []; this.men = []; this.go = []; this.jolt = []; this.d = 1e9; this.nt = 3; this.n = 0; const s = W.state(c), k = LITE ? 1.35 : 2.5; this.full = s.clean ? 0 : Math.round(this.P.hordes.reduce((a, h) => a + h.n, 0) * k); this.first = s.clean;
-    if (!s.clean) for (const h of this.P.hordes) for (let i = 0; i < Math.round(h.n * k); i++) { const a = R1() * TAU, d = Math.sqrt(R1()) * h.r; this.rise(h.u + Math.sin(a) * d, h.v + Math.cos(a) * d, false); }
+    this.W = W; this.c = c; this.P = plan(c); this.dead = []; this.men = []; this.go = []; this.jolt = []; this.nb = []; this.mend = []; this.lit = []; this.d = 1e9; this.nt = 3; this.n = 0; const s = W.state(c), k = LITE ? 1.35 : 2.5; this.full = s.clean ? 0 : Math.round(this.P.hordes.reduce((a, h) => a + h.n, 0) * k); this.first = s.clean;
+    if (!s.clean) for (const h of this.P.hordes) for (let i = 0; i < Math.round(h.n * k); i++) { const a = R1() * TAU, d = Math.sqrt(R1()) * h.r, u = h.u + Math.sin(a) * d, w = h.v + Math.cos(a) * d; if (!this.P.nests.length || s.nests[this.owner(u, w)] > 0) this.rise(u, w, false); }
     if (s.clean) this.people(false);
   }
+  // every one of the dead hangs on a tear, the nearest one
+  owner(u, w, open = false) { let k = -1, m = 1e9; this.P.nests.forEach((n, i) => { if (open && !(this.c.st.nests[i] > 0)) return; const d = Math.hypot(n.u - u, n.v - w); if (d < m) { m = d; k = i; } }); return k; }
   nestAt(i) { const n = this.P.nests[i], w = outWild(this.c, n.u, n.v); w.y = this.c.y; return w; }
   rise(u, w, up = true) {
     const c = this.c, r = R1(), kind = r < .035 ? 'brute' : r < .10 ? 'gaunt' : r < .22 ? 'crawl' : r < .42 ? 'husk' : r < .70 ? 'deadw' : 'dead', big = kind === 'brute', thin = kind === 'gaunt', p = outWild(c, u, w), q = { x: p.x, y: c.y, z: p.z }; shove(c, q, .5, 1.7); const L = looks(kind, R1());
-    const z = { kind, ...L, x: q.x, y: c.y, z: q.z, yaw: R1() * TAU, r: big ? .95 : kind === 'crawl' ? .60 : .50, hp: big ? 9 : thin ? 3 : 1, max: big ? 9 : thin ? 3 : 1, clip: up ? 'rise' : 'sway', t: up ? 0 : R1() * 4, fk: 1, vx: 0, vz: 0, vy: 0, fade: 0, flash: 0, mad: up ? 6 : 0, rate: .8 + .45 * R1(), go: { brute: 'bruteW', gaunt: 'gauntW', crawl: 'crawlW' }[kind] || (R1() < .5 ? 'dead1' : 'dead2'), bite: big ? 'bruteS' : kind === 'crawl' ? 'crawlG' : 'grab', home: { x: q.x, z: q.z }, rise: up ? 1.9 : 0, cool: R1() * 2, id: this.n++, wait: R1() * 6, turn: 0, sp: { brute: 1.0, gaunt: 1.25, husk: .95, crawl: .7 }[kind] || .78 + .5 * R1() }; this.dead.push(z); return z;
+    const z = { kind, ...L, x: q.x, y: c.y, z: q.z, yaw: R1() * TAU, r: big ? .95 : kind === 'crawl' ? .60 : .50, hp: big ? 9 : thin ? 3 : 1, max: big ? 9 : thin ? 3 : 1, clip: up ? 'rise' : 'sway', t: up ? 0 : R1() * 4, fk: 1, vx: 0, vz: 0, vy: 0, fade: 0, flash: 0, mad: up ? 6 : 0, rate: .8 + .45 * R1(), go: { brute: 'bruteW', gaunt: 'gauntW', crawl: 'crawlW' }[kind] || (R1() < .5 ? 'dead1' : 'dead2'), bite: big ? 'bruteS' : kind === 'crawl' ? 'crawlG' : 'grab', home: { x: q.x, z: q.z }, rise: up ? 1.9 : 0, cool: R1() * 2, id: this.n++, wait: R1() * 6, turn: 0, sp: { brute: 1.0, gaunt: 1.25, husk: .95, crawl: .7 }[kind] || .78 + .5 * R1() }; z.nest = this.owner(u, w, true); this.dead.push(z); return z;
   }
   // the people of the place. joy: they have just been freed
   people(joy) {
@@ -165,15 +172,18 @@ class Site {
   toss(z, V) { const s = Math.hypot(V.x, V.z); z.hp = 0; z.flash = .6; z.vx = V.x * .85 + (R1() - .5) * 5; z.vz = V.z * .85 + (R1() - .5) * 5; z.vy = cl(s * .22, 3, 11); z.spin = (R1() - .5) * 14; act(z, 'fly', .08); z.t = 0; z.out = 0; z.pop = .07 + .16 * R1(); this.W.h.felled?.(z, v(z.x, z.y + 1, z.z), true); this.count(); }
   // nothing stays but its pixels
   burst(z) { const big = z.kind === 'brute', k = (LITE ? 9 : 18) * (big ? 3 : 1); if (this.d < this.c.R + 140) this.W.px8.burst(z.x, z.y + .1, z.z, this.floor(z), pixelCols(z), k, { size: .085 * z.tall, tall: (z.kind === 'crawl' ? .6 : 1.7) * z.tall, wide: .6 * z.wide, vx: (z.vx || 0) * .55, vz: (z.vz || 0) * .55, up: 4 + Math.min(5, Math.max(0, z.vy || 0)), out: big ? 5 : 3 }); }
-  chop(i, power) { const s = this.c.st, w = this.nestAt(i), h = this.W.h; s.nests[i] = Math.max(0, s.nests[i] - power); this.jolt[i] = 1; h.root?.(v(w.x, w.y + 1.1, w.z), s.nests[i] <= 0, s.nests.filter(n => n > 0).length, s.nests.length, this); for (const z of this.dead) if (Math.hypot(z.x - w.x, z.z - w.z) < 24) z.mad = Math.max(z.mad, 9); this.count(); }
+  chop(i, power) { const s = this.c.st, w = this.nestAt(i), h = this.W.h; s.nests[i] = Math.max(0, s.nests[i] - power); this.jolt[i] = 1; this.nb[i] = 3; if (s.nests[i] > 0) { const n = this.P.nests[i]; if (this.alive < this.full) for (let k = 0; k < (LITE ? 1 : 2); k++) { const a = R1() * TAU; this.rise(n.u + Math.sin(a) * 3.4, n.v + Math.cos(a) * 3.4); } } else this.shut(i, w); h.root?.(v(w.x, w.y + 1.1, w.z), s.nests[i] <= 0, s.nests.filter(n => n > 0).length, s.nests.length, this); for (const z of this.dead) if (Math.hypot(z.x - w.x, z.z - w.z) < 24) z.mad = Math.max(z.mad, 9); this.count(); }
   get alive() { let n = 0; for (const z of this.dead) if (z.hp > 0) n++; return n; }
-  // with all the rot gone, the last ones crumble by themselves
-  count() { const s = this.c.st; if (s.clean || s.nests.some(n => n > 0)) return; if (this.alive > Math.max(3, this.full * .16)) return; for (const z of this.dead) if (z.hp > 0) { z.hp = 0; act(z, 'stun', .15); z.t = 0; z.out = -R1() * 1.6; z.pop = .2; } s.clean = true; this.W.keep(this.c); this.wakes = 1.6; this.W.h.freed?.(this); }
+  // a tear is shut: its light runs out over its part of the village, and whoever hung on it falls apart when it reaches him
+  shut(i, w) { let n = 0; this.mend[i] = 1; this.lit[i] = 1; for (const z of this.dead) if (z.hp > 0 && z.nest === i) { const d = Math.hypot(z.x - w.x, z.z - w.z); z.hp = 0; act(z, 'stun', .15); z.t = 0; z.out = -Math.log(1 + d * .55 / 16) / .55 - .15 * R1(); z.pop = .06; n++; } this.gone = n; this.W.keep(this.c); return n; }
+  // the last tear shut, its light all the way out: the village is free. Left over ones crumble by themselves
+  count() { const s = this.c.st; if (s.clean || this.end > 0 || s.nests.some(n => n > 0)) return; for (const z of this.dead) if (z.hp > 0) { z.hp = 0; act(z, 'stun', .15); z.t = 0; z.out = -R1() * 1.6; z.pop = .2; } this.end = 1.9; }
+  free() { const s = this.c.st; if (s.clean) return; s.clean = true; this.W.keep(this.c); this.wakes = 1.6; this.W.h.freed?.(this); }
 
   step(dt) {
-    const c = this.c, W = this.W, b = W.h.bike, s = c.st, me = b.p, foot = b.free?.kind === 'foot' || b.free?.kind === 'down', y0 = me.y - .55, crowd = W.crowd, fast = !b.free && !b.suit && !b.crashed && b.grounded ? Math.hypot(b.vel.x, b.vel.z) : 0, near = this.d < c.R + 120; if (this.wakes > 0 && (this.wakes -= dt) <= 0) this.people(true);
+    const c = this.c, W = this.W, b = W.h.bike, s = c.st, me = b.p, foot = b.free?.kind === 'foot' || b.free?.kind === 'down', y0 = me.y - .55, crowd = W.crowd, fast = !b.free && !b.suit && !b.crashed && b.grounded ? Math.hypot(b.vel.x, b.vel.z) : 0, near = this.d < c.R + 120; if (this.wakes > 0 && (this.wakes -= dt) <= 0) this.people(true); if (this.end > 0 && (this.end -= dt) <= 0) this.free(); else if (!s.clean && !(this.end > 0) && s.nests.length && !s.nests.some(n => n > 0)) this.count();
     // new ones climb out of the rot as long as it stands
-    if (!s.clean && near && s.nests.some(n => n > 0) && (this.nt -= dt) < 0) { this.nt = LITE ? 1.8 : 1.0; const L = s.nests.map((n, i) => n > 0 ? i : -1).filter(i => i >= 0), i = L.sort((a, q) => { const A = this.nestAt(a), B = this.nestAt(q); return Math.hypot(A.x - me.x, A.z - me.z) - Math.hypot(B.x - me.x, B.z - me.z); })[0], n = this.P.nests[i]; if (this.alive < this.full * .75) { const a = R1() * TAU; this.rise(n.u + Math.sin(a) * 3, n.v + Math.cos(a) * 3); } }
+    if (!s.clean && near && s.nests.some(n => n > 0) && (this.nt -= dt) < 0) { this.nt = LITE ? 1.8 : 1.0; const L = s.nests.map((n, i) => n > 0 ? i : -1).filter(i => i >= 0), i = L.sort((a, q) => { const A = this.nestAt(a), B = this.nestAt(q); return Math.hypot(A.x - me.x, A.z - me.z) - Math.hypot(B.x - me.x, B.z - me.z); })[0], n = this.P.nests[i]; if (this.alive < this.full * .75 * s.nests.filter(n => n > 0).length / s.nests.length) { const a = R1() * TAU; this.rise(n.u + Math.sin(a) * 3, n.v + Math.cos(a) * 3); } }
     const L = this.dead, odd = W.odd = (W.odd || 0) ^ 1; let k = 0, grabs = 0; const cy = foot && !b.free.fp ? b.free.cy : null, held = this.toks || 0; this.toks = 0;          // only a few come at him at once, the others wait round him in a ring and stay out of the picture's foreground
     for (let i = L.length - 1; i >= 0; i--) { const z = L[i]; const dx = me.x - z.x, dz = me.z - z.z, d = Math.hypot(dx, dz); if (z.hp <= 0) {
         z.vx *= Math.exp(-dt * (z.vy || z.y > this.floor(z) + .05 ? .3 : 7)); z.vz *= Math.exp(-dt * (z.vy || z.y > this.floor(z) + .05 ? .3 : 7)); z.x += z.vx * dt; z.z += z.vz * dt; if (z.vy || z.y > this.floor(z) + .05) { z.vy -= 15 * dt; z.y += z.vy * dt; z.yaw += (z.spin || 0) * dt; const g = this.floor(z); if (z.y <= g) { z.y = g; z.vy = 0; } } z.out += dt; tick(z, dt); z.flash = z.out > 0 && z.out < .10 ? 1 : 0; if (z.out > (z.pop || .3)) { this.burst(z); W.h.gone?.(z); L.splice(i, 1); continue; }

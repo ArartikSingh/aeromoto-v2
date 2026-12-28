@@ -39,7 +39,7 @@ export const STATUE = ['...', 'Cold as stone. The eyes seem to follow the light.
 // ---- errands ----
 export const TALE = {
   free: {
-    ask: [['You there, with the blade! {p} has fallen.', 'The bit rot got them. They walk the streets, slow and hungry and terribly square.', 'Close the tears in the ground and they get their shapes back. Will you go?'], ['We hear moaning when the wind turns. It comes from {p}.', 'Good people lived there. Close the tears and they will be people again.'], ['My sister lives in {p}. Lived. I do not know.', 'The world is torn open there and bits of it fall out. Please close it.']],
+    ask: [['You there, with the blade! {p} has fallen.', 'The bit rot got them. They walk the streets, slow and hungry and terribly square.', 'Each of them hangs on a tear in the air. Shut it, and they fall. Will you go?'], ['We hear moaning when the wind turns. It comes from {p}.', 'Good people lived there. Close the tears and they will be people again.'], ['My sister lives in {p}. Lived. I do not know.', 'The world is torn open there and bits of it fall out. Please close it.']],
     yes: 'I will free it', no: 'Not today', go: ['Keep moving, and never let them close in behind you. The bow reaches far.', 'Sword for the crowd, bow for the far ones. Come back in one piece.'], wait: ['{p} still groans at night. Close the tears.', 'Follow the mark to {p}. You will hear them before you see them.'],
     done: [['Is it over? We hid in the cellars and heard the blade sing.', 'You gave us our streets back. {h} will not forget it.'], ['Look at them. Laughing. In the middle of the street!', 'Everything we have left is yours, rider.']],
   },

@@ -5,7 +5,7 @@ import { patch, keepAlpha, LITE } from './shared.js';
 import { height } from './terrain.js';
 import { MOVES, moment } from './stance.js';
 import { blend } from './deeds.js';
-import { Arms } from './arms.js';
+import { Arms, SIZE } from './arms.js';
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, k) => a + (b - a) * k, ss = (a, b, x) => { x = cl((x - a) / (b - a)); return x * x * (3 - 2 * x); }, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), R1 = Math.random, D2 = Math.PI / 180, UP = v(0, 1, 0), pick = L => L[R1() * L.length | 0];
 const HP = 5, SPEED = 78, DROP = 5.5, NA = 40, ARC = 44, FIRE = [0xfff2a0, 0xffc21a, 0xff6a10, 0xd42a08, 0x3a1430];
 export class Fight {
@@ -82,20 +82,67 @@ export class Fight {
 
   // ---- the bow ----
   archer(dt, w, b, A) {
-    const h = this.h, want = this.held && !w.jump && !(this.m && this.m.t < this.m.cancel && !this.m.soft) && !(this.m?.n === 'knee'); if (want && this.m) { this.m = null; A.k = 0; } if (want) { if (A.sword > .5) { A.sword = 0; } if (!this.was) { h.snd.play('draw', .8, 1); this.was = true; this.drawn = 0; } this.drawn = Math.min(1, this.drawn + dt / .50); this.shotT = .9; this.idle = 0; const h0 = this.heat; this.heat = this.drawn < 1 ? 0 : Math.min(1, this.heat + dt / .70); if (h0 < 1 && this.heat >= 1) { h.snd.play('ignite', .32, 1.5); h.kick(.06); } } else if (this.was) { this.was = false; if (this.drawn > .22 && this.aimK > .35) { this.loose(w, b, A); A.after = 1; } this.drawn = this.heat = 0; }
-    this.shotT = Math.max(0, (this.shotT || 0) - dt); const on = this.shotT > 0 && !this.m; this.aimK = cl(this.aimK + (on ? dt / .16 : -dt / .28)); A.bow = ss(0, 1, this.aimK); A.after = want ? Math.max(0, A.after - dt / .10) : Math.max(0, A.after - dt / .42); A.pull = want ? Math.min(1, this.aimK * 1.2) : A.after > .45 ? 1 : Math.max(0, (A.pull || 0) - dt / .24); A.draw = want ? 1 - (1 - this.drawn) ** 2 : 0; if (!on && this.aimK <= 0) return;
-    if (this.aimK > .02) { const d = this.sight(w, b); A.aim.copy(d); const yaw = Math.atan2(-d.x, -d.z), I = b.input, fx = I.fx || 0, fy = I.fy || 0, m = Math.min(1, Math.hypot(fx, fy)), a = (w.fp ? w.yaw : w.cy) - Math.atan2(fx, fy), V = this.mv, sp = m > .1 ? 1.45 * m : 0, k = 1 - Math.exp(-dt * 9); if (on) { this.vx = lerp(this.vx || 0, -Math.sin(a) * sp, k); this.vz = lerp(this.vz || 0, -Math.cos(a) * sp, k); V.x = this.vx; V.z = this.vz; V.yaw = yaw; V.sp = -(V.x * Math.sin(yaw) + V.z * Math.cos(yaw)); if (sp > .3 && Math.abs(V.sp) < .5) V.sp = .7; V.k = 16; if (w.fp) { w.cy = w.yaw -= fx * 1.9 * dt; V.yaw = w.yaw; V.x = -Math.sin(w.yaw) * fy * 1.4; V.z = -Math.cos(w.yaw) * fy * 1.4; V.sp = fy * 1.4; } w.mv = V; }
-      const e = ss(0, 1, this.aimK); w.tw = lerp(w.tw || 0, -66 * D2 * e, .5); w.tp = lerp(w.tp || 0, 0, .3); }
+    const h=this.h,want=this.held&&!w.jump&&!(this.m&&this.m.t<this.m.cancel&&!this.m.soft)&&this.m?.n!=='knee';
+    if(want&&this.m){this.m=null;A.k=0;}
+    if(want){
+      A.sword=0;
+      if(!this.was){h.snd.play('draw',.8,1);this.was=true;this.drawn=0;}
+      this.drawn=Math.min(1,this.drawn+dt*2);
+      this.shotT=.9;this.idle=0;
+      const oldHeat=this.heat;
+      this.heat=this.drawn<1?0:Math.min(1,this.heat+dt/.70);
+      if(oldHeat<1&&this.heat>=1){h.snd.play('ignite',.32,1.5);h.kick(.06);}
+    }else if(this.was){
+      this.was=false;
+      if(this.drawn>=.38&&this.aimK>.35){
+        this.loose(w,b,A);A.after=1;A.power=A.draw;
+      }
+      this.drawn=this.heat=0;
+    }
+    this.shotT=Math.max(0,(this.shotT||0)-dt);
+    const on=this.shotT>0&&!this.m;
+    this.aimK=cl(this.aimK+(on?dt/.16:-dt/.28));
+    A.bow=ss(0,1,this.aimK);
+    A.after=Math.max(0,A.after-dt/(want?.085:.43));
+    A.step=dt;
+    A.pick=want?1-ss(.135,.366,this.drawn):0;
+    A.fetch=want?ss(.012,.154,this.drawn):0;
+    A.pull=want?Math.min(1,this.aimK*1.8):A.after>.5?1:Math.max(0,A.pull-dt/.205);
+    const stroke=cl((this.drawn-.34)/.66);
+    A.draw=want?1-(1-stroke)**2:0;
+    A.pulse=A.draw**5*(.0017*Math.sin(this.t*33)+.001*Math.sin(this.t*48));
+    if(!on&&this.aimK<=0)return;
+    if (this.aimK > .02) { const d = this.sight(w, b); (this.lean ||= v()).lerp((this.deltaAim ||= v()).subVectors(d, this.ahead), 1 - Math.exp(-dt * 10)); A.aim.copy(this.ahead).addScaledVector(this.lean, .22).normalize(); const yaw = Math.atan2(-A.aim.x, -A.aim.z), I = b.input, fx = I.fx || 0, fy = I.fy || 0, m = Math.min(1, Math.hypot(fx, fy)), a = (w.fp ? w.yaw : w.cy) - Math.atan2(fx, fy), V = this.mv, sp = m > .1 ? 1.45 * m : 0, k = 1 - Math.exp(-dt * 9); if (on) { this.vx = lerp(this.vx || 0, -Math.sin(a) * sp, k); this.vz = lerp(this.vz || 0, -Math.cos(a) * sp, k); V.x = this.vx; V.z = this.vz; V.yaw = yaw; V.sp = -(V.x * Math.sin(yaw) + V.z * Math.cos(yaw)); if (sp > .3 && Math.abs(V.sp) < .5) V.sp = .7; V.k = 16; if (w.fp) { w.cy = w.yaw -= fx * 1.9 * dt; V.yaw = w.yaw; V.x = -Math.sin(w.yaw) * fy * 1.4; V.z = -Math.cos(w.yaw) * fy * 1.4; V.sp = fy * 1.4; } w.mv = V; }
+      const e = ss(0, 1, this.aimK); w.tw = lerp(w.tw || 0, -64 * D2 * e, 1-Math.exp(-dt*24)); w.tp = lerp(w.tp || 0, 0, .3); }
   }
   // where he aims: what lies in the middle of the picture, and a little help towards the nearest of the dead
   sight(w, b) {
-    const h = this.h, C = h.cam(), W = h.wilds(), d = C.getWorldDirection(v()), eye = v().copy(C.position).add(h.org()), yaw = w.fp ? w.yaw : w.cy, soft = h.soft() ? .30 : .13, from = v(b.p.x, b.p.y + .85, b.p.z); if (!w.fp) d.set(-Math.sin(w.cy) * Math.cos(w.cp), Math.sin(w.cp), -Math.cos(w.cy) * Math.cos(w.cp)); const f = W?.aim?.(from, yaw, 75, soft); this.lock = null;
-    let to = eye.clone().addScaledVector(d, 62); if (f) { const q = v(f.x, f.y, f.z), a = v().subVectors(q, eye).normalize(), up = Math.abs(Math.asin(cl(a.y, -1, 1)) - Math.asin(cl(d.y, -1, 1))); if (up < soft * 1.5) { to = q; this.lock = f; } }
-    this.far = to.distanceTo(from); return to.sub(from).normalize();
+    const h=this.h,C=h.cam(),W=h.wilds(),yaw=w.fp?w.yaw:w.cy,soft=h.soft()?.17:.10;
+    const {d,eye,from,to,unit}=this.ray ||= {d:v(),eye:v(),from:v(),to:v(),unit:v()};
+    eye.copy(C.position).add(h.org());from.copy(b.p);from.y+=.85;
+    if(w.fp)C.getWorldDirection(d);
+    else d.set(-Math.sin(yaw)*Math.cos(w.cp),Math.sin(w.cp),-Math.cos(yaw)*Math.cos(w.cp));
+    to.copy(eye).addScaledVector(d,62);
+    (this.ahead ||= v()).subVectors(to,from).normalize();
+    const f=W?.aim?.(from,yaw,75,soft);
+    this.lock=null;
+    if(f){
+      unit.set(f.x,f.y,f.z).sub(eye).normalize();
+      if(unit.dot(d)>Math.cos(soft*1.46)){to.set(f.x,f.y,f.z);this.lock=f;}
+    }
+    this.far=to.distanceTo(from);
+    return unit.subVectors(to,from).normalize();
   }
   // away with it. n arrows side by side, `wide` radians apart
   loose(w, b, A, n = 1, wide = 0) {
-    const h = this.h, d = this.sight(w, b), full = this.drawn > .92, hot = this.heat >= 1 && n === 1, a = A.bowAt, o = h.org(), p = a ? v().copy(a.p).add(o).addScaledVector(d, .25) : v(b.p.x, b.p.y + .8, b.p.z).addScaledVector(d, .7), to = v(b.p.x, b.p.y + .85, b.p.z).addScaledVector(d, this.far || 40), dir = to.clone().sub(p), L = dir.length(), sp = SPEED * (.60 + .40 * this.drawn) * (hot ? 1.2 : 1); dir.divideScalar(L); dir.y += DROP * .5 * L / (sp * sp);
+    const h=this.h,d=this.sight(w,b),full=this.drawn>.92,hot=this.heat>=1&&n===1,a=A.bowAt;
+    // Begin at the visible broadhead and compensate gravity to the sight plane.
+    const p=a?a.p.clone().addScaledVector(a.up,.048).addScaledVector(a.side,-.025).sub(a.st).normalize().multiplyScalar(.925).add(a.st).add(h.org())
+      :v(b.p.x,b.p.y+.8,b.p.z).addScaledVector(d,.7);
+    const dir=v().subVectors(this.ray.to,p),L=dir.length(),sp=SPEED*(.60+.40*this.drawn)*(hot?1.2:1);
+    if(L<.01||dir.dot(d)<0)dir.copy(d);else dir.divideScalar(L);
+    dir.y+=DROP*.5*L/(sp*sp);
+    dir.normalize();
     for (let i = 0; i < n; i++) this.shoot(p.clone(), dir.clone().applyAxisAngle(UP, (i - (n - 1) / 2) * wide).multiplyScalar(sp), { pow: hot ? 3 : full ? 2 : 1, through: hot ? 5 : full ? 3 : 1, heat: hot ? 1 : full ? .45 : 0, hot });
     h.snd.play('twang', .8, hot ? .82 : full ? 1 : 1.2); h.snd.play('slash1', .4, 1.5); if (hot) h.snd.play('whoosh', .5, 1.4); h.kick(hot ? .22 : .06); h.shake(hot ? .22 : .05); this.shotT = .8;
   }
@@ -108,13 +155,18 @@ export class Fight {
   }
   rainStep(dt) { this.fanT = Math.max(0, (this.fanT || 0) - dt); this.rainT = Math.max(0, (this.rainT || 0) - dt); for (let i = this.sky.length - 1; i >= 0; i--) { const s = this.sky[i]; if ((s.t -= dt) > 0) continue; this.sky.splice(i, 1); this.shoot(v(s.x - s.d.x * 7, s.y + 26, s.z - s.d.z * 7), v(s.d.x * 17, -64, s.d.z * 17), { pow: 2, through: 2, heat: .6, hot: false, sky: true }); } }
   // a burning arrow ends in a ball of fire
-  blast(p, y) { const h = this.h, o = h.org(), g = v(p.x, y, p.z); h.wilds()?.strike(g, 0, 3.9, 3.2, 3, { push: 9 }); h.pop?.(p, y, 2.4, FIRE); this.gun.hit(v(p.x - o.x, p.y - o.y, p.z - o.z), v(0, 1, 0), 'heavy'); h.snd.play('boom', .34, 1.5); h.snd.play('ignite', .3, 1.1); h.shake(.4); h.kick(.12); h.hack?.(g, 0, 3.4, true); h.fire?.(p); }
+  blast(p, y) { const h = this.h, o = h.org(), g = v(p.x, y, p.z), c = h.cam().position, near = Math.min(1, Math.max(.22, (Math.hypot(p.x - o.x - c.x, p.y - o.y - c.y, p.z - o.z - c.z) - 1) / 8)); /* right in front of the camera the fire stays small, otherwise the picture is only white */ h.wilds()?.strike(g, 0, 3.9, 3.2, 3, { push: 9 }); h.pop?.(p, y, 2.4 * near, FIRE); this.gun.hit(v(p.x - o.x, p.y - o.y, p.z - o.z), v(0, 1, 0), 'heavy'); h.snd.play('boom', .34, 1.5); h.snd.play('ignite', .3, 1.1); h.shake(.4); h.kick(.12); h.hack?.(g, 0, 3.4, true); h.fire?.(p); }
   arrowStep(dt) {
-    const h = this.h, W = h.wilds(); for (let i = this.arrows.length - 1; i >= 0; i--) { const a = this.arrows[i]; a.t += dt; if (a.stuck) { if (a.t > a.stuck) this.arrows.splice(i, 1); continue; } if (a.t > 3.2) { this.arrows.splice(i, 1); continue; } let gone = false; const O = h.org(), mark = k => this.gun.hit(v(a.p.x - O.x, a.p.y - O.y, a.p.z - O.z), v().copy(a.v), k); a.v.y -= DROP * dt; let left = dt; const p = a.p.clone();
-      for (let g = 0; g < 4 && left > 1e-4; g++) { const q = v().copy(a.p).addScaledVector(a.v, left), s = W?.sites.size ? W.shot(a.p, q, a.skip) : null; if (!s) { a.p.copy(q); break; } const d = a.v.clone().normalize(); a.p.addScaledVector(a.v, left * s.t); left *= 1 - s.t;
-        if (s.z) { a.skip.add(s.z); const pow = a.pow * (s.head ? 2 : 1); s.s.hurt(s.z, pow, d.x, d.z, a.hot ? 8 : 4.5); mark('arrow'); if (a.hot) { this.blast(a.p, s.z.y); this.arrows.splice(i, 1); gone = true; break; } h.snd.play('thud', a.sky ? .4 : .7, 1.1); if (s.head && s.z.hp <= 0) h.add(150, 3, 'Headshot'); if (--a.through <= 0) { this.arrows.splice(i, 1); gone = true; break; } }
-        else if (s.nest !== undefined) { s.s.chop(s.nest, a.pow); mark('root'); h.snd.play('wood', .7, .9); a.stuck = a.t + 1.2; } else { mark('stone'); h.snd.play('wood', a.sky ? .2 : .5, 1.35); a.stuck = a.t + 7; } if (a.hot) { this.blast(a.p, a.p.y - .4); this.arrows.splice(i, 1); gone = true; } break; } if (gone) continue;
-      if (!a.stuck) { const g = height(a.p.x, a.p.z); if (a.p.y < g + .02) { a.p.y = g + .02; if (a.hot) { this.blast(a.p, g); this.arrows.splice(i, 1); continue; } mark('stone'); a.stuck = a.t + (a.sky ? 3 : 7); h.dirt?.(a.p); } } a.len = Math.min(5, a.len + a.p.distanceTo(p) * .5); }
+    const h = this.h, W = h.wilds(); for (let i = this.arrows.length - 1; i >= 0; i--) { const a = this.arrows[i]; a.t += dt; if (a.stuck) { if (a.t > a.stuck) this.arrows.splice(i, 1); continue; } if (a.t > 3.2) { this.arrows.splice(i, 1); continue; } let gone=false;
+      const O=h.org(),p=(this.previous ||= v()).copy(a.p),q=this.nextArrow ||= v();
+      const mark=this.markArrow ||= (a,O,k)=>this.gun.hit((this.strikePoint ||= v()).subVectors(a.p,O),a.v,k);
+      a.v.y-=DROP*dt*.5;
+      a.d.copy(a.v).normalize();
+      let left=dt;
+      for (let g = 0; g < 4 && left > 1e-4; g++) { q.copy(a.p).addScaledVector(a.v,left); const s = W?.sites.size ? W.shot(a.p, q, a.skip) : null; if (!s) { a.p.copy(q); break; } const d = a.d; a.p.addScaledVector(a.v, left * s.t); left *= 1 - s.t;
+        if (s.z) { a.skip.add(s.z); const pow = a.pow * (s.head ? 2 : 1); s.s.hurt(s.z, pow, d.x, d.z, a.hot ? 8 : 4.5); mark(a,O,'arrow'); if (a.hot) { this.blast(a.p, s.z.y); this.arrows.splice(i, 1); gone = true; break; } h.snd.play('thud', a.sky ? .4 : .7, 1.1); if (s.head && s.z.hp <= 0) h.add(150, 3, 'Headshot'); if (--a.through <= 0) { this.arrows.splice(i, 1); gone = true; break; } }
+        else if (s.nest !== undefined) { s.s.chop(s.nest, a.pow); mark(a,O,'root'); h.snd.play('wood', .7, .9); a.stuck = a.t + 1.2; } else { mark(a,O,'stone'); h.snd.play('wood', a.sky ? .2 : .5, 1.35); a.stuck = a.t + 7; } if (a.hot) { this.blast(a.p, a.p.y - .4); this.arrows.splice(i, 1); gone = true; } break; } if (gone) continue;
+      if (!a.stuck) { const g = height(a.p.x, a.p.z); if (a.p.y < g + .02) { a.p.y = g + .02; if (a.hot) { this.blast(a.p, g); this.arrows.splice(i, 1); continue; } mark(a,O,'stone'); a.stuck = a.t + (a.sky ? 3 : 7); h.dirt?.(a.p); } } if(!a.stuck)a.v.y-=DROP*dt*.5; a.len=Math.min(8,a.len+a.p.distanceTo(p)); }
   }
 
   // ---- hurt ----
@@ -131,7 +183,20 @@ export class Fight {
     if (w && M?.trail && r?.blade && M.t > M.trail[0] && M.t < M.trail[1] + .02) this.seg.push({ a: r.blade.a.clone(), b: r.blade.b.clone(), t: 0 }); let n = 0; for (const s of this.seg) s.t += dt; while (this.seg.length && this.seg[0].t > .19) this.seg.shift(); const S = this.seg; this.arc.visible = S.length > 2;
     if (this.arc.visible) { const P = this.arc.geometry.attributes.position, E = this.arc.geometry.attributes.aE, m = S.length - 1, cr = (a, b, c, d, t) => .5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t); for (let i = 0; i < ARC; i++) { const x = i / (ARC - 1) * m, j = Math.min(m - 1, x | 0), t = x - j, q = [S[Math.max(0, j - 1)], S[j], S[j + 1], S[Math.min(m, j + 2)]], g = k => ax => cr(q[0][k][ax], q[1][k][ax], q[2][k][ax], q[3][k][ax], t), a = g('a'), c = g('b'); P.setXYZ(i * 2, a('x') - org.x, a('y') - org.y, a('z') - org.z); P.setXYZ(i * 2 + 1, c('x') - org.x, c('y') - org.y, c('z') - org.z); const age = lerp(q[1].t, q[2].t, t) / .19, thin = Math.max(age, 1 - Math.min(1, (ARC - 1 - i) / 3 + .4)); E.setXY(i * 2, thin, 0); E.setXY(i * 2 + 1, thin, 1); } P.needsUpdate = E.needsUpdate = true; }
     // the bow, the arrow on it, and those on their way
-    const q = A.bowAt, on = !!(w && q && A.bow > .04), gun = this.gun; if (on) { const k = ss(0, .6, A.bow), dr = A.draw * A.pull, bend = .40 + .60 * dr, held = this.held && A.pull > .05, at = v().copy(q.p).addScaledVector(q.a, .01), mid = held ? v().copy(q.st) : v().copy(at).addScaledVector(q.a, .002 - .234 * bend); gun.bow({ at, aim: q.a, up: q.up, side: q.side, draw: bend, string: mid, charge: held ? .25 * dr + .75 * this.heat : 0 }); gun.frame.scale.setScalar(Math.max(.01, k)); gun.nock.visible = held && A.pull > .3; for (const c of gun.strings) c.visible = k > .9; } else gun.bow(null);
-    const L = []; for (const a of this.arrows) { if (!a.stuck) a.d.copy(a.v).normalize(); const V = a.view; V.p.copy(a.p).sub(org).addScaledVector(a.d, a.stuck ? .10 : 0); V.d.copy(a.d); V.speed = a.v.length(); V.age = a.t; V.charge = a.heat; V.stuck = !!a.stuck; L.push(V); } gun.arrows(L, dt); gun.update(dt);
+    const q=A.bowAt,gun=this.gun;
+    if(w&&q&&A.bow>.04){
+      const k=ss(0,.6,A.bow),dr=A.draw*A.pull,held=this.held&&A.pull>.05;
+      const age=(1-A.after)*.43,snap=Math.exp(-age*26)*Math.cos(age*134);
+      const o=this.bowView ||= {at:v(),string:v(),aim:v(),up:v(),side:v()};
+      o.at.copy(q.p);o.up.copy(q.up);o.aim.copy(q.bowAim);o.side.copy(q.side);
+      o.draw=cl(.40+.60*dr+.17*snap*(A.power||0));o.charge=held?.25*dr+.75*this.heat:0;
+      o.string.copy(o.at).addScaledVector(o.aim,-.17-.055*snap).addScaledVector(o.up,.048);
+      if(held)o.string.lerp(q.st,1-q.pick);
+      o.nocking=held?q.pick:0;o.hand=q.handNock;o.quiver=q.quiver;o.fp=q.fp;
+      gun.bow(o);
+      gun.frame.scale.setScalar(Math.max(.01,k*SIZE));gun.nock.visible=held&&q.fetch>.46;
+      for(let i=0;i<2;i++)gun.strings[i].visible=gun.serving[i].visible=k>.9;
+    }else gun.bow(null);
+    const L = this.arrowViews ||= []; L.length=0; for (const a of this.arrows) { if (!a.stuck) a.d.copy(a.v).normalize(); const V = a.view; V.p.copy(a.p).sub(org).addScaledVector(a.d, a.stuck ? .10 : 0); V.d.copy(a.d); V.speed = a.v.length(); V.age = a.t; V.len = a.len; V.charge = a.heat; V.stuck = !!a.stuck; L.push(V); } gun.arrows(L, dt); gun.update(dt);
   }
 }
