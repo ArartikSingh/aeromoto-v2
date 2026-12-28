@@ -1,4 +1,5 @@
 import { swellGLSL } from './swell.js';
+import { SHORE, lev, coast } from './shore.js';
 // Things every material shares: light, sky colours, haze, the curve of the world.
 import * as T from '../vendor/three.module.min.js';
 // phones get a lighter build of everything: same places, same colours, less work per picture (add #lite to the address to see it on a computer)
@@ -10,10 +11,12 @@ export const U = {
   uZen: { value: new T.Color() }, uMid: { value: new T.Color() }, uHor: { value: new T.Color() }, uNight: { value: 0 }, uGold: { value: 0 }, uGlow: { value: 1 },
   uHaze: { value: 1 / 30000 }, uOrg: { value: new T.Vector3() }, uNoise: { value: null }, uWind: { value: new T.Vector2(.8, -.6) }, uMap: { value: null }, uLift: { value: 0 }, uCW: { value: new T.Vector2() }, uPW: { value: new T.Vector2() }, uGY: { value: 0 },
   uPix: { value: 0 }, uSink: { value: new T.Vector2() }, uBike: { value: new T.Vector4(0, 0, 0, 0) }, uToon: { value: 1 }, uDot: { value: 6 }, uLandT: { value: null }, uLights: { value: null }, uSeaA: { value: new T.Color() }, uSeaB: { value: new T.Color() }, uLeaf: { value: new T.Color() },
-  uCloudy: { value: 0 }, uWet: { value: 0 }, uRainK: { value: 0 }, uDustK: { value: 0 }, uBolt: { value: 0 }, uBoltD: { value: new T.Vector3(0, 0, -1) }, uBow: { value: 0 }, uBlow: { value: new T.Vector2() }, uQ: { value: new T.Vector4(0, 0, 1, 0) }, uQ2: { value: new T.Vector4(0, 0, 1, 1) }, uQf: { value: 0 }, uQs: { value: [...Array(8)].map(() => new T.Vector4()) }, uQh: { value: [...Array(8)].map(() => new T.Vector2()) },
+  uCloudy: { value: 0 }, uShade: { value: 1 }, uFo: { value: Array.from({ length: 4 }, () => new T.Vector4(1e6, 1e6, 1, 0)) }, uFoR: { value: new T.Vector4(1, 1, 1, 1) }, uGiant: { value: new T.Vector4(0, 0, 0, 0) }, uWet: { value: 0 }, uRainK: { value: 0 }, uDustK: { value: 0 }, uBolt: { value: 0 }, uBoltD: { value: new T.Vector3(0, 0, -1) }, uBow: { value: 0 }, uBlow: { value: new T.Vector2() }, uQ: { value: new T.Vector4(0, 0, 1, 0) }, uQ2: { value: new T.Vector4(0, 0, 1, 1) }, uQf: { value: 0 }, uQs: { value: [...Array(8)].map(() => new T.Vector4()) }, uQh: { value: [...Array(8)].map(() => new T.Vector2()) },
   uSee: { value: new T.Vector4(0, 0, 0, 0) },       // far camera: from the lens to the rider, and how far that view has set in (trees in between open up)
   uA: { value: new T.Color(0, .7, 1) }, uB: { value: new T.Color(1, 0, .4) }, uC: { value: new T.Color(1, .8, 0) }, uGl1: { value: new T.Color() }, uGl2: { value: new T.Color() }, uW1: { value: new T.Color() }, uW2: { value: new T.Color() }, uW3: { value: new T.Color() }, uRoof: { value: new T.Color() }, uRock: { value: new T.Color() }, uBloom: { value: new T.Color() }, uDeck: { value: 0 }, uStyle: { value: 0 }, uWave: { value: 1e9 }, uGW: { value: new T.Vector3() }, uWC: { value: new T.Vector2() },
+  uCo: { value: new T.Vector4(0, 0, 1, 0) }, uCo2: { value: new T.Vector2(0, 850) }, uLev: { value: new T.Vector4() }, uLevP: { value: new T.Vector3() }, uKr: { value: new T.Vector4(0, 0, 200, 0) },
 };
+export const sendCoast = () => { U.uCo.value.set(coast.x, coast.z, coast.nx, coast.nz); U.uCo2.value.set(coast.on ? 1 : 0, coast.w); };
 // maps that scroll with you: send only the newly uncovered rows and columns to the graphics chip, not the whole map again.
 // The map is N cells square and wraps round; it was centred on cell (ox, oz) and is now centred on (cx, cz). False: send all of it.
 export const gfx = { R: null };
@@ -26,15 +29,19 @@ export function sendStrips(t, N, ch, ox, oz, cx, cz) {
 }
 export const SPLIT = 5600;           // nearer than this is drawn as solid ground you ride on, further is the backdrop. Same places in both.
 // How the endless slope is shown: true size close by; far off it falls away the same in every direction and meets the land below.
-export const dropY = (dx, dz) => { const D = Math.hypot(dx, dz); let c = Math.min(1, Math.max(0, (D - 60) / 840)); c = c * c * (3 - 2 * c); const s = Math.max(.19 * D - 1100, 0); let l = Math.min(1, Math.max(0, (D - 700) / 4700)); l = l * l * (3 - 2 * l); return -U.uLift.value * l - c * .19 * (D + dz) + s * s / (s + 150) - D * D / 660000; };
+export const dropY = (dx, dz) => { const D = Math.hypot(dx, dz); let c = Math.min(1, Math.max(0, (D - 60) / 840)); c = c * c * (3 - 2 * c); const s = Math.max(.19 * D - 1100, 0); let l = Math.min(1, Math.max(0, (D - 700) / 4700)); l = l * l * (3 - 2 * l); return -U.uLift.value * l + (1 - lev.k) * (s * s / (s + 150) - c * .19 * (D + dz)) - D * D / 660000; };
 export const SKY = /* glsl */`${LITE ? '#define PHONE' : ''}
-uniform vec3 uCam,uSun,uSunC,uAmb,uGnd,uZen,uMid,uHor,uOrg,uSeaA,uSeaB,uA,uB,uC; uniform float uT,uT12,uNight,uGold,uGlow,uHaze,uToon,uDot,uStyle,uGY,uPix; uniform sampler2D uNoise,uMap; uniform vec2 uCW,uWC; uniform float uLift,uWave,uCloudy,uWet,uRainK,uDustK,uBolt,uBow; uniform vec3 uGW,uBoltD; uniform vec2 uBlow;
+uniform vec3 uCam,uSun,uSunC,uAmb,uGnd,uZen,uMid,uHor,uOrg,uSeaA,uSeaB,uA,uB,uC; uniform float uT,uT12,uNight,uGold,uGlow,uHaze,uToon,uDot,uStyle,uGY,uPix; uniform sampler2D uNoise,uMap; uniform vec2 uCW,uWC; uniform float uLift,uWave,uCloudy,uShade,uWet,uRainK,uDustK,uBolt,uBow; uniform vec3 uGW,uBoltD; uniform vec2 uBlow;
 /* how much of the world stands at a place while it grows back out of the green one (terrain.js has the same) */
 float growK(vec2 w){ float d=distance(w,uWC); return clamp((uWave-d)/(40.+d*.22),0.,1.); }
 float grown(vec2 w){ if(uWave>1e6) return 1.; float k=growK(w); return k*k*(3.-2.*k); }
 float spring(vec2 w){ if(uWave>1e6) return 1.; float k=growK(w); return max(0.,1.-exp(-4.6*k)*cos(9.4*k)*(1.-k)); }
-float lush(vec2 w){ return uWave<1e6?uGW.z*smoothstep(1100.,2100.,distance(w,uGW.xy)):0.; }      // the green world begins on a bare hill (uGW: where); further out the woods, lakes, lanes and villages stand
-vec4 bioAt(vec2 w){ vec4 b=texture2D(uMap,(w/130.+.5)/512.); if(uWave<1e6){ float g=grown(w),l=max(g,lush(w)); b.g*=g; b.b*=b.b<0.?l:g; b.r=mix(max(b.r,8.),b.r,l); } return b; }
+${SHORE}
+float lush(vec2 w){ return uWave<1e6?max(uGW.z*smoothstep(1100.,2100.,distance(w,uGW.xy)),coSand(coS(w))):0.; }
+float fields(vec2 w){ if(uWave>1e6) return 0.; float s=coS(w); return max(uGW.z*smoothstep(1100.,2100.,distance(w,uGW.xy))*(1.-smoothstep(-uCo2.y-60.,-uCo2.y+260.,s)),coSand(s)); }          // where the painted fields and villages show: not on the meadows above the beach      // the green world begins on a bare hill (uGW: where); further out the woods, lakes, lanes and villages stand
+vec4 bioAt(vec2 w){ vec4 b=texture2D(uMap,(w/130.+.5)/512.); if(uWave<1e6){ float g=grown(w),l=max(g,lush(w)); b.g*=g; b.b*=b.b<0.?l:g; b.r=mix(max(b.r,8.),b.r,l); if(uCo2.x>.5){ float s=coS(w); if(s>-uCo2.y){ float A=1.-g,m=coM(s)*A,o=coSand(s)*A; b.r=mix(b.r,coP(s)-46.*clamp((s+16.)/60.,0.,1.),m); b.g=mix(b.g*(1.-m),1.,o); b.b*=1.-m; b.a*=1.-m; } } } return b; }
+/* pale beach sand, damp and darker towards the water */
+vec3 beach(vec2 w,float s,vec3 g){ vec4 a=texture2D(uNoise,w/210.),b=texture2D(uNoise,w/19.); vec3 c=mix(vec3(.60,.445,.255),vec3(.80,.655,.43),smoothstep(.30,.70,a.r*.55+b.r*.45))*(.90+.20*b.b); c=mix(c,vec3(.34,.255,.150),smoothstep(-19.,-5.,s+7.*(a.g-.5))*.85); return mix(g,c,smoothstep(.35,.65,coSand(s)+(b.g-.5)*.5)); }
 float asleep(vec2 w){ return uWave<1e6?900.*(1.-grown(w)):0.; }          // no bare rock, no snow caps in the green world
 float laneC(float x){ return 2.2-.46*x+1.5*sin(x*.061)*smoothstep(3.,20.,abs(x))+13.*sin(x*.0105); }
 float blissPath(vec2 w){ vec2 p=w-uGW.xy; float x=p.x,c=laneC(x); return uGW.z*(1.-smoothstep(1.15,2.0,abs(p.y-c)/1.06))*(1.-smoothstep(700.,1000.,abs(x))); }      // the lane that crosses it          // at a true place in the world: height, sand, snow(+) or forest(-), summit height
@@ -62,12 +69,14 @@ float scorch(vec2 d){ if(uQ.w<=0.) return 0.; vec2 p=d-uQ.xy; return 1.-smoothst
 #endif
 /* uSink: while you ride out of the night tunnel, the hill behind its mouth is not there */
 uniform vec2 uSink;
+/* the castles round about (place from the camera, which way they face) and the giant tower: mist gathers at their feet */
+uniform vec4 uFo[4],uFoR,uGiant;
 #if defined(VERT) && !defined(FREE)
 #define SUNK(q) (uSink.y>.5&&(q)+uCam.z>uSink.x?4000.:0.)
 #else
 #define SUNK(q) 0.
 #endif
-float dropY(vec2 d){ float D=length(d),c=smoothstep(60.,900.,D),s=max(.19*D-1100.,0.); return TORN(d)-SUNK(d.y)-uLift*smoothstep(700.,5400.,D)-c*.19*(D+d.y)+s*s/(s+150.)-D*D/660000.; }
+float dropY(vec2 d){ float D=length(d),c=smoothstep(60.,900.,D),s=max(.19*D-1100.,0.); return TORN(d)-SUNK(d.y)-uLift*smoothstep(700.,5400.,D)+(1.-uLev.x)*(s*s/(s+150.)-c*.19*(D+d.y))-D*D/660000.; }
 vec3 skyBase(vec3 d){ float h=max(d.y,0.)*(1.25+uLift*.00194); vec3 c=mix(uHor,uMid,smoothstep(0.,.37,h)); c=mix(c,uZen,smoothstep(.19,.79,h));
   float s=max(dot(d,uSun),0.); return c+uSunC*uGlow*(pow(s,6.)*.001+pow(s,30.)*.008); }
 /* a sandstorm: thick, warm and never even */
@@ -76,7 +85,7 @@ vec3 dusty(vec3 c,vec3 rel){ if(uDustK<.004) return c; float D=length(rel); vec2
 vec3 hazed(vec3 c,vec3 rel,float k){
   float D=length(rel), H=length(rel.xz);
   if(H<65.) return dusty(c,rel);
-  vec3 d=rel/max(D,.001);
+  vec3 d=rel/max(D,.001); if(uLev.x>0.) d=normalize(vec3(rel.x,rel.y-uLev.y*rel.z,rel.z));
   float high=clamp(uLift/335.,0.,1.);
   float sunward=max(dot(d,uSun),0.);
   float scatter=sunward*sunward; scatter*=scatter*scatter;
@@ -86,6 +95,7 @@ vec3 hazed(vec3 c,vec3 rel,float k){
   float depth=max(0.,H-65.)*.0001;
   float density=mix(.52,1.02,basin)*mix(1.,.62,high);
   float tau=depth*(density+.34*depth*depth)+D*(k*.26+uRainK*.00016+uCloudy*.00002)*smoothstep(65.,950.,H);
+  if(uCo2.x>.5) tau*=1.-.55*smoothstep(-300.,900.,coS(uCW+rel.xz))*(1.-smoothstep(9000.,26000.,H));          // the sea keeps its own blue for a long way out, then it fades
   float mist=0., dust=0.;
   if(H>700. && basin>.01){
     vec2 w=uCW+rel.xz;
@@ -93,11 +103,17 @@ vec3 hazed(vec3 c,vec3 rel,float k){
                 +texture2D(uNoise,w/2800.-uT*vec2(.00048,.00025)).r*.31;
     float bank=1.-smoothstep(-30.,160.+H*.004,level+(billow-.5)*340.);
     mist=basin*bank*smoothstep(600.,4600.,H)*mix(.52,.32,high);
-    float desert=bioAt(w).g;
+    float desert=bioAt(w).g; if(uCo2.x>.5) desert*=1.-smoothstep(-420.,-300.,coS(w));          // the beach is no desert: no dust in its air
+    if(uCo2.x>.5) mist*=1.-.86*smoothstep(-400.,700.,coS(w));          // clear air over the open sea
     mist*=1.-.72*smoothstep(.28,.68,desert);
     dust=(1.-.88*high)*smoothstep(.45,.75,desert)*basin*smoothstep(700.,3000.,H)*(.32+.38*billow);
     mist+=dust;
   }
+  if(H>260.){ float mk=0.; for(int i=0;i<4;i++){ vec2 q=rel.xz-uFo[i].xy; float r2=dot(q,q); if(r2<1.7e6){ float r=sqrt(r2),R=uFoR[i]; mk=max(mk,smoothstep(R*1.15,R*2.4,r)*(1.-smoothstep(620.,1250.,r))); } }
+    vec2 sq=rel.xz-uGiant.xy; float sr=length(sq),up=rel.y+uCam.y-uGiant.z-dropY(rel.xz); float sk=uGiant.w*(1.-smoothstep(900.,2600.,sr));
+    if(mk>.003||sk>.003){ vec2 w=(uCW+rel.xz)/760.; float n=texture2D(uNoise,w+uT*vec2(.0060,.0024)).g*.6+texture2D(uNoise,w*3.3-uT*vec2(.0082,.0060)).r*.4; float rag=smoothstep(.40,.66,n);
+      mist+=mk*(.16+.62*rag)*smoothstep(260.,1000.,H)*mix(1.,.45,high)*(1.-.5*smoothstep(-20.,90.,level))*(uCo2.x>.5?1.-smoothstep(-500.,-100.,coS(uCW+rel.xz)):1.);
+      float y1=up+(n-.5)*230.,band=exp(-pow((y1-40.)/95.,2.))*.72+exp(-pow((y1-640.)/110.,2.))*.62+exp(-pow((y1-1430.)/150.,2.))*.52; mist+=sk*band*(.35+1.1*rag)*smoothstep(700.,2600.,H); } }
   float haze=1.-exp(-tau-mist);
   float farCoast=high*smoothstep(6500.,11800.,H)*(1.-uNight);
   c=mix(c,c*vec3(.05,.19,.47),farCoast*.99);
@@ -110,7 +126,8 @@ vec3 hazed(vec3 c,vec3 rel,float k){
 }
 #if !defined(VERT) || defined(PHONE)
 vec3 blissTone(vec2 w,float D){ float a=texture2D(uNoise,w/900.).r*.6+texture2D(uNoise,w/210.).r*.4,b=texture2D(uNoise,w/31.).b; vec3 g=mix(vec3(.030,.175,.004),vec3(.175,.50,.018),smoothstep(.30,.68,a)); float d=distance(w,uGW.xy),k=uGW.z*(1.-smoothstep(900.,2300.,d)); if(k>0.){ float s=texture2D(uNoise,vec2(w.x/420.+w.y/900.,w.y/95.)).g*.55+texture2D(uNoise,vec2(w.x/70.,w.y/26.)).r*.45; g=mix(g,mix(vec3(.036,.165,.008),vec3(.190,.365,.026),smoothstep(.36,.68,s)),k*.88); if(D<900.){ float p=blissPath(w); if(p>0.){ vec2 q=w-uGW.xy; float n=texture2D(uNoise,w/7.).r,rut=smoothstep(.55,.20,abs(abs(q.y-laneC(q.x))/1.06-.86)); g=mix(g,mix(vec3(.50,.37,.21),vec3(.98,.80,.54),n*.6+.4*texture2D(uNoise,w/1.7).g)*(1.-.26*rut)*mix(1.,.62,smoothstep(.60,.70,texture2D(uNoise,w/2.3).b)),smoothstep(.22,.62,p+(n-.5)*.7)); } } } return g*(.80+.40*b); }
-float cloudShade(vec2 w,float D){ return smoothstep(.53,.60,texture2D(uNoise,w/15000.+uT*vec2(.0009,.0004)).b*.7+texture2D(uNoise,w/5200.+uT*vec2(.0026,.0012)).g*.3)*(1.-uNight); }   /* shadows of the clouds */
+float cloudShade(vec2 w,float D){ float n=texture2D(uNoise,w/7400.+uT*vec2(.0021,.0009)).r*.62+texture2D(uNoise,w/2300.+uT*vec2(.0068,.0029)).r*.30+texture2D(uNoise,w/610.+uT*vec2(.0256,.0109)).b*.08; return smoothstep(.505,.562,n)*(1.-uNight)*(1.-.7*uCloudy)*uShade; }
+const vec3 CLOUDY=vec3(.40,.50,.66);   /* shadows of the clouds */
 // the kind of country painted over the fields: dark woods, golden sand with dune shadows, blue-white snow
 vec3 country(vec3 g,vec4 b,vec2 w,float D){
   vec4 n1=texture2D(uNoise,w/1024.),n2=texture2D(uNoise,w/128.),n3=vec4(.5); if(b.g+abs(b.b)>.12) n3=texture2D(uNoise,w/2048.); float wood=max(-b.b,0.),snow=max(b.b,0.),j=(n1.g-.5)*.5+(n2.r-.5)*.4,far=smoothstep(500.,5000.,D);
@@ -119,7 +136,7 @@ vec3 country(vec3 g,vec4 b,vec2 w,float D){
     vec3 sandBase=mix(vec3(.345,.205,.092),vec3(.425,.275,.132),smoothstep(.35,.62,n3.g*.6+n1.r*.4))*mix(vec3(1.92,1.80,1.62),vec3(1.),uToon);
     g=mix(g,sandBase,ss);
   }
-  g*=mix(vec3(1.),mix(vec3(.46,.62,.77),vec3(.65),smoothstep(400.,2600.,D)),cloudShade(w,D)*(1.-.87*ss));
+  g*=mix(vec3(1.),mix(CLOUDY,vec3(.52,.60,.72),smoothstep(600.,4200.,D)),cloudShade(w,D)*(1.-.45*ss));
   g*=1.-.36*uWet*(1.-ss);
   float sn=smoothstep(.44,.54,snow+j*snow*(1.-snow)*3.); if(sn>0.){ vec3 s=mix(vec3(.19,.30,.47),vec3(.285,.385,.52),smoothstep(.42,.56,n1.r*.6+n2.g*.4)); s=mix(s,vec3(.10,.24,.20),smoothstep(.70,.75,n3.g*.7+n1.b*.35)*.8*far); g=mix(g,s,sn); }
   return g; }
@@ -138,6 +155,7 @@ vec3 peaks(vec3 c,float alt,float up,vec2 w){
 #endif
   float n=texture2D(uNoise,w/512.).b-.5,n2=texture2D(uNoise,w/2048.).r-.5; vec3 rock=mix(vec3(.066,.054,.066),vec3(.125,.105,.115),step(.30,up+n*.3)); c=mix(c,rock,rockAt(alt,up,w)); return mix(c,vec3(.33,.42,.54),smoothstep(330.,338.,alt+n*90.+n2*160.-up*120.)); }
 vec3 seaCol(vec2 w,vec3 vd,float D,float sh,float sl,float wet){
+  if(uLev.x>0.) vd=normalize(vd-vec3(0.,uLev.y*vd.z,0.));
   // World-space currents warp three scales of ripples. Fade the small
   // shapes before their footprint is smaller than a pixel.
   float distant=smoothstep(390.,2600.,D);
@@ -151,7 +169,8 @@ vec3 seaCol(vec2 w,vec3 vd,float D,float sh,float sl,float wet){
   vec3 fine=texture2D(uNoise,(w+flow*1.4)*vec2(.033,.071)+r.gb*.14).rgb-.5;
   // out at sea lie shallows of all sizes: turquoise patches you can see from the top of the hill
   float bank=smoothstep(.17,.34,shoal.g+.42*shoal.b+.22*tide.y+.10*r.r);
-  float depth=clamp(sh+.34*shoal.r+.22*tide.x+.58*bank,0.,1.);
+  float far0=uCo2.x>.5?smoothstep(2500.,4200.,coS(w)):0.; bank*=1.-far0;
+  float depth=clamp(sh+.34*shoal.r*(1.-far0)+.22*tide.x+.58*bank,0.,1.);
   vec3 blue=mix(uSeaA*.68,vec3(.003,.048,.256),.45);
   vec3 aqua=mix(uSeaB*vec3(.7,1.14,1.09),vec3(.015,.63,.69),.48);
   vec3 water=mix(blue,aqua,smoothstep(.0,.96,depth+.13));
@@ -174,6 +193,9 @@ vec3 seaCol(vec2 w,vec3 vd,float D,float sh,float sl,float wet){
   float grain2=texture2D(uNoise,w.yx*vec2(.0213,.0571)-tide*.6+r.gr*.21-flow.yx*.05).g;
   float glint=smoothstep(.60,.84,grain*.62+grain2*.52+.42*fine.b-.10)*smoothstep(-.10,.16,r.g+.7*tide.y)*smoothstep(.71,.972,sun);
   water+=uSunC*(.24*pow(sun,68.)*(1.-distant)+detail*(1.-smoothstep(40.,150.,D))*glint*.52);
+  water=mix(water,vec3(.004,.030,.135)*(uSunC*.22+uAmb*.65+.12)+grad.x*vec3(.0,.03,.06),far0*.80);
+  // something huge below the surface: a dark body with arms that turn slowly
+  if(uKr.w>.004){ vec2 kd=w-uKr.xy; float kr=length(kd)/uKr.z; if(kr<1.7){ float ka=atan(kd.y,kd.x)+.55*sin(kr*5.-uT*.9),arm=smoothstep(.15,.75,sin(ka*4.+kr*3.4+uT*.25)); float ks=max(1.-smoothstep(.26,.52,kr+.10*r.r),arm*(1.-smoothstep(.55,1.62,kr))*.85); water=mix(water,vec3(.004,.016,.052)*(uSunC*.2+uAmb*.7+.15),ks*uKr.w*.88); } }
   // foam: drawn lace that hangs on the higher crests and thins out behind them, with a white lip only along the very top
   float lace=texture2D(uNoise,w*.037+r.rg*.34+tide*.3).g-.5,net=texture2D(uNoise,w.yx*.101+fine.rg*.22+flow*.006).b-.5;
   float some=crest*gust*smoothstep(-.26,.16,r.g+.5*fine.r),lw=fwidth(lace)*1.2;
@@ -198,7 +220,10 @@ export function patch(m, o = {}) {
 #ifdef USE_INSTANCING
  wp0=instanceMatrix*wp0;
 #endif
- wp0=modelMatrix*wp0;${o.sprout ? `
+ wp0=modelMatrix*wp0;${o.coast ? `
+#ifdef USE_INSTANCING
+ if(uWave>-.5){ vec3 b0=(modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xyz; wp0.xyz=b0+(wp0.xyz-b0)*max(.0001,1.-1.15*grown(b0.xz-uCam.xz+uCW)); }
+#endif` : ''}${o.sprout ? `
 #ifdef USE_INSTANCING
  if(uWave<1e6){ vec3 b0=(modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xyz; wp0.xyz=b0+(wp0.xyz-b0)*max(spring(b0.xz-uCam.xz+uCW),smoothstep(.25,.75,lush(b0.xz-uCam.xz+uCW))); }
 #endif` : ''}
@@ -206,10 +231,15 @@ export function patch(m, o = {}) {
 #if defined(USE_INSTANCING) && !defined(FREE)
  if(uQ.w>0.){ vec3 b1=(modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xyz; if(gulp(b1.xz-uCam.xz)>.5) wp0.xyz=b1; }
 #endif
+ ${o.mask ? `if(uLev.x>0.){ vec3 r0=wp0.xyz-uLevP; float c0=sqrt(1.-uLev.z*uLev.z); r0.yz=vec2(c0*r0.y-uLev.z*r0.z,uLev.z*r0.y+c0*r0.z); wp0.xyz=uLevP+r0; wp0.y+=uLev.w*r0.z; }` : `
+#ifdef USE_INSTANCING
+ if(uLev.x>0.) wp0.y+=uLev.y*(wp0.z-(modelMatrix*vec4(instanceMatrix[3].xyz,1.)).z);
+#endif
+`}
  wp0.y+=dropY(wp0.xz-uCam.xz); vRel=wp0.xyz-uCam; vec4 mvPosition=viewMatrix*wp0; gl_Position=projectionMatrix*mvPosition;`);
     for (const k of ['lights_lambert_pars_fragment', 'lights_physical_pars_fragment']) s.fragmentShader = s.fragmentShader.replace(`#include <${k}>`, T.ShaderChunk[k].replace('saturate( dot( geometryNormal, directLight.direction ) )', (o.mask ? 'toonC' : o.land ? 'toonG' : 'toonN') + '( dot( geometryNormal, directLight.direction ) )'));
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${SKY}\nvarying vec3 vRel;\n${o.fhead || ''}`).replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
-      .replace('#include <opaque_fragment>', `${o.light || ''}\n#include <opaque_fragment>\n gl_FragColor.rgb=hazed(gl_FragColor.rgb,vRel,uHaze);${o.mask ? '\n gl_FragColor.a=0.;' : o.soft ? '\n gl_FragColor.a=.75;' : o.ink ? `\n gl_FragColor.a=${o.near ? `length(vRel)<${o.near}?.75:.5` : '.5'};` : ''}`);
+      .replace('#include <opaque_fragment>', `${o.light || ''}\n${o.land || o.soft ? '' : 'outgoingLight*=mix(vec3(1.),CLOUDY*1.12,cloudShade(uCW+vRel.xz,length(vRel)));'}\n#include <opaque_fragment>\n gl_FragColor.rgb=hazed(gl_FragColor.rgb,vRel,uHaze);${o.mask ? '\n gl_FragColor.a=0.;' : o.soft ? '\n gl_FragColor.a=.75;' : o.ink ? `\n gl_FragColor.a=${o.near ? `length(vRel)<${o.near}?.75:.5` : '.5'};` : ''}`);
     if (o.frag) s.fragmentShader = o.frag(s.fragmentShader);
   };
   m.customProgramCacheKey = () => (o.key || '') + (o.mask ? 'm' : '') + (o.ink ? 'i' : '') + (o.soft ? 's' : '') + (o.land ? 'g' : ''); return m;

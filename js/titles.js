@@ -38,6 +38,12 @@ const motions = {
     79%{opacity:.38}
     81%{opacity:1;clip-path:inset(-10%);animation-timing-function:steps(6)}
     100%{clip-path:inset(-10% -10% 101%);opacity:0}`],
+  castle: ['#ffcf5a',`
+    0%{transform:translateY(-1.5em);clip-path:inset(120% -10% -10%);opacity:0;animation-timing-function:cubic-bezier(.5,0,.9,.4)}
+    11%{transform:translateY(.05em);clip-path:inset(-20%);opacity:1}
+    14%{transform:translateY(-.06em) scaleY(1.03)}
+    18%,78%{transform:none;opacity:1;clip-path:inset(-20%)}
+    100%{transform:translateY(-.9em);clip-path:inset(100% -10% -10%);opacity:0}`],
   peak: ['#ff9755',`
     0%,4%{transform:translateY(.69em) scaleY(.1);opacity:0}
     10%{transform:translateY(-.12em);opacity:1}

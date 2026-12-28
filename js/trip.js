@@ -1,8 +1,9 @@
 // The journey out of this world: through a portal, down the road in space, between two worlds, out into the dark, through
 // a black hole, and down out of the sky of a green world. Every place runs on into the next: nothing is ever cut.
 import * as T from '../vendor/three.module.min.js';
-import { U, LITE } from './shared.js';
-import { realm, wave, grown, height, surf, solid, seaAt, citiesNear, cityMask, raw, setHill, knoll, peakAt, biome, towerAt, dreamsNear } from './terrain.js';
+import { U, LITE, sendCoast } from './shared.js';
+import { realm, wave, grown, height, surf, solid, seaAt, citiesNear, cityMask, raw, setHill, knoll, peakAt, biome, towerAt, dreamsNear, layCoast, inland } from './terrain.js';
+import { noCoast, coast, shoreS } from './shore.js';
 import { fireNoise } from './boom.js';
 import { CRUISE } from './bike.js';
 import { Spire, SIZE as TOWER, REACH } from './spire.js';
@@ -34,12 +35,12 @@ const GATE_Z = -40, SQUEEZE = 30, END = BLOW + 15.5, HOLE = END + 4.5, PULL = 11
 const CLOUD = [[1500, 700, 900, 1700], [2500, 650, 1200, 2100], [3600, 560, 1500, 2000], [4700, 480, 1700, 1700], [1900, 1500, 1500, 2100], [2900, 1450, 1700, 2300], [3900, 1150, 2000, 1900], [1600, 2350, 1900, 1900], [2500, 2450, 2100, 2200], [3300, 2050, 2200, 1800], [1700, 3200, 2300, 1700], [2400, 3350, 2500, 1500], [1100, 300, -300, 900], [2100, 300, 100, 1200]];      // metres to the left of the tower, up, behind it, and how wide
 const DROP = 14;                                                                     // so many metres before the spot you still fall forward
 const FRONT = 2.0;                                                                   // the landing is seen from the front, a little to the side: this far round from the opening picture
-const VIEW = { x: -3.1, y: 2.35, z: 6.2, pitch: -.045, fov: 50, tall: [-.78, 1.3, 6.6] };                     // the camera of the opening picture of the green world
+const VIEW = { x: -3.1, y: 2.95, z: 6.6, pitch: -.085, fov: 50, tall: [-.78, 1.3, 6.6] };                     // the camera of the opening picture of the green world
 const HUES = [[.30, .75, 1.6], [1.6, .42, .16], [1.35, 1.0, .55], [.35, 1.3, 1.25], [1.1, .40, 1.6], [1.6, .70, .30]];
 const still = b => { b.grounded = true; b.air = 0; b.roll = 0; b.steer = 0; b.boosting = false; b.hip.p.copy(b.p); b.chest.p.copy(b.p).add(UP); b.hip.v.copy(b.vel); b.chest.v.copy(b.vel); };
 
 // ---- the free eye: with no bike to follow, the camera hangs behind the rider at an attitude of its own ----
-class Eye {
+export class Eye {
   constructor() { this.k = 0; this.q = new T.Quaternion(); this.off = v(); this.rest = v(0, .75, 4.4); this.fov = 66; this.out = 0; }
   // take over from wherever the camera is at this moment, so nothing jumps
   grab(cam, org, p) { this.q.copy(cam.quaternion); this.off.copy(cam.position).add(org).sub(p).applyQuaternion(q1.copy(this.q).invert()); this.fov = cam.fov; this.k = 1; this.out = 0; this.wide = 0; this.rest.set(0, .75, 4.4); }
@@ -49,7 +50,7 @@ class Eye {
 // ---- without the bike. b.free takes over from the wheels: falling, getting up, or walking ----
 // mode: 'loose' thrown away by the blast, then drifting. 'deep' down the shaft. 'sky' out of the sky of the green world
 class Fall {
-  constructor(trip) { this.kind = 'fall'; this.trip = trip; this.mode = 'loose'; this.t = 0; this.wild = 1; this.x = this.y = this.vx = this.vy = 0; this.w = v(3.0, .8, 1.5); this.look = v(0, 0, -1); this.bank = 0; this.grip = 1; this.dk = 0; this.dive = 0; }
+  constructor(trip) { this.kind = 'fall'; this.trip = trip; this.mode = 'loose'; this.t = 0; this.wild = 1; this.x = this.y = this.vx = this.vy = 0; this.w = v(3.0, .8, 1.5); this.look = v(0, 0, -1); this.bank = 0; this.grip = 1; this.dk = 0; this.dive = 0; this.box = 0; this.fresh = false; }
   to(mode) { this.mode = mode; this.t = 0; this.x = this.y = 0; }
   move(dt, b) {
     this.t += dt; this.dk = lerp(this.dk, this.dive, ease(this.dive > this.dk ? 1.8 : 5, dt)); const I = b.input, eye = this.trip.eye, fx = clamp(I.fx || 0, -1, 1), fy = clamp(I.fy || 0, -1, 1), t = this.t;
@@ -62,9 +63,9 @@ class Fall {
       this.dive = 1; this.wild = lerp(this.wild, 0, ease(.8, dt)); const Q = this.trip.turn; this.vx += (fx * 26 - this.x * 5 - this.vx * 2.2) * dt; this.vy += (fy * 20 - this.y * 5 - this.vy * 2.2) * dt; const dx = this.vx * dt, dy = this.vy * dt; this.x += dx; this.y += dy; b.vel.set(this.vx, this.vy, -55).applyQuaternion(Q); b.p.addScaledVector(b.vel, dt);
       this.bank = lerp(this.bank, -this.vx * .05 + Math.sin(t * .42) * .12, ease(1.8, dt)); q1.setFromEuler(E1.set(-1.30 + this.vy * .022, 0, 0, 'YXZ')).multiply(q2.setFromAxisAngle(UP, -this.bank)).premultiply(q3.setFromAxisAngle(UP, this.vx * -.022)).premultiply(Q); b.q.slerp(q1, ease(2.2, dt));      /* head first down the shaft, body straight */
     } else {
-      // head first towards the green, arms back along the body. Steering leans him over; close to the grass he swings his feet down
-      const g = height(b.p.x, b.p.z), up = b.p.y - g, near = ss(420, 60, up), feet = ss(100, 26, up), vy = lerp(96, 124, near), vz = lerp(46, 40, near); this.dive = 1 - ss(125, 60, up); this.wild = lerp(this.wild, .15, ease(1, dt)); this.vx = lerp(this.vx, fx * 34, ease(1.4, dt)); b.vel.lerp(q3v.set(this.vx, -vy, -vz - fy * 12), ease(t < 2 ? .9 : 2.2, dt)); b.p.addScaledVector(b.vel, dt); this.bank = lerp(this.bank, -this.vx * .026, ease(2.5, dt));
-      q1.setFromEuler(E1.set(-2.28 + .22 * near, this.vx * -.010, 0, 'YXZ')).multiply(q2.setFromAxisAngle(UP, -this.bank)); b.q.slerp(q1, ease(1.5, dt)); if (feet > 0) { this.wild *= 1 - feet; b.q.slerp(q2.setFromAxisAngle(q3v.set(1, 0, 0), -.45), ease(16 * feet, dt)); } this.up = up; if (up < 1.2) { b.p.y = g + .55; this.trip.touchdown(); }
+      // flat on the air towards the green. Pushing forward tips him over, head first with his arms back, and letting go levels him out. Close to the grass he swings his feet down
+      const g = height(b.p.x, b.p.z), up = b.p.y - g, near = ss(420, 60, up), feet = ss(100, 26, up), low = ss(125, 60, up); if (fy < .25) this.fresh = true; const dart = this.fresh && fy > (this.dive ? .25 : .5) && low < .5; if (dart && !this.dive) this.trip.h.snd.play('whoosh', .7, .8); this.dive = dart ? 1 : 0; this.box = lerp(this.box, 1 - low, ease(2, dt)); const hk = this.dk, vy = lerp(lerp(74, 80, near), lerp(150, 165, near), hk), vz = lerp(40, 46, hk); this.wild = lerp(this.wild, .15, ease(1, dt)); this.vx = lerp(this.vx, fx * 34, ease(1.4, dt)); b.vel.lerp(q3v.set(this.vx, -vy, -vz - Math.min(0, fy) * 16), ease(t < 2 ? .9 : 1.5, dt)); b.p.addScaledVector(b.vel, dt); this.bank = lerp(this.bank, -this.vx * .026, ease(2.5, dt));
+      q1.setFromEuler(E1.set(lerp(-1.46 + .22 * Math.max(0, -fy), -2.28 + .16 * near, hk), this.vx * -.010, 0, 'YXZ')).multiply(q2.setFromAxisAngle(UP, -this.bank)); b.q.slerp(q1, ease(1.5, dt)); if (feet > 0) { this.wild *= 1 - feet; b.q.slerp(q2.setFromAxisAngle(q3v.set(1, 0, 0), -.45), ease(16 * feet, dt)); } this.up = up; if (up < 1.2) { b.p.y = g + .55; this.trip.touchdown(); }
     }
     this.look.copy(AHEAD).applyQuaternion(eye.q).setY(0); if (this.look.lengthSq() < .01) this.look.copy(AHEAD); this.look.normalize(); still(b);
   }
@@ -183,7 +184,7 @@ export class Trip {
   back(dt, playing) { this.dusk.t += dt; this.dusk.run(playing); }
   home() {
     climb.off(); this.flying = null; if (this.dusk.where || this.dusk.tail) this.dusk.end(); if (this.deep.on) this.deep.end(); if (this.quake) { this.quake.stop(); this.quake.cover = undefined; this.quake.white = this.quake.uV.value = 0; }
-    this.unpark(); this.stop = 0; this.staged = false; if (this.where === 'earth') { if (this.h.bike.free) { this.h.bike.free = null; this.h.wander(false); this.ask(); } return; } this.where = 'earth'; realm.on = null; wave.r = 1e9; wave.keep = wave.start = wave.spire = null; U.uGW.value.z = 0; this.h.earth().ground.homes = null; wave.dream = false; this.sync(); this.stopFill?.(); this.h.bike.top = CRUISE; this.h.bike.free = null; this.loose = null; this.sq = this.bang = null; this.lost = false; this.exit = 1; this.eye.k = 0; this.warp.clear(); this.h.snd.cut(); this.h.snd.hush(1, 1, .3); this.h.dark(false); this.show(); this.ask(); this.h.wander(false); this.h.arrive(); }
+    this.unpark(); this.stop = 0; this.staged = false; if (this.where === 'earth') { if (this.h.bike.free) { this.h.bike.free = null; this.h.wander(false); this.ask(); } return; } this.where = 'earth'; realm.on = null; wave.r = 1e9; wave.keep = wave.start = wave.spire = null; U.uGW.value.z = 0; this.h.earth().ground.homes = null; wave.dream = false; noCoast(); sendCoast(); this.sync(); this.stopFill?.(); this.h.bike.top = CRUISE; this.h.bike.free = null; this.loose = null; this.sq = this.bang = null; this.lost = false; this.exit = 1; this.eye.k = 0; this.warp.clear(); this.h.snd.cut(); this.h.snd.hush(1, 1, .3); this.h.dark(false); this.show(); this.ask(); this.h.wander(false); this.h.arrive(); }
   // a machine without its rider has come down: the great ball, then it burns on with a column of smoke
   fire(p, s, wet, sky) {
     if (!this.built) return false; const R = Math.random; if (!(this.hot > 0)) this.met.clear(); this.hot = Math.max(this.hot || 0, 7); this.met.visible = true; const e = 3, H = (x, z) => height(p.x + x, p.z + z); this.blaze.fire(p, s, sky ? 99 : wet ? 0 : (H(e, 0) - H(-e, 0)) / (2 * e), wet ? 0 : (H(0, e) - H(0, -e)) / (2 * e)); this.met.blast(p, s);
@@ -284,7 +285,7 @@ export class Trip {
 
   // ---- the green world: our own hill, asleep under the grass, and its cities. The far end of the shaft opens on it, high up ----
   toBliss() {
-    const h = this.h, b = h.bike, s = this.spot || (this.choose(), this.spot), f = b.free?.kind === 'fall' ? b.free : (b.free = new Fall(this)); this.stopFill?.(); this.where = 'bliss'; this.know(); this.heroic = false; this.t = 0; this.fresh = 0; realm.on = null; this.loose = null; this.sq = this.bang = null; this.lost = false; wave.r = -1; wave.x = s.x; wave.z = s.z; wave.dream = true; wave.start = { x: s.x, z: s.z }; wave.spire = s.tower; U.uGW.value.set(s.x, s.z, 1); this.kept = null; wave.keep = new Set(citiesNear(s.x, s.z, 13000).filter(c => !c.dream && Math.hypot(c.x - s.x, c.z - s.z) > 4600 + c.hw && Math.hypot(c.x - s.tower.x, c.z - s.tower.z) > REACH + 300 + Math.max(c.hw, c.hl))); this.setTower(); this.sync(); h.earth().city.anchor.x = 1e9; h.enter(s.x, s.z); h.dark(false); h.snd.hush(1, 1, 5, 1.5);
+    const h = this.h, b = h.bike, s = this.spot || (this.choose(), this.spot), f = b.free?.kind === 'fall' ? b.free : (b.free = new Fall(this)); this.stopFill?.(); this.where = 'bliss'; this.know(); this.heroic = false; this.t = 0; this.fresh = 0; realm.on = null; this.loose = null; this.sq = this.bang = null; this.lost = false; wave.r = -1; wave.x = s.x; wave.z = s.z; wave.dream = true; wave.start = { x: s.x, z: s.z }; wave.spire = s.tower; U.uGW.value.set(s.x, s.z, 1); layCoast(s.x, s.z, 0); sendCoast(); this.kept = null; wave.keep = new Set(citiesNear(s.x, s.z, 13000).filter(c => !c.dream && Math.hypot(c.x - s.x, c.z - s.z) > 4600 + c.hw && Math.hypot(c.x - s.tower.x, c.z - s.tower.z) > REACH + 300 + Math.max(c.hw, c.hl) && inland(c.x, c.z, Math.max(c.hw, c.hl)))); this.setTower(); this.sync(); h.earth().city.anchor.x = 1e9; h.enter(s.x, s.z); h.dark(false); h.snd.hush(1, 1, 5, 1.5);
     // turn the shaft, the eye and the rider together until down the shaft is down to the ground: from inside, nothing moves
     if (!this.eye.k) { this.eye.grab(h.cam(), h.org(), b.p); this.turn.copy(this.eye.q); } const Q = turnX(-1.05), R = Q.clone().multiply(q1.copy(this.turn).invert()); this.turn.copy(Q); this.eye.q.premultiply(R).normalize(); b.q.premultiply(R).normalize(); f.to('sky'); b.p.set(s.x, height(s.x, s.z) + HIGH, s.z + 455 + DROP); b.vel.set(0, -84, -46); f.vx = 0; b.top = CRUISE; this.exit = 0; this.show(); h.arrive(true); h.wander(true); this.front = !h.calm() && !h.eyes(); this.said = this.fast = this.titled = false; this.title.hide(); this.slam.hide(); this.rode = 0; this.going = false; this.flying = null; this.next = 1; still(b);
   }
@@ -314,6 +315,7 @@ export class Trip {
     this.title.step(dt, this.h.org(), (k, l) => { if (k === 'up') { this.h.snd.play('bounce', .42, .62 + l.x * .05); this.h.shake(.06); } else if (l.big) this.h.snd.play('whoosh', .16, 1.1 + l.x * .06); });
     this.spire?.sow?.(LITE ? 4 : 2.5);
     const h = this.h, b = h.bike, f = b.free, e = this.eye; this.t += dt; const t = this.t; if (this.exit < 1) { this.travel += dt * 120; this.exit = clamp(t / EXIT, 0, 1); if (this.exit >= 1) this.show(); }
+    if (f?.beast) return;          /* the kraken has him */
     if (f?.kind === 'fall') { const n = ss(900, 40, f.up ?? 999), s = this.front ? ss(190, 24, f.up ?? 999) : 0, want = turnY(-f.vx * .006 * (1 - s) - FRONT * s).multiply(turnX(lerp(lerp(lerp(-1.05, -.72, ss(1, 5, t)), -.20, n), .10, s))); if (s > 0) { e.rest.set(0, lerp(1, .34, s), lerp(4.9, 3.1, s)); e.wide = lerp(68, 54, s); e.off.lerp(e.rest, ease(9 * s, dt)); } e.q.slerp(want, ease(1.1 + 13 * s, dt)); if ((this.next -= dt) < 0) { this.next = .9; h.snd.play('whoosh', .22, .9); } return; }
     if (f?.kind === 'down' && !this.heroic && f.t > 1.95 && !this.titled) { this.titled = true; const tall = h.cam().aspect < 1, q = turnX(VIEW.pitch), r = v(...(tall ? VIEW.tall : [VIEW.x, VIEW.y, VIEW.z])); this.title.rise(r.applyQuaternion(q).add(b.p), q, tall ? 84 : VIEW.fov, h.cam().aspect); h.snd.play('whoosh', .5, .7); }
     if (f?.kind === 'down' && !this.heroic) { const w = ss(1.05, 3.25, f.t); this.vista(w); e.off.lerp(e.rest, ease(5, dt)); e.q.slerp(turnY(f.yaw - (this.front ? FRONT + .10 * Math.min(f.t, 2) : -.42) * (1 - w)).multiply(turnX(lerp(this.front ? .13 : -.16, VIEW.pitch, w))), ease(11, dt)); return; }
@@ -325,7 +327,7 @@ export class Trip {
   setTower() {
     const s = this.spot; if (!this.spire || !s?.tower || this.where !== 'bliss' && !(this.where === 'grow' && this.rev)) return; const { x, z } = s.tower, y = raw(() => solid(x, z)), land = (a, c) => { const r = wave.r; wave.r = -1; const g = height(a, c); wave.r = r; return g; };          // the land as it lies asleep, also while the hill still stands: else its ramps lift the start of the road off the grass
     if (this.way) { climb.off(); climb.place(x, y, z, land); this.way.build(climb.P, climb.n, climb.W, climb.air, climb.lip, climb.wall); }
-    this.spire.place(x, y, z, land, (a, b) => climb.under(a, b) || raw(() => seaAt(a, b)) > .02, s); this.h.earth().ground.homes = this.spire.homes;
+    this.spire.place(x, y, z, land, (a, b) => climb.under(a, b) || coast.on && shoreS(a, b) > -260 || raw(() => seaAt(a, b)) > .02, s); this.h.earth().ground.homes = this.spire.homes;
   }
   // on the road up the tower: a word at the first gate, one at the top, and the world wakes far below while you fly off it
   ascent(dt) {
@@ -342,7 +344,7 @@ export class Trip {
   // the green world has no end: new cities stand far ahead before you can see them
   roam(dt) {
     if ((this.roamT = (this.roamT ?? 0) - dt) > 0) return; this.roamT = 1.5; const p = this.h.bike.p, k = this.kept ||= { x: wave.start?.x ?? p.x, z: wave.start?.z ?? p.z }; if (!wave.keep || Math.hypot(p.x - k.x, p.z - k.z) < 1500) return; this.kept = { x: p.x, z: p.z }; const T1 = wave.spire;
-    for (const c of citiesNear(p.x, p.z, 16000)) if (!c.dream && !wave.keep.has(c) && Math.hypot(c.x - p.x, c.z - p.z) > 9500 + c.hw && Math.hypot(c.x - T1.x, c.z - T1.z) > REACH + 300 + Math.max(c.hw, c.hl)) wave.keep.add(c);
+    for (const c of citiesNear(p.x, p.z, 16000)) if (!c.dream && !wave.keep.has(c) && Math.hypot(c.x - p.x, c.z - p.z) > 9500 + c.hw && Math.hypot(c.x - T1.x, c.z - T1.z) > REACH + 300 + Math.max(c.hw, c.hl) && inland(c.x, c.z, Math.max(c.hw, c.hl))) wave.keep.add(c);
   }
   // the opening picture: low behind you, you on the right, the tower on the left
   vista(w) { const e = this.eye, tall = this.h.cam().aspect < 1; const f = this.front; const V = tall ? VIEW.tall : [VIEW.x, VIEW.y, VIEW.z]; const n = f && !tall ? ss(.04, 1.2, this.h.bike.free?.t || 0) : 0;      /* low and close for the hit, creeping in on him while he kneels */
@@ -381,8 +383,8 @@ export class Trip {
     // the giant stands up ahead of you, a little to the left, where the ground is dry and low
     let best = null; raw(() => { for (const da of [.235, .12, .36, -.12, -.30, .55]) for (const D of [6900, 6200, 7700]) { const X = x - Math.sin(F + da) * D, Z = z - Math.cos(F + da) * D; let c = Math.abs(da - .235) * 2 + Math.abs(D - 6900) / 1500 + peakAt(X, Z).h / 50; for (let k = 0; k < 13; k++) { const q = k * 2.39996, r = k ? 700 + 125 * k : 0; c += (seaAt(X + Math.sin(q) * r, Z + Math.cos(q) * r) > .05) * .7; } if (!best || c < best.c) best = { c, x: X, z: Z }; } });
     this.spot = { x, z, c: null, yaw: 0, tower: { x: best.x, z: best.z } }; const A = Math.atan2(x - best.x, z - best.z); { let q = 5; const R = () => (q = q * 16807 % 2147483647) / 2147483647; h.earth().far.foot = this.spot.tower; h.earth().far.bank = CLOUD.map(([l, u, k, w]) => ({ x: best.x - l * Math.cos(A) - k * Math.sin(A), z: best.z + l * Math.sin(A) - k * Math.cos(A), y: u, w, t: [1, 3, 5, 7][R() * 4 | 0], f: R() < .5 ? -1 : 1 })); }
-    this.where = 'grow'; this.rev = true; this.t = GROWN; this.fresh = 0; this.waking = false; wave.x = x; wave.z = z; wave.dream = true; wave.start = { x, z }; wave.spire = best; U.uGW.value.set(x, z, 1); this.tide();
-    this.kept = null; wave.keep = new Set(citiesNear(x, z, 13000).filter(c => !c.dream && Math.hypot(c.x - x, c.z - z) > 4600 + c.hw && Math.hypot(c.x - best.x, c.z - best.z) > REACH + 300 + Math.max(c.hw, c.hl))); this.setTower(); this.exit = 1; this.mix = 1; this.flying = null; this.going = false; climb.flew = false; this.said = this.titled = true; this.title.hide(); this.sync(); this.show(); h.earth().city.anchor.x = 1e9; h.refresh(true);
+    this.where = 'grow'; this.rev = true; this.t = GROWN; this.fresh = 0; this.waking = false; wave.x = x; wave.z = z; wave.dream = true; wave.start = { x, z }; wave.spire = best; U.uGW.value.set(x, z, 1); layCoast(x, z, F); sendCoast(); this.tide();
+    this.kept = null; wave.keep = new Set(citiesNear(x, z, 13000).filter(c => !c.dream && Math.hypot(c.x - x, c.z - z) > 4600 + c.hw && Math.hypot(c.x - best.x, c.z - best.z) > REACH + 300 + Math.max(c.hw, c.hl) && inland(c.x, c.z, Math.max(c.hw, c.hl)))); this.setTower(); this.exit = 1; this.mix = 1; this.flying = null; this.going = false; climb.flew = false; this.said = this.titled = true; this.title.hide(); this.sync(); this.show(); h.earth().city.anchor.x = 1e9; h.refresh(true);
     h.snd.play('whoosh', .9, .5); h.snd.play('jet', .35, .6); h.kick(.7); h.slam('Aero-World', 'The hill goes to sleep', 'hot', 2200); return true;
   }
   look0() { return this.h.bike.free?.look || v(0, 0, -1).applyQuaternion(this.h.bike.q); }
@@ -392,7 +394,7 @@ export class Trip {
   grow(dt) {
     const h = this.h, b = h.bike; if (this.rev) { this.t = Math.max(0, this.t - dt * 1.7); this.tide(); if (this.t < 5 && (this.next = (this.next || 0) - dt) < 0) { this.next = .2; h.snd.play('bounce', .13, .5 + Math.random() * .5); } this.sync(); this.afoot(dt);
       if (this.t <= 0) { this.rev = false; this.where = 'bliss'; this.t = 99; wave.r = -1; this.mix = 0; b.top = 150; b.boost = 1; this.rode = 0; this.fast = this.waking = false; this.rides = true; this.eye.k = 0; this.sync(); this.show(); h.refresh(true); h.kick(.6); } return; }
-    this.t += dt; this.tide(); if (this.t < 4 && (this.next = (this.next || 0) - dt) < 0) { this.next = .16; h.snd.play('bounce', .16, .8 + Math.random() * .9); } this.sync(); this.afoot(dt); if (wave.r > 17000) { wave.r = 1e9; wave.keep = wave.start = wave.spire = null; h.earth().ground.homes = null; U.uGW.value.z = 0; wave.dream = false; this.where = 'earth'; this.staged = false; b.top = CRUISE; this.tell = 8; this.sync(); this.show(); h.earth().city.anchor.x = 1e9; h.refresh(true); } }
+    this.t += dt; this.tide(); if (this.t < 4 && (this.next = (this.next || 0) - dt) < 0) { this.next = .16; h.snd.play('bounce', .16, .8 + Math.random() * .9); } this.sync(); this.afoot(dt); if (wave.r > 17000) { wave.r = 1e9; wave.keep = wave.start = wave.spire = null; noCoast(); sendCoast(); h.earth().ground.homes = null; U.uGW.value.z = 0; wave.dream = false; this.where = 'earth'; this.staged = false; b.top = CRUISE; this.tell = 8; this.sync(); this.show(); h.earth().city.anchor.x = 1e9; h.refresh(true); } }
 
   // everything that moves out there, and what it does to the rider
   scene(dt, org, playing) {

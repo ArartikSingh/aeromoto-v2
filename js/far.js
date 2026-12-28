@@ -20,14 +20,14 @@ export class Far {
   }
   mat(v, f, o = {}, u = this.u) { return new T.ShaderMaterial({ uniforms: u, vertexShader: VS + v, fragmentShader: SKY + f, ...o }); }
   sky() {
-    const g = new T.SphereGeometry(1, 48, 32), m = this.mat(`varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position*1000.,1.); gl_Position=p.xyww; }`, `
+    const g = new T.SphereGeometry(1, 48, 32), m = this.mat(`varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(vec3(position.x,position.y+uLev.y*position.z,position.z)*1000.,1.); gl_Position=p.xyww; }`, `
       varying vec3 vD; uniform sampler2D uTile; uniform float uMoon;
       float h2(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5); }
       void main(){ vec3 d=normalize(vD); vec3 c=skyBase(d); float s=dot(d,uSun);
         // high thin cloud, swept into long arcs around the sun
-        vec2 q=d.xz/(max(d.y,0.)+.16); vec2 sq=uSun.xz/(uSun.y+.16); vec2 r=q-sq*1.0; float rl=length(r); float an=atan(r.y,r.x);
+        vec2 q=d.xz/(max(d.y,0.)+.16); vec2 sq=uSun.xz/(uSun.y+.16); vec2 r=q-sq*1.0; float rl=length(r); float an=atan(r.y,r.x),seam=smoothstep(.03,.42,3.14159-abs(an));
         vec2 w=q*.055+vec2(uT*.0006,0.); vec2 wp=texture2D(uNoise,w).rg-.5; vec2 ar=vec2(an*.42+rl*.10,rl*.30)+wp*.55; float ci=texture2D(uNoise,ar*vec2(.55,1.9)).g*.62+texture2D(uNoise,ar*vec2(1.6,6.2)+wp).r*.5; float th=texture2D(uNoise,q*.028+.3).r;
-        float cir=smoothstep(.66,1.02,ci+.42*(th-.5)+.10*exp(-rl*.5))*smoothstep(.02,.20,d.y)*(1.-uNight); float filament=smoothstep(.30,.72,texture2D(uNoise,vec2(an*.31+rl*.06,rl*.92)+wp*.30).r*.62+texture2D(uNoise,vec2(an*.9,rl*2.7)+wp*.5).g*.38);
+        float cir=smoothstep(.66,1.02,ci+.42*(th-.5)+.10*exp(-rl*.5))*smoothstep(.02,.20,d.y)*(1.-uNight)*seam; float filament=seam*smoothstep(.30,.72,texture2D(uNoise,vec2(an*.31+rl*.06,rl*.92)+wp*.30).r*.62+texture2D(uNoise,vec2(an*.9,rl*2.7)+wp*.5).g*.38);
         float curl=sin(52.*(d.y+.22*d.x-.29*d.x*d.x)+wp.x*9.+wp.y*5.); float sweep=smoothstep(.44,.72,texture2D(uNoise,vec2(d.x*.23+.31,d.y*.55+.12)+wp*.12).b*.75+filament*.25);
         c+=uSunC*.052*pow(.5+.5*curl,4.)*sweep*smoothstep(.08,.30,d.y)*(1.-smoothstep(.55,.85,d.y))*(1.-uNight);
         cir*=.12+.86*filament;
@@ -63,7 +63,7 @@ export class Far {
       V + `uniform sampler2D uLandT,uLights; void main(){ float D=length(vR); float e=elev(vW),thin=clamp(5./max(fwidth(e),.01),0.,1.); vec3 vd=vR/D; vec3 c; float k=max(130.,D*.012); vec2 uv=vW/8192.;
         if(e<0.){ c=seaCol(vW,vd,length(vR.xz),smoothstep(-46.,0.,e),0.,1.-smoothstep(-46.,0.,e)); c+=(uSunC*.4+uAmb*.3)*smoothstep(-7.,-1.,e)*.7*thin; }        /* foam narrower than a dot would only flicker */
         else { vec3 n=normalize(vec3(max(elev(vW-vec2(k,0.)),0.)-max(elev(vW+vec2(k,0.)),0.),2.*k,max(elev(vW-vec2(0.,k)),0.)-max(elev(vW+vec2(0.,k)),0.)));
-          c=texture2D(uLandT,uv).rgb*1.12*(.78+.50*texture2D(uNoise,vW/23000.).r); vec4 bio=bioAt(vW); c=country(c,bio,vW,D); float bare=smoothstep(.4,.6,max(bio.g,bio.b)); c*=mix(1.,.62,bare*smoothstep(.24,.16,dot(n,uSun))); c=mix(vec3(.37,.205,.095),c,smoothstep(3.,9.,e)); c=peaks(c,e-bio.a-asleep(vW),1.-n.y,vW); vec3 lit=uSunC*toonG(dot(n,uSun))*.96+uAmb*(.6+.4*n.y); float L=texture2D(uLights,uv,-1.).r; c=trueHue(c*lit,c,.80-.25*bare)+uNight*vec3(1.,.62,.22)*L*2.6*(1.-bare); if(uWave<1e6) c=mix(blissTone(vW,D)*cloudShade(vW,D)*-.35+blissTone(vW,D)*1.05*lit,c,max(grown(vW),lush(vW))); }
+          c=texture2D(uLandT,uv).rgb*1.12*(.78+.50*texture2D(uNoise,vW/23000.).r); vec4 bio=bioAt(vW); c=country(c,bio,vW,D); float cs=coS(vW),ck=cs>-170.?coSand(cs)*(1.-grown(vW)):0.; if(ck>0.) c=mix(c,beach(vW,cs,c),ck); float bare=smoothstep(.4,.6,max(bio.g,bio.b)); c*=mix(1.,.62,bare*smoothstep(.24,.16,dot(n,uSun))); c=mix(vec3(.37,.205,.095),c,max(ck,smoothstep(3.,9.,e))); c=peaks(c,e-bio.a-asleep(vW),1.-n.y,vW); vec3 lit=uSunC*toonG(dot(n,uSun))*.96+uAmb*(.6+.4*n.y); float L=texture2D(uLights,uv,-1.).r; c=trueHue(c*lit,c,.80-.25*bare)+uNight*vec3(1.,.62,.22)*L*2.6*(1.-bare); if(uWave<1e6) c=mix(blissTone(vW,D)*cloudShade(vW,D)*-.35+blissTone(vW,D)*1.05*lit,c,max(grown(vW),fields(vW))); }
         gl_FragColor=vec4(hazed(c,vR,uHaze),mix(.9,1.,smoothstep(9000.,21000.,D))); }`);
     const me = new T.Mesh(g, m); me.frustumCulled = false; this.scene.add(me);
   }

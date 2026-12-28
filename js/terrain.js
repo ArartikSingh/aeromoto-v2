@@ -2,6 +2,12 @@
 // the same questions here, so anything you can see is really there. Metres. -Z is downhill. No three.js, no DOM.
 import { climb } from './climb.js';
 import { RULES, cityName, peakName } from './worlds.js';
+import { PLANS, byId, castleTop, top as castlePad, castleName, yard } from './castlemap.js';
+import { coast, setCoast, shoreS, shoreP, shoreM, shoreWet, shoreSand, afloat, OPEN, isleAt, pierTop, pierSlope, pierUp } from './shore.js';
+export { coast };
+export function layCoast(x, z, yaw) { setCoast(x, z, yaw); lastDK = NaN; }
+// a town or a tower keeps this far from the bending land behind the beach
+export const inland = (x, z, r = 0) => !coast.on || shoreS(x, z) < -(coast.w + 80 + r);
 export const GRADE = .19, TILE = 8192, FH = 16, RH = 9, RR = 12;   // hillside slope; map tile; floor height; floor ramp and roof ramp rise
 export const [CX, CZ] = RULES.cityEvery, BAY = 640;
 const imul = Math.imul; let SEED = 1, MIX = 0;
@@ -25,7 +31,7 @@ const sm = (a, b, x) => { x = (x - a) / (b - a); x = x < 0 ? 0 : x > 1 ? 1 : x; 
 export const realm = { on: null }, wave = { r: 1e9, x: 0, z: 0, keep: null, dream: false, start: null, spire: null };
 // the green world begins on a bare hill (wave.start); from about a mile on its woods, lakes, lanes and villages stand. The same formula as lush() in the drawing
 export const lushAt = (x, z) => wave.start ? sm(1100, 2100, Math.hypot(x - wave.start.x, z - wave.start.z)) : 0;
-const apart = c => (!wave.start || Math.hypot(c.x - wave.start.x, c.z - wave.start.z) > 4300 + c.hw) && (!wave.spire || Math.hypot(c.x - wave.spire.x, c.z - wave.spire.z) > 2700 + Math.max(c.hw, c.hl));
+const apart = c => (!wave.start || Math.hypot(c.x - wave.start.x, c.z - wave.start.z) > 4300 + c.hw) && (!wave.spire || Math.hypot(c.x - wave.spire.x, c.z - wave.spire.z) > 2700 + Math.max(c.hw, c.hl)) && inland(c.x, c.z, Math.max(c.hw, c.hl));
 export function grown(x, z) { if (wave.r > 1e6) return 1; const d = Math.hypot(x - wave.x, z - wave.z); let k = (wave.r - d) / (40 + d * .22); k = k < 0 ? 0 : k > 1 ? 1 : k; return k * k * (3 - 2 * k); }
 
 // the finished hill, asked for while parts of it are still under the grass: maps are always drawn from this
@@ -34,7 +40,7 @@ export function raw(f) { const r = wave.r, o = realm.on; wave.r = 1e9; realm.on 
 // ---- a new world: throw away everything remembered and draw a fresh map tile ----
 export const CN = 512, map = { forest: new Float32Array(CN * CN), town: new Float32Array(CN * CN), roads: [] };
 export function setWorld(seed) {
-  SEED = seed | 0; MIX = imul(SEED, 40503) & 0xffffff; chunks.clear(); cells.clear(); cities.clear(); plans.clear(); peaks.clear(); dreams.clear(); lastDK = NaN; hill = null; layout(); lastJ = lastC = null; lastK = lastCK = NaN;
+  SEED = seed | 0; MIX = imul(SEED, 40503) & 0xffffff; chunks.clear(); cells.clear(); cities.clear(); plans.clear(); peaks.clear(); dreams.clear(); castles.clear(); lastAK = NaN; lastDK = NaN; hill = null; coast.on = false; layout(); lastJ = lastC = null; lastK = lastCK = NaN;
   for (let j = 0; j < CN; j++) for (let i = 0; i < CN; i++) { const x = i / CN, z = j / CN, k = j * CN + i; map.forest[k] = sm(.10, .30, noise(x * 9, z * 9, 401, 9) * .75 + noise(x * 23, z * 23, 402, 23) * .38 + noise(x * 70, z * 70, 403, 70) * .16); map.town[k] = 0; }
   for (let t = 0; t < 12; t++) { const cx = hash(t, 1, 410) * CN, cz = hash(t, 2, 410) * CN, R = 15 + 18 * hash(t, 3, 410); for (let j = Math.floor(cz - R); j <= cz + R; j++) for (let i = Math.floor(cx - R); i <= cx + R; i++) { const d = Math.hypot(i - cx, j - cz) / R; if (d > 1) continue; const k = ((j % CN + CN) % CN) * CN + (i % CN + CN) % CN, w = 1 - sm(.55, 1, d + .3 * noise(i / 7, j / 7, 411)); if (w > map.town[k]) map.town[k] = w; } }
   for (let k = 0; k < CN * CN; k++) map.forest[k] *= 1 - map.town[k];
@@ -121,7 +127,8 @@ export function floorOf(t, y) { return Math.max(0, Math.ceil((t.roof - y) / FH))
 export function plat(x, z, y) { if (realm.on) return -1e9;
   let t = towerAt(x, z), best = -1e9; while (t) { const u = rise(t, z), r = t.roof + RR * u; if (r > y + 1.8) return Math.max(best, t.roof - Math.max(1, Math.ceil((t.roof + RH * u - y - 1.8) / FH)) * FH + RH * u); best = r; t = t.up && inT(t.up, x, z) ? t.up : null; } return best;
 }
-export function surf(x, z, y) { if (realm.on) return realm.on.height(x, z, y); const h = height(x, z), p = plat(x, z, y); let s = p > h ? p : h; if (climb.on) { const c = climb.top(x, z, y); if (c > s) s = c; } if (!deck.on) return s; const d = deckTop(x, z, y); return d > s ? d : s; }
+const sleeps = (x, z) => coast.on && wave.r < 1e6 && grown(x, z) < .5, pierAt = (x, z, y) => sleeps(x, z) ? pierTop(x, z, y) : -1e9;
+export function surf(x, z, y) { if (realm.on) return realm.on.height(x, z, y); const h = height(x, z), p = plat(x, z, y); let s = p > h ? p : h; if (coast.on) { const c = pierAt(x, z, y); if (c > s) s = c; } if (climb.on) { const c = climb.top(x, z, y); if (c > s) s = c; } { const c = stoneTop(x, z, y); if (c > s) s = c; } if (!deck.on) return s; const d = deckTop(x, z, y); return d > s ? d : s; }
 
 // ---- the airliner's roof and wings: a surface that moves. p is its middle, f the way it flies, v its speed ----
 const vec = () => ({ x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }, copy(q) { return this.set(q.x, q.y, q.z); }, addScaledVector(q, k) { this.x += q.x * k; this.y += q.y * k; this.z += q.z * k; return this; } });
@@ -142,8 +149,9 @@ export function deckRaw(lx, lz, y) {     // height above the deck's zero line, o
 export function deckTop(x, z, y) { if (Math.abs(x - deck.p.x) > 270 || Math.abs(z - deck.p.z) > 270) return -1e9; const L = deckLocal(x, z), r = deckRaw(L.x, L.z, y - deck.p.y); return r > -1e8 && deck.p.y + r <= y + 1.8 ? deck.p.y + r : -1e9; }
 export const deckPad = (x, z) => { const L = deckLocal(x, z); return Math.abs(L.x) < DK.rampW && L.z < -DK.r0 + 14 && L.z > -DK.r1 ? 1 : 0; };
 export function surfNormal(x, z, y, e, out) {
-  if (realm.on) return realm.on.normal(x, z, e, out); if (climb.on) { const c = climb.top(x, z, y + .5); if (c > -1e8 && c > height(x, z)) return climb.slope(climb.a, out); }
+  if (realm.on) return realm.on.normal(x, z, e, out); if (climb.on) { const c = climb.top(x, z, y + .5); if (c > -1e8 && c > height(x, z)) return climb.slope(climb.a, out); } if (coast.on) { const c = pierAt(x, z, y + .5); if (c > -1e8 && c > height(x, z)) return pierSlope(x, z, out); }
   if (deck.on) { const d = deckTop(x, z, y); if (d > -1e8 && d > height(x, z) && d >= plat(x, z, y)) { const q = .5, g = (a, b) => { const k = deckTop(x + a, z + b, y + .5); return k > -1e8 ? k : d; }, dx = (g(-q, 0) - g(q, 0)) / (2 * q), dz = (g(0, -q) - g(0, q)) / (2 * q), k = Math.abs(dx) > 1.6 || Math.abs(dz) > 1.6 ? 0 : 1, l = Math.hypot(dx * k, 1, dz * k); out.x = dx * k / l; out.y = 1 / l; out.z = dz * k / l; return out; } }
+  { const c = stoneTop(x, z, y + .5); if (c > height(x, z)) { const q = .5, g = (a, b) => { const k = stoneTop(x + a, z + b, y + 1.2); return k > -1e8 && Math.abs(k - c) < .8 ? k : c; }, dx = (g(-q, 0) - g(q, 0)) / (2 * q), dz = (g(0, -q) - g(0, q)) / (2 * q), l = Math.hypot(dx, 1, dz); out.x = dx / l; out.y = 1 / l; out.z = dz / l; return out; } }
   const t = towerAt(x, z, y + 1.8); if (t && plat(x, z, y) > height(x, z)) { const RL = .25 * t.D, u = Math.sqrt(rise(t, z)), s = 2 * (y > t.roof - 2 ? RR : RH) * u / RL, l = Math.hypot(1, s); out.x = 0; out.y = 1 / l; out.z = s / l; return out; } return normal(x, z, e, out);
 }
 
@@ -160,7 +168,7 @@ export function biome(x, z) {           // how much of each kind is here; they a
   const h = 1 - Math.exp(-(x * x + z * z) / 5.5e7), u = (x + h * (2900 * noise(x / 6100 + 5.1, z / 6100, 91) + 620 * noise(x / 1700, z / 1700 + 3.3, 92))) / RX + .5, v = (CZ - z + h * (2500 * noise(x / 6100, z / 6100 + 7.7, 93) + 620 * noise(x / 1700 + 8.8, z / 1700, 94))) / RZ, a = Math.round(u), b = Math.round(v), s = sm(-.034, .034, u - a), t = sm(-.034, .034, v - b);
   W5.fill(0); W5[kindAt(a - 1, b - 1)] += (1 - s) * (1 - t); W5[kindAt(a, b - 1)] += s * (1 - t); W5[kindAt(a - 1, b)] += (1 - s) * t; W5[kindAt(a, b)] += s * t; BIO.sand = W5[1]; BIO.sea = W5[2]; BIO.wood = W5[3]; BIO.snow = W5[4]; return BIO;
 }
-export const sandAt = (x, z) => realm.on || wave.r < 1e6 && grown(x, z) < .5 ? 0 : biome(x, z).sand, wallOn = (x, n) => biome(x, wallZ(x, n)).sand < .35;      // no arch walls out in the sand
+export const sandAt = (x, z) => realm.on ? 0 : wave.r < 1e6 && grown(x, z) < .5 ? coast.on ? (s => s > 700 ? (isleAt(x, z, s) > .4 ? 1 : 0) : shoreSand(s))(shoreS(x, z)) : 0 : biome(x, z).sand, wallOn = (x, n) => biome(x, wallZ(x, n)).sand < .35;      // no arch walls out in the sand
 
 // ---- summits: hills so high that you look down on cities, seas and clouds. Long climb on one side, long fall on the other ----
 const peaks = new Map(), PK = { h: 0, k: 0 };
@@ -170,17 +178,38 @@ export function peakCell(i, j) {
   if (peaks.size > 4000) peaks.clear(); peaks.set(key, p); return p;
 }
 const slide = (t, a, b) => { const s = 1 / (1 - (a + b) / 2); return t >= 1 ? 0 : t < a ? 1 - s * t * t / (2 * a) : t < 1 - b ? 1 - s * (t - a / 2) : s * (1 - t) * (1 - t) / (2 * b); };      // rounded top, even slope, rounded foot
-export function peakAt(x, z) {
+// ---- castles: each on a hill of its own, flat on top. Only in riding country, never in the green world ----
+const castles = new Map(), AX = 3100, AZ = 3300, FORT = { k: 0, d: 0 }; let bare = false, lastA = null, lastAK = NaN;
+export function castleCell(i, j) {
+  const key = i * 100003 + j; let c = castles.get(key); if (c !== undefined) return c; const h = n => hash(i * 5 + 2, j * 5 + 1, n), was = bare; bare = true; c = null; const first = i === -1 && j === -1;
+  if (first || h(601) < .78) for (let k = 0; k < 4 && !c; k++) {
+    const x = first ? -1690 : (i + .5 + (h(602 + k) - .5) * .46) * AX, z = first ? -1640 : (j + .5 + (h(612 + k) - .5) * .46) * AZ, R = 480; if (Math.abs(z - wallZ(x, wallBefore(z))) < 700) continue; let bad = 0; for (const [a, b] of [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R], [350, 350], [-350, 350], [350, -350], [-350, -350]]) if (cityMask(x + a, z + b) > 0 || summit(x + a, z + b).h > (first ? 240 : 60)) bad = 1; if (bad) continue;
+    const B = biome(x, z), id = first ? 'fairy' : B.sand > .45 ? 'sun' : B.snow > .45 ? 'ice' : B.wood > .5 ? (h(621) < .5 ? 'ruin' : h(621) < .8 ? 'fort' : 'fairy') : ['fairy', 'fort', 'ruin', 'east'][h(621) * 4 | 0], P = PLANS[byId[id]], up = node(x, z + 440)[0] + GRADE * (z + 440), y = Math.max(GRADE * z + node(x, z)[0] + P.H, up + 8), yaw = first ? .34 : (h(622) - .5) * .5;
+    c = { kind: 'castle', id: 'k' + key, i, j, x, z, y, k: byId[id], R: P.R + 14, W: 330, yaw, c: Math.cos(yaw), s: Math.sin(yaw), tall: P.tall, name: castleName(h(623), h(624)), ramps: [] };
+    for (const u of [-64, 64]) { const v = -470, X = x + u * c.c - v * c.s, Z = z - u * c.s - v * c.c; c.ramps.push(mk(X, Z, 30, 78, 14, -yaw, true)); }
+  }
+  bare = was; if (castles.size > 3000) castles.clear(); castles.set(key, c); return c;
+}
+// the castle whose hill this place is on. FORT.k: 1 on the flat top, falling to 0 at the foot of the hill
+export function castleAt(x, z) {
+  if (bare) { FORT.k = 0; return null; } const i = Math.floor(x / AX), j = Math.floor(z / AZ), k = i * 100003 + j; if (k !== lastAK) { lastA = castleCell(i, j); lastAK = k; } const c = lastA; FORT.k = 0; if (!c) return null; const d = FORT.d = Math.hypot(x - c.x, z - c.z); if (d >= c.R + c.W) return null; FORT.k = 1 - sm(c.R, c.R + c.W, d); return c;
+}
+export const standing = c => wave.r > 1e6 || grown(c.x, c.z) > .5;
+const stoneTop = (x, z, y) => { const c = castleAt(x, z); return c && FORT.d < c.R + 6 && standing(c) ? castleTop(c, x, z, y) : -1e9; };
+export function castlesNear(x, z, r) { const o = []; for (let i = Math.floor((x - r) / AX); i <= Math.floor((x + r) / AX); i++) for (let j = Math.floor((z - r) / AZ); j <= Math.floor((z + r) / AZ); j++) { const c = castleCell(i, j); if (c && Math.hypot(c.x - x, c.z - z) < r) o.push(c); } return o; }
+// for everyone looking for open ground: a castle's hill counts as a summit
+export function peakAt(x, z) { const c = castleAt(x, z), p = summit(x, z); if (c && p.h < 400) p.h = 400; return p; }
+function summit(x, z) {
   PK.h = PK.k = 0; const i = Math.round(x / CX), c = Math.floor(z / CZ); for (let j = c; j <= c + 1; j++) { const p = peakCell(i, j); if (!p) continue; const dz = z - p.z, t = dz > 0 ? dz / p.up : -dz / p.dn; if (t >= 1) continue; const ax = Math.abs(x - p.x + (460 * noise(z / 1500, i * 3.7 + j, 98) + 170 * noise(z / 460, i * 3.7 + j, 101)) * sm(0, .35, t)), k = (1 - sm(520 - 160 * t, 2350 - 700 * t * t, ax)) * slide(t, p.home && dz<0 ? .061 : .2, .31); if (k > PK.k) { PK.k = k; PK.h = k * p.H * (1 + .07 * noise(x / 620, z / 620, 99)); } } return PK;
 }
 export function peaksNear(x, z, r) { const o = []; for (let i = Math.floor((x - r) / CX); i <= Math.ceil((x + r) / CX); i++) for (let j = Math.floor((z - r) / CZ) - 1; j <= Math.floor((z + r) / CZ) + 1; j++) { const p = peakCell(i, j); if (p && Math.hypot(p.x - x, p.z - z) < r) o.push(p); } return o; }
 
 // ---- the lie of the land ----
-export const REL = { sand: 0, snow: 0, wood: 0, peak: 0 };           // what relief() found out along the way
+export const REL = { sand: 0, snow: 0, wood: 0, peak: 0, fort: 0 };           // what relief() found out along the way
 export function relief(x, z) {        // metres above the endless slope: farmland, sea below zero, mountains, summits
-  const { sand, snow, wood, sea } = biome(x, z), a = noise(x / 15000 + 3.3, z / 15000 + 1.7, 71), b = noise(x / 5200, z / 5200, 72), c = noise(x / 1900, z / 1900, 73); let e = (a * .75 + b * .62 + c * .20 + .06) * 420 + 95 - 300 * sea + 130 * sand, r = 0;
+  const cs = castleAt(x, z), fk = cs ? FORT.k : 0, { sand, snow, wood, sea } = biome(x, z), a = noise(x / 15000 + 3.3, z / 15000 + 1.7, 71), b = noise(x / 5200, z / 5200, 72), c = noise(x / 1900, z / 1900, 73); let e = (a * .75 + b * .62 + c * .20 + .06) * 420 + 95 - 300 * sea + 130 * sand, r = 0;
   if (e > 0) { const m = sm(.02, .45, noise(x / 17000 + 8.1, z / 17000, 74) + .30 * b + .22 * snow), q = 1 - Math.abs(noise(x / 5400, z / 5400, 75)); r = m * q * q * RULES.mountains * sm(20, 230, e) * (1 - .92 * sand); e *= .22; } else e = Math.max(e * 1.4, -400);
-  const home = Math.exp(-((x / 1500) ** 2) - (((z + 500) / 2100) ** 2)), dx = (x - 1600) / 5350, dz = (z + 7380) / 3130, bay = 1 - dx * dx - dz * dz + .26 * noise(x / 1100, z / 1100, 76) + .09 * noise(x / 460, z / 510, 77); const pk = peakAt(x, z), ph = pk.h, near = sm(0, .10, pk.k); e = lerp(e + r * (1 - near), 40, home); if (sand > 0 && e < 16) e = lerp(e, 16, sm(.3, .7, sand)); if (bay > 0) e = lerp(e, -170, sm(0, .5, bay));
+  const home = Math.exp(-((x / 1500) ** 2) - (((z + 500) / 2100) ** 2)), dx = (x - 1600) / 5350, dz = (z + 7380) / 3130, bay = 1 - dx * dx - dz * dz + .26 * noise(x / 1100, z / 1100, 76) + .09 * noise(x / 460, z / 510, 77); const pk = summit(x, z), ph = pk.h, near = sm(0, .10, pk.k); e = lerp(e + r * (1 - near), 40, home); if (sand > 0 && e < 16) e = lerp(e, 16, sm(.3, .7, sand)); if (bay > 0) e = lerp(e, -170, sm(0, .5, bay));
   // Broad low headlands flank the starting bay. Both mesh resolutions
   // sample this contour, including the surf transition on its far edge.
   if (z < -1450 && z > -4660 && Math.abs(x)<2950) {
@@ -188,7 +217,7 @@ export function relief(x, z) {        // metres above the endless slope: farmlan
     const land = coast*sm(-4660,-3760,z)*(1-sm(-2100,-1450,z));
     e=lerp(e,32+20*noise(x/450,z/400,87),land);
   }
-  const cm = cityMask(x, z); if (cm > 0) e = lerp(e, 30, cm); if (ph > 0) e = (e < 34 ? lerp(e, 34, near) : e) + ph * (1 - cm); REL.sand = sand * sm(-35, 1, e); REL.snow = snow; REL.wood = wood; REL.peak = ph; return e;
+  const cm = cityMask(x, z); if (cm > 0) e = lerp(e, 30, cm); if (ph > 0) e = (e < 34 ? lerp(e, 34, near) : e) + ph * (1 - cm); if (cs) e = lerp(Math.max(e, -60 * (1 - fk)), cs.y - GRADE * z, fk); REL.fort = fk; REL.sand = sand * sm(-35, 1, e); REL.snow = snow; REL.wood = wood; REL.peak = ph; return e;
 }
 // Downhill is -Z. The second harmonic shortens the lee without a cusp.
 function dunes(x, z) {
@@ -201,7 +230,7 @@ function dunes(x, z) {
 }
 const TERRACE = 1500, POOL = 700, out = new Float64Array(3);
 function node(x, z) {                 // everything smooth: height above the plain slope, sea amount, city amount
-  const cm = cityMask(x, z), e = relief(x, z), { sand, peak } = REL, sea = 1 - sm(-46, 0, e), wild = 1 - .85 * cm;
+  const cm = cityMask(x, z), e = relief(x, z), { sand, peak } = REL, sea = 1 - sm(-46, 0, e), wild = (1 - .85 * cm) * (1 - REL.fort);
   const big = 24 * noise(x / 800, z / 860, 1) + 11 * noise(x / 330 + 9.1, z / 360, 2), w = z + 200 * noise(x / 900, z / 1500, 3), t = w / TERRACE, k = Math.floor(t), f = t - k, tall = 74 * (.3 + .9 * hash(k, 0, 5)), step = tall * (sm(.42, .56, f) - f);
   let roll = big + step * (1 - .8 * sm(20, 160, peak)); if (sand > .02) roll = lerp(roll, dunes(x, z), sm(.15, .75, sand)); let H = Math.max(e, 0) + roll * wild; if (sea > 0) { const p = z / POOL, q = p - Math.floor(p); H = lerp(H, GRADE * POOL * (sm(.34, .66, q) - q), sea); }     // the sea steps down the hill: flat pools joined by long water slides
   out[0] = H; out[1] = sea; out[2] = cm; return out;
@@ -226,7 +255,7 @@ export function lane(x, z) { const i0 = Math.round(x / LANE); let bi = i0, bd = 
 const mk = (x, z, H, L, W, a = 0, mega = false, D = 0) => ({ x, z, H, L, W, B: H * .8, D, s: Math.sin(a), c: Math.cos(a), mega, big: H > 20 ? 2 : H > 9 ? 1 : 0, key: Math.round(x) * 7 + Math.round(z) });
 function laneJump(i, j) {
   const r = hash(i, j, 31), R = RULES.ramps; if (r < R.none || (Math.abs(i) < 2 && j > -2)) return null; const z = (j + .3 + .4 * hash(i, j, 34)) * JZ, q = hash(i, j, 35), off = hash(i, j, 33) < .3, x = laneX(i, z) + (off ? (hash(i, j, 37) - .5) * 80 : 0);
-  if (cityMask(x, z) > .01 || Math.abs(z - wallZ(x, Math.max(1, wallBefore(z)))) < 520 && z < -CZ / 2) return null; for (const b of [0, 1]) { const p = peakCell(Math.round(x / CX), Math.floor(z / CZ) + b); if (p && Math.abs(x - p.x) < 900 && Math.abs(z - p.ramps[0].z) < 600) return null; } const a = Math.atan2(laneX(i, z - 20) - laneX(i, z + 20), 40) * (off ? .4 : 1);
+  if (cityMask(x, z) > .01 || Math.abs(z - wallZ(x, Math.max(1, wallBefore(z)))) < 520 && z < -CZ / 2) return null; for (const b of [0, 700]) { const c = castleCell(Math.floor(x / AX), Math.floor((z - b) / AZ)); if (c && Math.abs(x - c.x) < 520 && z - c.z < 1150 && z - c.z > -560) return null; } for (const b of [0, 1]) { const p = peakCell(Math.round(x / CX), Math.floor(z / CZ) + b); if (p && Math.abs(x - p.x) < 900 && Math.abs(z - p.ramps[0].z) < 600) return null; } const a = Math.atan2(laneX(i, z - 20) - laneX(i, z + 20), 40) * (off ? .4 : 1);
   return r < R.small ? mk(x, z, 4.5 + 3 * q, (4.5 + 3 * q) * 3.6, 7.5, a) : r < R.medium ? mk(x, z, 11 + 6 * q, (11 + 6 * q) * 2.75, 11, a, false, 12) : r < R.big ? mk(x, z, 24 + 10 * q, (24 + 10 * q) * 2.45, 15, a, false, 26) : mk(x, z, 46 + 8 * q, (46 + 8 * q) * 2.15, 18, a, true, 34);
 }
 const cells = new Map(); let lastJ = null, lastJK = NaN;
@@ -234,7 +263,7 @@ function rampsIn(x, z) {              // all ramps that can touch this patch
   const i = Math.round(x / LANE), j = Math.floor(z / JZ), k = i * 100003 + j; if (k === lastJK && lastJ) return lastJ; let L = cells.get(k);
   if (!L) {
     L = []; for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 2; b++) { const J = laneJump(a, b); if (J) L.push(J); } const xa = (i - .5) * LANE - 100, xb = (i + .5) * LANE + 100, za = j * JZ - 190, zb = (j + 1) * JZ + 190, add = J => { if (J.x > xa && J.x < xb && J.z > za && J.z < zb) L.push(J); };
-    for (const a of [Math.floor(za / CZ), Math.floor(zb / CZ)]) { const c = cityCell(Math.round(x / CX), a); if (c) c.ramps.forEach(add); for (const b of [0, 1]) peakCell(Math.round(x / CX), a + b)?.ramps.forEach(add); } const n = wallBefore(z); if (RULES.arches && n > 0) for (let b = Math.floor(xa / BAY); b <= Math.floor(xb / BAY); b++) { const X = (b + .5) * BAY; if (wallOn(X, n)) add(mk(X, wallZ(X, n) + 300, 44, 98, 18, 0, true)); }
+    for (const a of [Math.floor(za / CZ), Math.floor(zb / CZ)]) { const c = cityCell(Math.round(x / CX), a); if (c) c.ramps.forEach(add); for (const b of [0, 1]) peakCell(Math.round(x / CX), a + b)?.ramps.forEach(add); } for (const a of new Set([Math.floor(xa / AX), Math.floor(xb / AX)])) for (let b = Math.floor((za - 700) / AZ); b <= Math.floor(zb / AZ); b++) castleCell(a, b)?.ramps.forEach(add); const n = wallBefore(z); if (RULES.arches && n > 0) for (let b = Math.floor(xa / BAY); b <= Math.floor(xb / BAY); b++) { const X = (b + .5) * BAY; if (wallOn(X, n)) add(mk(X, wallZ(X, n) + 300, 44, 98, 18, 0, true)); }
     L = [...new Set(L)]; if (cells.size > 5000) cells.clear(); cells.set(k, L);
   }
   lastJ = L; lastJK = k; return L;
@@ -253,7 +282,7 @@ function rampAt(x, z) {
   }
   return ramp;
 }
-export function boostAt(x, z) { if (realm.on) return realm.on.boost(x, z); if (slabAt(x, z)) return 2; rampAt(x, z); return ramp.mat && grown(x, z) > .5 ? (ramp.mega ? 2 : 1) : 0; }
+export function boostAt(x, z, y) { if (realm.on) return realm.on.boost(x, z); if (y !== undefined) { const t = stoneTop(x, z, y); if (t > height(x, z)) return castlePad.pad; } if (sleeps(x, z)) { const s = shoreS(x, z); return s > 100 && (pierUp(x, z) || s > 200 && afloat(x, z, s) > .5 && !(isleAt(x, z, s) > 0)) ? 2 : 0; } if (slabAt(x, z)) return 2; rampAt(x, z); return ramp.mat && grown(x, z) > .5 ? (ramp.mega ? 2 : 1) : 0; }
 // the end of a floor or a roof, where it sweeps up
 export function floorRamp(x, z, y) { let t = towerAt(x, z); if (!t) return 0; while (t.up && inT(t.up, x, z) && y > t.roof) t = t.up; return rise(t, z) > .02 ? 3 : 0; }
 export function rampUnder(x, z) { if (realm.on || grown(x, z) < .5) return null; rampAt(x, z); return ramp.mat ? ramp.J : null; }
@@ -274,7 +303,11 @@ const slabAt = (x, z) => quake.k > 0 && quake.slabs.some(s => { const a = x - s.
 export const swallowed = (x, z) => quake.k > 0 && (Math.hypot(x - quake.x, z - quake.z) < quake.R * 1.10 || quake.slabs.some(s => { const a = x - s.x, b = z - s.z, u = a * s.s - b * s.c; return u < s.H && u > -s.L - 6 && Math.abs(a * s.c + b * s.s) < s.W + 6; }));
 
 // ---- height ----
-export function height(x, z) { if (realm.on) return realm.on.height(x, z); const h = quake.k > 0 ? solid(x, z) + torn(x, z) : solid(x, z); return wave.r > 1e6 ? h : h - (ramp.h + ramp.bowl + soft) * (1 - grown(x, z)); }
+export function height(x, z) {
+  if (realm.on) return realm.on.height(x, z); const A = wave.r > 1e6 ? 0 : 1 - grown(x, z); let s = -1e9;
+  if (A > 0 && coast.on) { s = shoreS(x, z); if (A === 1 && s > OPEN) { ramp.h = ramp.bowl = soft = 0; return GRADE * z + afloat(x, z, s); } }        // the open sea costs nothing
+  const h = quake.k > 0 ? solid(x, z) + torn(x, z) : solid(x, z); if (!A) return h; const y = h - (ramp.h + ramp.bowl + soft) * A; return s > -coast.w ? lerp(y, GRADE * z + shoreP(s) + (s > 0 ? afloat(x, z, s) : 0), shoreM(s) * A) : y;
+}
 let soft = 0; export const rampPart = () => ramp.h + ramp.bowl + soft;          // how much of the height just asked for sleeps in the green world: ramps, and most of the short bumps
 // the hill the green world begins on: a brow that rises to the right and falls away ahead, down to the plain. It stays when the rest grows back
 let hill = null; export const setHill = h => { hill = h; };
@@ -285,22 +318,25 @@ export function knoll(X, u) {              // X: to the right of its top, u: ahe
 }
 const mound = (x, z) => hill ? knoll(x - hill.x, hill.z - z) : 0;
 export function solid(x, z) {             // the finished hill, whatever has grown back so far
-  const m = macro(x, z), h = m.h, wild = (1 - m.sea) * (1 - .92 * m.city), J = rampAt(x, z), q = (1 - .9 * J.flat) * wild;
+  castleAt(x, z); const fk = FORT.k, m = macro(x, z), h = m.h, wild = (1 - m.sea) * (1 - .92 * m.city) * (1 - fk), J = rampAt(x, z), q = (1 - .9 * J.flat) * wild;
   let s = 0; if (q > .02) { const rough = .35 + .9 * sm(-.1, .5, noise(x / 700, z / 700, 8)); s = (1.7 * noise(x / 118, z / 126, 4) * rough + .12 * noise(x / 15, z / 15, 6) + .025 * noise(x / 4.2, z / 4.2, 7)) * q; }
   soft = .86 * s; if (m.sea > .02) s += m.sea * .10 * noise(x / 13, z / 9, 9); return GRADE * z + h + s + J.h + J.bowl + mound(x, z);
 }
 export function farHeight(x, z) { const o = node(x, z), h = o[0], w = (1 - o[1]) * (1 - .92 * o[2]), J = rampAt(x, z), s = 1.2 * noise(x / 118, z / 126, 4) * w * (1 - .9 * J.flat); soft = .86 * s; return GRADE * z + h + s + J.h + J.bowl + mound(x, z); }
-export const seaAt = (x, z) => realm.on || wave.r < 1e6 && grown(x, z) < .5 && lushAt(x, z) < .5 ? 0 : macro(x, z).sea, cityAmt = (x, z) => macro(x, z).city;
+// y: how high you are there, if it matters: on a pier you are not in the water
+export const seaAt = (x, z, y) => { if (realm.on) return 0; if (wave.r < 1e6 && grown(x, z) < .5) { const s = shoreS(x, z); if (s > -170) return s > 700 && isleAt(x, z, s) > .4 || y !== undefined && pierTop(x, z, y) > -1e8 ? 0 : shoreWet(s); if (lushAt(x, z) < .5) return 0; } return macro(x, z).sea; };
+export const cityAmt = (x, z) => macro(x, z).city;
 export function normal(x, z, e, o) { const hx = height(x + e, z) - height(x - e, z), hz = height(x, z + e) - height(x, z - e), l = Math.hypot(hx, 2 * e, hz); o.x = -hx / l; o.y = 2 * e / l; o.z = -hz / l; return o; }
 // what the ground is made of: -1..0 water, 0..1 worn dirt, about 1.5 road, 2..3 ramp paint (the fraction says how far across)
-export function dirt(x, z) { return realm.on ? realm.on.dirt(x, z) : wave.r < 1e6 && grown(x, z) < .5 ? 0 : paint(x, z); }
+export function dirt(x, z, y) { if (coast.on && y !== undefined && wave.r < 1e6 && (pierTop(x, z, y + .6) > -1e8 || isleAt(x, z, shoreS(x, z)) > .4)) return 0; return realm.on ? realm.on.dirt(x, z) : wave.r < 1e6 && grown(x, z) < .5 ? coast.on ? -shoreWet(shoreS(x, z)) : 0 : paint(x, z); }
+let drawing = false;                 // the way up to a castle is drawn sharp by the ground itself: here it only leaves worn earth beside it
 function paint(x, z, far = false) {
-  rampAt(x, z); if (ramp.mat) return ramp.mat; const sea = far ? out[1] : macro(x, z).sea; if (sea > .02) return -sea; const r = roadAt(x, z), c = far ? out[2] : M.city; if (c > .6 && far === false) { const st = street(x, z); if (st) return 1.5; } if (r > .3) return 1.5 * r; if (far) return 0;
+  rampAt(x, z); if (ramp.mat) return ramp.mat; { const c = castleAt(x, z); if (c && (FORT.k === 1 || FORT.d < 480)) { const dx = x - c.x, dz = z - c.z, u = dx * c.c - dz * c.s, v = -dx * c.s - dz * c.c; if (Math.abs(u) < 8 && v < 0 && FORT.d < 480 || FORT.d < c.R && yard(c, u, v)) return drawing ? .62 : 1.5; } } const sea = far ? out[1] : macro(x, z).sea; if (sea > .02) return -sea; const r = roadAt(x, z), c = far ? out[2] : M.city; if (c > .6 && far === false) { const st = street(x, z); if (st) return 1.5; } if (r > .3) return 1.5 * r; if (far) return 0;
   const L = lane(x, z), wear = .5 + .5 * noise(x / 23, z / 31, 21), keep = sm(-.02, .42, noise(L.i * 5.1, z / 190, 22)); return (1 - sm(.24, .9 + .35 * wear, Math.abs(L.d + .35 * noise(z / 9, L.i, 23)))) * keep * (.45 + .45 * wear) * (1 - c);
 }
 // the same for drawing: ramp paint reaches a little past the edge (pad), so its border can be cut cleanly for every pixel. +4 means there is water underneath
 export function dirtPaint(x, z, far, pad) {
-  ramp.pad = pad; const d = paint(x, z, far), e = ramp.mat || ramp.edge; ramp.pad = 0; if (!e) return d; return e + ((far ? out[1] : macro(x, z).sea) > .3 ? 4 : 0);
+  ramp.pad = pad; drawing = true; const d = paint(x, z, far), e = ramp.mat || ramp.edge; ramp.pad = 0; drawing = false; if (!e) return d; return e + ((far ? out[1] : macro(x, z).sea) > .3 ? 4 : 0);
 }
 function street(x, z) { const c = cityNear(x, z); if (!c || Math.abs(x - c.x) > c.hw + 30 || Math.abs(z - c.z) > c.hl + 40) return 0; let a = (x - c.x) / CU + (c.C - 1) / 2 + .5, b = (c.z - z) / CW + (c.R - 1) / 2 + .5; a = Math.abs(a - Math.round(a)) * CU; b = Math.abs(b - Math.round(b)) * CW; return a < 13 || b < 20 ? 1 : 0; }
 // a clear spot on a riding line, going downhill from here
@@ -317,7 +353,7 @@ export function treeAt(ix, iz) {
   const verge = Math.abs(x)<89 && z<160 && z>-1880 && Math.abs(x-summitX(z))>8.5;
   if (verge && r < .53) k=hash(ix,iz,58)<.22?5:k;
   else if (sand > .3) { const c = cityMask(x, z); if (r > .009 + .10 * c + .05 * sm(.55, .8, noise(x / 900, z / 900, 58))) return null; k = c > .02 || r > .009 || hash(ix, iz, 57) < .5 ? 3 : 4; } else if (r > Math.max(Math.min(.43, .006 + .42 * f * f), .94 * deep)) return null; else if (snow > .4 || wood > .5 && hash(ix, iz, 57) < .74) k = 5; if (Math.abs(lane(x, z).d) < 9) return null;
-  const m = macro(x, z); if (m.sea > .05 || m.city > .35 || roadAt(x, z) > 0) return null; rampAt(x, z); if (ramp.flat > .02 + .7 * deep || ramp.h > .05) return null; return { x, z, w: deep > .5, s: (.8 + .8 * hash(ix, iz, 55)) * (1 + .35 * deep), r: hash(ix, iz, 56) * 6.283, k };
+  { const c = castleAt(x, z); if (c && (FORT.d < c.R + 46 || Math.abs((x - c.x) * c.c - (z - c.z) * c.s) < 22 && z > c.z)) return null; } const m = macro(x, z); if (m.sea > .05 || m.city > .35 || roadAt(x, z) > 0) return null; rampAt(x, z); if (ramp.flat > .02 + .7 * deep || ramp.h > .05) return null; return { x, z, w: deep > .5, s: (.8 + .8 * hash(ix, iz, 55)) * (1 + .35 * deep), r: hash(ix, iz, 56) * 6.283, k };
 }
 // room for something wide: no water, tower, road, dune or ramp under it (the far end of a landing strip is fine)
 export function openGround(x, z, a, b) { for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) { const X = x + i * a, Z = z + j * b; if (roadAt(X, Z) > .05 || towerAt(x + i * (a + 9), z + j * (b + 9))) return false; } for (const J of rampsIn(x, z)) { const dx = x - J.x, dz = z - J.z, r = Math.hypot(a, b), u = dx * J.s - dz * J.c; if (Math.abs(dx * J.c + dz * J.s) < J.W + J.H * 1.1 + r && u > -J.L - 60 - r && u < J.B + 110 + r) return false; } const m = macro(x, z); return m.sea < .05 && peakAt(x, z).h < 30 && sandAt(x, z) < .3; }
@@ -327,5 +363,5 @@ export function houseAt(ix, iz) {     // same grid as the painted map, which rep
 }
 export function balloonAt(i, j) { const S = RULES.balloonEvery; if (hash(i, j, 91) > RULES.balloonChance) return null; const x = (i + .15 + .7 * hash(i, j, 92)) * S, z = (j + .15 + .7 * hash(i, j, 93)) * S; if (cityMask(x, z) > .1) return null; return { x, z, y: GRADE * z + node(x, z)[0] + 60 + 190 * hash(i, j, 94), c: hash(i, j, 95), id: i * 100003 + j }; }
 // ---- where to go next ----
-export function placesAhead(x, z, n = 2) { const o = []; for (const c of citiesNear(x, z, 9000)) if (c.z - c.hl < z - 40) o.push({ kind: 'city', name: c.name, x: c.x, z: c.z + c.hl, id: c.id, d: Math.hypot(Math.max(0, Math.abs(c.x - x) - c.hw), Math.max(0, z - c.z - c.hl)), c }); for (const p of peaksNear(x, z, 9000)) if (p.z < z - 40) o.push({ kind: 'peak', name: p.name, x: p.x, z: p.z, id: p.id, d: Math.hypot(Math.max(0, Math.abs(p.x - x) - 600), z - p.z), p }); o.sort((a, b) => a.d - b.d); return o.slice(0, n); }
+export function placesAhead(x, z, n = 2) { const o = []; for (const c of citiesNear(x, z, 9000)) if (c.z - c.hl < z - 40) o.push({ kind: 'city', name: c.name, x: c.x, z: c.z + c.hl, id: c.id, d: Math.hypot(Math.max(0, Math.abs(c.x - x) - c.hw), Math.max(0, z - c.z - c.hl)), c }); for (const p of peaksNear(x, z, 9000)) if (p.z < z - 40) o.push({ kind: 'peak', name: p.name, x: p.x, z: p.z, id: p.id, d: Math.hypot(Math.max(0, Math.abs(p.x - x) - 600), z - p.z), p }); for (const c of castlesNear(x, z, 7000)) if (c.z < z - 60) o.push({ kind: 'castle', name: c.name, x: c.x, z: c.z, id: c.id, d: Math.hypot(c.x - x, c.z - z), c }); o.sort((a, b) => a.d - b.d); return o.slice(0, n); }
 export const world = { get seed() { return SEED; } }; setWorld(1);

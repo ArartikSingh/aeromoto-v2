@@ -122,7 +122,7 @@ export class Waterfront {
         varying vec3 vR,vP,vN,vS; varying float vId;
         void main(){
           vec2 delta=aBlock.xz-uCW;
-          float fade=(1.-smoothstep(4350.,5450.,length(delta)))*spring(aBlock.xz);
+          float fade=(1.-smoothstep(4350.,5450.,length(delta)))*max(grown(aBlock.xz),spring(aBlock.xz)*step(coS(aBlock.xz),-uCo2.y));
           vec3 size=vec3(aSize.x,aSize.y+29.,aSize.z);
           vR=vec3(delta.x,aBlock.y+uGY-.19*uCW.y-uCam.y,delta.y);
           vR.xz+=position.xz*size.xz;

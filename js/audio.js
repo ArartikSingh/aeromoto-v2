@@ -1,8 +1,8 @@
 // Sound: the songs of the worlds (SONGS) and real recordings only (sfx/, see CREDITS.md). Nothing is synthesised.
-const ONCE = ['land', 'smash', 'tinkle', 'whoosh', 'jet', 'bird', 'wing', 'wood', 'wreck', 'splash', 'bounce', 'chute', 'ignite', 'rev', 'hiss', 'cheer', 'boom', 'crash', 'blow'];
-const GAP = { land: .3, splash: .4, wreck: 1, smash: .15, bird: .07, wing: .3, wood: .09, whoosh: .12, tinkle: .1, ignite: .5, rev: 1, hiss: .5, cheer: 2, crash: .4, blow: .25, boom: 3 };
+const ONCE = ['land', 'smash', 'tinkle', 'whoosh', 'jet', 'bird', 'wing', 'wood', 'wreck', 'splash', 'bounce', 'chute', 'ignite', 'rev', 'hiss', 'cheer', 'boom', 'crash', 'blow', 'groan', 'tree', 'chair', 'cloth', 'planks', 'stone', 'plates', 'clang', 'pane'];
+const GAP = { land: .3, splash: .4, wreck: 1, smash: .15, bird: .07, wing: .3, wood: .09, whoosh: .12, tinkle: .1, ignite: .5, rev: 1, hiss: .5, cheer: 2, crash: .4, blow: .25, boom: 3, groan: 1.2, tree: .09, chair: .10, cloth: .09, planks: .16, stone: .14, plates: .2, clang: .12, pane: .15 };
 // Loops: length in seconds of one seamless turn (the files run on a little so any decoder delay is harmless); engines also carry the note they were recorded at.
-const LOOP = { eng1: [1.89456, 22], eng2: [.66422, 48], eng3: [.88277, 97], eng4: [.95671, 150], wind: [5.5], flap: [3.4], burn: [4.6], roll: [2.8], water: [4.2], squeal: [2.75], traffic: [12] };
+const LOOP = { eng1: [1.89456, 22], eng2: [.66422, 48], eng3: [.88277, 97], eng4: [.95671, 150], wind: [5.5], flap: [3.4], burn: [4.6], roll: [2.8], water: [4.2], squeal: [2.75], traffic: [12], shore: [20] };
 // Which song belongs to which world: file, loudness (they are mastered differently), how softly it comes in, where in the song it starts.
 // The hill has a playlist: hill0, hill1, hill2 and so on, one after another. To add a song, put the file into music/ and one more entry here.
 // The space song has 61 beats a minute. When the two worlds appear it jumps, on the beat, to the place from where its peak runs right into the last explosion
@@ -10,7 +10,7 @@ const SONGS = { hill0: ['music/journey.mp3', .62, 1.2, 0], hill1: ['music/filame
 const HILL = Object.keys(SONGS).filter(k => k.startsWith('hill')), BEAT = 60 / 61, ON = 80.64, TAIL = 18;
 const cl = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x, up = (x, a, b) => { x = cl((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 // Breaking glass is quiet and muffled, as if heard through the helmet: loudness, and everything above this pitch is taken off
-const SOFT = { smash: [.5, 1100], tinkle: [.45, 3000] };
+const SOFT = { blow: [1.35, 430], smash: [.5, 1100], tinkle: [.45, 3000] };
 export class Sound {
   constructor() { this.on = false; this.muted = false; this.buf = {}; this.last = {}; this.raw = {}; for (const n of [...ONCE, ...Object.keys(LOOP)]) this.raw[n] = fetch(`sfx/${n}.mp3`).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null); }
   start() {
@@ -27,7 +27,7 @@ export class Sound {
     this.c = C; this.on = true; this.master = C.createGain(); this.master.gain.value = this.muted ? 0 : .8; this.master.connect(C.destination); this.all = C.createGain(); this.all.connect(this.master);
     const L = this.fx = C.createDynamicsCompressor(); L.threshold.value = -9; L.ratio.value = 10; L.attack.value = .002; L.release.value = .12; L.connect(this.all);
     const G = this.g = {}, tone = (type, f) => { const q = C.createBiquadFilter(); q.type = type; q.frequency.value = f; q.Q.value = .5; q.connect(this.bed); return q; };
-    this.bed = C.createGain(); this.bed.gain.value = 1; this.bed.connect(this.all); this.f = { eng: tone('lowpass', 900), air: tone('lowpass', 600), burn: tone('lowpass', 1200), roll: tone('lowpass', 1500), water: tone('lowpass', 3000), squeal: tone('lowpass', 3200), traffic: tone('lowpass', 2600), gale: tone('bandpass', 400) }; this.f.gale.Q.value = 1.1;
+    this.bed = C.createGain(); this.bed.gain.value = 1; this.bed.connect(this.all); this.f = { eng: tone('lowpass', 900), air: tone('lowpass', 600), burn: tone('lowpass', 1200), roll: tone('lowpass', 1500), water: tone('lowpass', 3000), squeal: tone('lowpass', 3200), traffic: tone('lowpass', 2600), shore: tone('lowpass', 5200), gale: tone('bandpass', 400) }; this.f.gale.Q.value = 1.1;
     for (const n in LOOP) { const g = G[n] = { v: C.createGain(), s: null, to: {} }; g.v.gain.value = 0; g.v.connect(n.startsWith('eng') ? this.f.eng : n === 'wind' || n === 'flap' ? this.f.air : this.f[n]); }
     { const g = G.gale = { v: C.createGain(), s: null }; g.v.gain.value = 0; g.v.connect(this.f.gale); }        // the second wind in the golden rooms: the same recording, from another place in it, thin and high
     { const g = G.rain = { v: C.createGain(), s: null }, q = C.createBiquadFilter(); q.type = 'highpass'; q.frequency.value = 1500; q.Q.value = .4; g.v.gain.value = 0; g.v.connect(q); q.connect(this.bed); }        // rain: the running water recording without its low part
@@ -91,7 +91,7 @@ export class Sound {
     this.to(F.roll.frequency, (s.sand > .5 ? 900 : s.snow > .5 ? 1300 : 2100) * (.6 + .5 * go + .5 * sk) * sl, .1, T, 'fr'); if (G.roll.s) this.to(G.roll.s.playbackRate, (.75 + .7 * go) * (s.sand > .5 ? .8 : 1) * sl, .08, T, 'rr');
     this.to(G.water.v.gain, on && s.kind === 'board' ? .16 + .5 * go + .3 * sk : on && s.road ? .13 * go : 0, .07, T, 'water'); if (G.water.s) this.to(G.water.s.playbackRate, (.8 + .7 * go) * sl, .1, T, 'rwa'); this.to(F.water.frequency, (1400 + 4200 * go) * sl, .1, T, 'fwa');
     /* between the two colliding worlds the traffic loses its mind: horns and brakes, a little way off and never in front of the music. Its horns sink in pitch as the ground closes in */
-    const mad = cl(s.traffic || 0); this.to(G.traffic.v.gain, .62 * mad, mad ? .5 : .12, T, 'traffic'); this.to(F.traffic.frequency, (1500 + 2100 * mad) * sl, .3, T, 'ftr'); if (G.traffic.s) this.to(G.traffic.s.playbackRate, (1.04 - .12 * mad) * sl, .3, T, 'rtr');
+    const mad = cl(s.traffic || 0); this.to(G.shore.v.gain, .55 * cl(s.shore || 0), .5, T, 'shore'); this.to(G.traffic.v.gain, .62 * mad, mad ? .5 : .12, T, 'traffic'); this.to(F.traffic.frequency, (1500 + 2100 * mad) * sl, .3, T, 'ftr'); if (G.traffic.s) this.to(G.traffic.s.playbackRate, (1.04 - .12 * mad) * sl, .3, T, 'rtr');
     /* the drift car's tyres: they cry louder and higher the further the tail hangs out */
     const sq = cl(s.squeal || 0); this.to(G.squeal.v.gain, .50 * sq ** 1.3, sq ? .05 : .12, T, 'squeal'); this.to(F.squeal.frequency, (1500 + 4200 * sq) * sl, .08, T, 'fsq'); if (G.squeal.s) this.to(G.squeal.s.playbackRate, (.80 + .26 * sq + .08 * up(s.v, 15, 60)) * sl, .06, T, 'rsq');
   }

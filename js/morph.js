@@ -51,8 +51,9 @@ export function pieces(mesh, root, still = false) {
 }
 // what the pieces of one machine fold into when the other machine is next: scale and shift, in the machine's own space
 export const INTO = {
-  bike: { foot: [.25, 0, .25, 0, .04, 0], board: [.6, 0, 1.1, 0, .09, 0], buggy: [1.9, .85, 1.35, 0, .10, 0], wing: [3, .12, .55, 0, .68, -.12] },
-  buggy: { bike: [.25, .8, .75, 0, .05, 0], board: [.25, 0, .8, 0, .09, 0], wing: [1.1, .1, .4, 0, .68, -.10] },
-  wing: { bike: [1.8, 1, 2.2, 0, -.40, .2], buggy: [2.4, 1, 2.6, 0, -.40, .2], board: [1.2, .4, 2.6, 0, -.55, .2] },
+  bike: { foot: [.25, 0, .25, 0, .04, 0], board: [.6, 0, 1.1, 0, .09, 0], buggy: [1.9, .85, 1.35, 0, .10, 0], boat: [2.4, .55, 2.9, 0, .25, 0], wing: [3, .12, .55, 0, .68, -.12] },
+  buggy: { boat: [1.2, .5, 2.2, 0, .2, 0], bike: [.25, .8, .75, 0, .05, 0], board: [.25, 0, .8, 0, .09, 0], wing: [1.1, .1, .4, 0, .68, -.10] },
+  wing: { boat: [3.6, 1, 6, 0, -.40, .2], bike: [1.8, 1, 2.2, 0, -.40, .2], buggy: [2.4, 1, 2.6, 0, -.40, .2], board: [1.2, .4, 2.6, 0, -.55, .2] },
+  boat: { bike: [.28, .8, .30, 0, .12, 0], board: [.27, 0, .32, 0, .09, 0], buggy: [.7, .8, .42, 0, .1, 0], wing: [.5, .1, .10, 0, .68, -.10] },
   board: {}
 };

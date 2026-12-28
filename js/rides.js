@@ -5,7 +5,8 @@ import * as T from '../vendor/three.module.min.js';
 import { U, SKY, keepAlpha } from './shared.js';
 import { COM } from './bike.js';
 import { folds, morphing, shadowOf, pieces } from './morph.js';
-const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), UP = v(0, 1, 0), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+import { buildBoat } from './boat.js';
+const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), UP = v(0, 1, 0), clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t;
 function join(list) { const P = [], N = [], I = []; for (const g of list) { const o = P.length / 3, p = g.attributes.position, n = g.attributes.normal; for (let i = 0; i < p.count; i++) { P.push(p.getX(i), p.getY(i), p.getZ(i)); N.push(n.getX(i), n.getY(i), n.getZ(i)); } if (g.index) for (const i of g.index.array) I.push(o + i); else for (let i = 0; i < p.count; i++) I.push(o + i); } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); g.setIndex(I); return g; }
 const rod = (a, b, r = .034) => { const d = v().subVectors(b, a), g = new T.CylinderGeometry(r, r, d.length(), 8); g.applyQuaternion(new T.Quaternion().setFromUnitVectors(UP, d.normalize())); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); return g; };
 const pipe = (pts, r) => { const L = []; for (let i = 0; i < pts.length - 1; i++) { L.push(rod(pts[i], pts[i + 1], r)); const s = new T.SphereGeometry(r || .034, 8, 6); s.translate(pts[i].x, pts[i].y, pts[i].z); L.push(s); } return L; };
@@ -15,10 +16,11 @@ const both = f => [...f(-1), ...f(1)];
 const loft = (z0, w0, a0, b0, z1, w1, a1, b1) => block([[-w0, a0, z0], [w0, a0, z0], [w0, b0, z0], [-w0, b0, z0], [-w1, a1, z1], [w1, a1, z1], [w1, b1, z1], [-w1, b1, z1]]);
 const block = q => { const P = []; for (const f of [[0, 3, 2, 1], [4, 5, 6, 7], [3, 7, 6, 2], [0, 1, 5, 4], [0, 4, 7, 3], [1, 2, 6, 5]]) for (const i of [0, 1, 2, 0, 2, 3]) P.push(...q[f[i]]); const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g; };
 
+const WIDE = { w: 1.30, grow: 5.0, bow: 3.2, big: 2.5, tall: 1.55, life: 2.6, gap: 1.5, fast: 130, base: .34, hit: .22, turn: .42 }, TAIL = { w: .20, grow: .75, bow: 0, big: .7, tall: 8.5, life: 1.4, gap: 1.5, fast: 130, base: .26, hit: .1 };
 export class Rides {
   constructor(M0, scene) {
     // each machine folds by its own number
-    const F = this.F = { board: folds(0, 0, 0), buggy: folds(0, 0, .32), wing: folds(0, 0, 1) }, roll = (k, c, r) => M0(k, c, r, F.board, true), M = (k, c, r) => M0(k, c, r, F.buggy), P0 = (k, c, r) => M0(k, c, r, F.wing);
+    const F = this.F = { board: folds(0, 0, 0), buggy: folds(0, 0, .32), wing: folds(0, 0, 1), boat: Object.assign(folds(0, 0, .13), { uJet: { value: 0 } }) }, roll = (k, c, r) => M0(k, c, r, F.board, true), M = (k, c, r) => M0(k, c, r, F.buggy), P0 = (k, c, r) => M0(k, c, r, F.wing);
     const add = (G, g, m) => { const o = new T.Mesh(g, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; G.add(o); return o; };
     // ---- surfboard ----
     const B = this.board = new T.Group(); scene.add(B); { const nu = 30, na = 18, P = [], I = []; for (let i = 0; i <= nu; i++) { const u = i / nu, z = (u - .5) * 2.55, w = .315 * Math.max(0, 1 - Math.abs(2 * u - 1.10) ** 2.7 / 1.30) ** .62 * (u > .97 ? .86 : 1), nose = Math.max(0, .42 - u) / .42, tail = Math.max(0, u - .7) / .3, y = .075 + .24 * nose ** 2.1 + .035 * tail ** 2, th = .036 * Math.min(1, w / .12); for (let a = 0; a < na; a++) { const t = a / na * 6.2832, c = Math.cos(t), s = Math.sin(t); P.push(c * w, y + s * th * (s < 0 ? .8 : 1), z); if (i < nu) { const b = i * na + a, d = i * na + (a + 1) % na; I.push(b, d, b + na, d, d + na, b + na); } } } for (const e of [0, nu]) { const o = P.length / 3, b = e * na; P.push(0, P[b * 3 + 1], P[b * 3 + 2]); for (let a = 0; a < na; a++) I.push(o, b + (e ? (a + 1) % na : a), b + (e ? a : (a + 1) % na)); }
@@ -42,10 +44,11 @@ export class Rides {
     add(D, join([loft(-.17, .07, .0, .07, -.02, .115, -.02, .125), loft(-.02, .115, -.02, .125, .20, .105, -.02, .115), loft(.20, .105, -.02, .115, .34, .06, .01, .07)]), P0('packshell', 'vec3 p=vP0; float ax=abs(p.x); vec3 s=mix(uR4,uR1,step(ax,.038)); s=mix(s,vec3(.95),step(abs(ax-.045),.006)); s=mix(s,uR3,step(.22,p.z)); diffuseColor.rgb=s;', .25));
     add(D, join(both(k => [blade(k, .09, -.10, .17, .33, .03, .20, .06, .075), blade(k, .335, .035, .20, .56, .14, .24, .075, .10), blade(k, .565, .145, .24, .70, .22, .27, .10, .13)])), P0('packblade', 'vec3 p=vP0; float ax=abs(p.x),e=p.z-(ax-.09)*.52+.10; vec3 s=mix(uR2,uR1,step(.335,ax)); s=mix(s,uR3,step(.565,ax)); s=mix(s,vec3(.96),step(e,.045)); diffuseColor.rgb=s;', .25));
     add(D, join(both(k => [rod(v(k * .062, .05, .27), v(k * .062, .05, .42), .042), rod(v(k * .062, .05, .41), v(k * .062, .05, .44), .050)])), P0('packjet', 'diffuseColor.rgb=mix(vec3(.42,.44,.52),vec3(.06,.05,.09),step(.40,vP0.z));', .3));
+    const A = this.boat = new T.Group(); scene.add(A); const lone = buildBoat(A, add, (k, c, r) => M0(k, c, r, F.boat), { join, rod, pipe, box, both, loft });
     // which parts fold piece by piece, and which are moved whole
-    const whole = new Set(); for (const o of [this.steerW, this.whip, ...this.tyres.map(q => q.turn), ...this.tyres.flatMap(q => q.arms.map(a => a.o))]) o.traverse(q => whole.add(q));
-    for (const [G, u] of [[C, F.buggy], [D, F.wing]]) { const S = shadowOf(u); G.traverse(o => { if (!o.isMesh) return; pieces(o, G, whole.has(o)); o.customDepthMaterial = S; }); } { const S = shadowOf(F.board, true); for (const o of B.children) o.customDepthMaterial = S; }
-    B.visible = C.visible = D.visible = false; this.wake(scene);
+    const whole = new Set(); for (const o of [...lone, this.steerW, this.whip, ...this.tyres.map(q => q.turn), ...this.tyres.flatMap(q => q.arms.map(a => a.o))]) o.traverse(q => whole.add(q));
+    for (const [G, u] of [[C, F.buggy], [D, F.wing], [A, F.boat]]) { const S = shadowOf(u); G.traverse(o => { if (!o.isMesh) return; pieces(o, G, whole.has(o)); o.customDepthMaterial = S; }); } { const S = shadowOf(F.board, true); for (const o of B.children) o.customDepthMaterial = S; }
+    A.visible = B.visible = C.visible = D.visible = false; this.wake(scene);
   }
   // place the wheels on their springs
   // w: how far the wheels are out (1 = driving), to: the machine they fold into, bw: where that one's two wheels sit
@@ -56,6 +59,8 @@ export class Rides {
       if (w >= 1) { c.copy(q.base); q.turn.rotation.set(0, q.steer, 0); q.turn.scale.setScalar(1); } else if (split) { c.copy(a.p).lerp(q.base, k); q.turn.rotation.set(0, q.steer * w, 0); const z = a.r / q.r + (1 - a.r / q.r) * w; q.turn.scale.set(.5 + .5 * w, z, z); } else { c.set(0, to === 'wing' ? .85 : .10, q.base.z * .6).lerp(q.base, k); q.turn.rotation.set(0, q.steer, e * 1.5708 * q.k); q.turn.scale.setScalar(Math.max(.001, clamp(w * 2.4, 0, 1))); }
       const thin = Math.max(.001, clamp(w * 1.8 - .5, 0, 1)); for (const r of q.arms) { const e = v(c.x - q.k * .10, c.y + (r.a.y > .6 ? .04 : -.02), c.z), z = r.a.clone(); z.z += c.z; const d = e.clone().sub(z), l = d.length(); r.o.position.copy(z).addScaledVector(d, .5); r.o.scale.set(thin, l, thin); r.o.quaternion.setFromUnitVectors(UP, d.multiplyScalar(1 / l)); } }); this.wheel.rotation.z = b.steer * -3.2; const bend = clamp(s / 90, 0, 1); this.whip.rotation.x = .10 + bend * .55 + Math.sin(t * 13) * .05 * bend; this.whip.rotation.z = Math.sin(t * 7) * .06; this.flag.rotation.x = Math.sin(t * 17) * .35 * (.2 + bend); }
   }
+  // the helm follows the hand, the throttle the gas, and the turbines glow
+  helm(b, w) { const A = this.boat; if (!A.visible) return; const k = Math.max(.001, clamp(w * 2 - 1, 0, 1)); A.wheel.scale.setScalar(k); A.lever.scale.setScalar(k); A.wheel.rotation.z = -b.steerIn * 1.3; A.lever.rotation.x = lerp(A.lever.rotation.x, -.15 - .5 * b.load - (b.boosting ? .25 : 0), .15); this.F.boat.uJet.value = lerp(this.F.boat.uJet.value, b.kind !== 'boat' ? 0 : b.boosting ? 1.25 : .16 + .30 * b.load, .12); }
   // ---- foam behind the board ----
   wake(scene) {
     const N = this.wn = 90, g = new T.BufferGeometry(), I = []; this.wP = new T.BufferAttribute(new Float32Array(N * 6), 3).setUsage(T.DynamicDrawUsage); this.wQ = new T.BufferAttribute(new Float32Array(N * 6), 3).setUsage(T.DynamicDrawUsage); g.setAttribute('position', this.wP); g.setAttribute('aQ', this.wQ); for (let i = 0; i < N - 1; i++) { const a = i * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } g.setIndex(I); this.wl = []; this.wu = 0;
@@ -66,7 +71,10 @@ export class Rides {
     this.sm = new T.Mesh(g2, new T.ShaderMaterial({ uniforms: U, side: T.DoubleSide, vertexShader: m.vertexShader, fragmentShader: SKY + `varying vec3 vQ; void main(){ float a=vQ.z,y=vQ.y; if(a>=1.) discard; float n=texture2D(uNoise,vec2(vQ.x*.045,y*.22-uT*.35)).g*.6+texture2D(uNoise,vec2(vQ.x*.16,y*.6-uT*.8)).r*.5; float f=n*1.45-.52-y*.72-a*.45; if(f<0.) discard; vec3 c=f<.055?mix(uSeaB,vec3(.4,.8,1.),.45):vec3(.98); gl_FragColor=vec4(c*(uSunC*.26+uAmb*.68),.75); }` })); this.sm.frustumCulled = false; this.sm.visible = false; scene.add(this.sm);
   }
   foam(dt, on, p, side, speed, org, lean = 0) {   // p: tail of the board, side: across it, lean: -1..1
-    this.boardWake ||= new BoardWake(this.wm,this.sm);
+    if (!this.boardWake) { this.boardWake = new BoardWake(this.wm, this.sm); const twin = m => { const o = new T.Mesh(new T.BufferGeometry(), m.material); o.frustumCulled = false; o.renderOrder = m.renderOrder; o.visible = false; this.wm.parent.add(o); return o; }; this.sea = [new BoardWake(twin(this.wm), twin(this.sm), WIDE), new BoardWake(twin(this.wm), twin(this.sm), TAIL)]; }
     this.boardWake.step(dt,on,p,side,speed,org,lean);
+  }
+  // the speedboat ploughs a wide wake and throws a fan of water up behind its engines
+  churn(dt, on, p, side, speed, org, lean = 0, push = 0) { if (!this.sea) return; const [W, R] = this.sea; if (!on && !W.count && !R.count) return; W.step(dt, on, p, side, speed, org, lean); R.push = 1 + .8 * push; R.step(dt, on && speed > 25, p, side, speed, org, 0);
   }
 }

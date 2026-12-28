@@ -50,7 +50,9 @@ function prepare(mesh,spray){
 }
 
 export class BoardWake {
-  constructor(water,spray){
+  // o: how wide it starts (w) and spreads (grow), how far forward the bow wave reaches, how big the foam and how tall the sheets are
+  constructor(water,spray,o={}){
+    this.o={w:.32,grow:2.95,bow:2.16,big:1,tall:1,life:2.15,gap:.72,fast:57,base:.22,hit:1,turn:.88,...o};this.push=1;
     this.water=water;this.spray=spray;
     prepare(water,false);prepare(spray,true);
     spray.renderOrder=5;
@@ -59,16 +61,16 @@ export class BoardWake {
     this.last=false;
   }
   step(dt,on,p,side,speed,org,lean){
-    const path=this.path;
+    const path=this.path,o=this.o;
     for(let i=0;i<this.count;i++)path[i].t+=dt;
-    while(this.count&&path[this.count-1].t>=2.15)this.count--;
+    while(this.count&&path[this.count-1].t>=o.life)this.count--;
     this.hit=Math.max(0,this.hit-dt*2.7);
     if(on){
       const old=path[0],dist=this.count?Math.hypot(p.x-old.x,p.z-old.z):0;
-      if(dist>24)this.count=0;
-      if(!this.last&&this.air>.08)this.hit=sat(this.air*2.8)*sat(speed/22);
+      if(dist>(o.big>1||o.tall>1?70:24))this.count=0;
+      if(!this.last&&this.air>.08)this.hit=sat(this.air*2.8)*sat(speed/22)*o.hit;
       this.air=0;
-      if(!this.count||Math.hypot(p.x-this.x,p.z-this.z)>.72){
+      if(!this.count||Math.hypot(p.x-this.x,p.z-this.z)>o.gap){
         if(this.count<N)this.count++;
         const spare=path[this.count-1];
         for(let i=this.count-1;i>0;i--)path[i]=path[i-1];
@@ -78,7 +80,7 @@ export class BoardWake {
       q.x=p.x;q.z=p.z;q.sx=side.x;q.sz=side.z;q.y=height(p.x,p.z);
       q.grade=(height(p.x+side.x,p.z+side.z)-q.y);
       q.wet=seaAt(p.x,p.z);q.t=0;q.u=this.run+=dist;q.l=lean;
-      q.k=.36+.72*sat(speed/57);q.hit=this.hit;
+      q.k=.36+.72*sat(speed/o.fast);q.hit=this.hit;
     }else this.air+=dt;
     this.last=on;
     this.water.visible=this.spray.visible=this.count>0;
@@ -89,18 +91,18 @@ export class BoardWake {
       let index=0;
       for(let s=-1;s<=1;s+=2)for(let j=0;j<rows;j++){
         const i=Math.max(0,j-4),q=path[Math.min(i,this.count-1)],t=q.t;
-        const bow=on?Math.max(0,1-j*.25):0,along=bow*2.16;
-        const age=i>=this.count?1:Math.max(t/(pass?.68:2.15),i/N);
-        const force=q.k*(.22+.88*Math.max(0,-s*q.l)+q.hit*1.48);
-        const spread=(.32+q.k*(t*2.95+.36*Math.sin(bow*3.14))+.65*q.hit)*(1-.96*bow*bow);
-        const lip=force*(.17+.94*Math.sin(Math.min(1,t*1.65+.09)*Math.PI)+bow*.32)*(1-bow*bow);
+        const bow=on?Math.max(0,1-j*.25):0,along=bow*o.bow;
+        const age=i>=this.count?1:Math.max(t/(pass?.68*o.life/2.15:o.life),i/N);
+        const force=q.k*(o.base+o.turn*Math.max(0,-s*q.l)+q.hit*1.48);
+        const spread=(o.w+q.k*(t*o.grow+.36*Math.sin(bow*3.14))+.65*q.hit)*(1-.96*bow*bow);
+        const lip=force*(.17+.94*Math.sin(Math.min(1,t*1.65+.09)*Math.PI)+bow*.32)*(1-bow*bow)*o.tall*this.push;
         const x=q.x+along*q.sz,z=q.z-along*q.sx;
         const base=bow?height(x,z):q.y;
         const surface=base+swell(x+q.sx*s*spread,z+q.sz*s*spread,U.uT.value,q.wet);
         for(let k=0;k<n;k++){
           const v=k/(n-1);
-          const offset=s*(spread+(pass?v*.61*lip:(v-.66)*(.45+t*1.37)*(1-bow)));
-          const h=pass?lip*v*(1.26-.31*v):.065*Math.sin(Math.PI*v)*(1-age);
+          const offset=s*(spread+(pass?v*.61*lip:(v-.66)*(.45+t*1.37)*o.big*(1-bow)));
+          const h=pass?lip*v*(1.26-.31*v):.065*o.big*Math.sin(Math.PI*v)*(1-age);
           P.setXYZ(index,x+q.sx*offset-org.x,surface+q.grade*offset+.048+h-org.y,z+q.sz*offset-org.z);
           Q.setXYZ(index++,q.u+along+s*5,v,age);
         }

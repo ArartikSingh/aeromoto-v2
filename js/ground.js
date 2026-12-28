@@ -3,7 +3,8 @@ import { climb } from './climb.js';
 import * as T from '../vendor/three.module.min.js';
 import { U, SKY, patch, LITE, PRO, sendStrips, gfx, TEAR } from './shared.js';
 import { UNIVERSES } from './worlds.js';
-import { solid as height, swallowed, rampPart, wave, grown, lushAt, raw, farHeight, dirtPaint, treeAt, TREE_CELL, houseAt, HOUSE, lane, hash, noise, cityMask, sandAt, peakAt } from './terrain.js';
+import { coast, shoreS, shoreP, shoreM } from './shore.js';
+import { GRADE, solid as height, swallowed, rampPart, wave, grown, lushAt, raw, farHeight, dirtPaint, treeAt, TREE_CELL, houseAt, HOUSE, lane, hash, noise, cityMask, sandAt, peakAt } from './terrain.js';
 
 const N = 256, HALF = LITE ? 64 : 96, LEVELS = 8, S0 = LITE ? .75 : .5;
 class Level {                                       // one scrolling height map; only the strips you uncover are recomputed
@@ -37,20 +38,21 @@ uniform vec3 uBloom,uRock; uniform sampler2D uLandT; vec3 grassTone(vec2 w){ vec
 
 const WEDGE = .66;                   // grass is planted in a square in front of the camera, not a circle round it
 // ---- one blade of grass, in pieces ----  SPOT: where it stands and how the ground slopes there. TALL: how high it grows. GUST: the wind running over the hill. TONE: its colour
-const SPOT = `vec2 rq=(fract(aR.xy-uOff)-.5)*uTile; float be=uTile*.5-max(abs(rq.x),abs(rq.y)); vec2 rel=rq+uCt; vec2 wp=uCam.xz+rel; float gw=1.; if(uWave<1e6) rK=gw=grown(uCW+rel); vec2 gp=wp/uL.x+uCell; vec2 hd=hb(gp); hd.y*=gw; float di=length(rel);
+const SPOT = `vec2 rq=(fract(aR.xy-uOff)-.5)*uTile; float be=uTile*.5-max(abs(rq.x),abs(rq.y)); vec2 rel=rq+uCt; vec2 wp=uCam.xz+rel; float gw=1.; if(uWave<1e6) rK=gw=grown(uCW+rel); vec2 gp=wp/uL.x+uCell; vec2 hd=hb(gp); hd.y*=gw; float di=length(rel); float cS=coS(uCW+rel),cM=cS>-uCo2.y?coM(cS)*(1.-gw):0.; if(cM>0.){ hd.x=mix(hd.x,.19*(uCW.y+rel.y)+coP(cS),cM); hd.y=mix(hd.y,0.,step(.5,cM)); }
 #ifdef PHONE
           ivec2 ig=ivec2(floor(gp+.5)); vec3 gn=normalize(vec3(hf(ig-ivec2(1,0)).x-hf(ig+ivec2(1,0)).x,2.*uL.x,hf(ig-ivec2(0,1)).x-hf(ig+ivec2(0,1)).x));
 #else
           vec3 gn=normalize(vec3(hb(gp-vec2(1.,0.)).x-hb(gp+vec2(1.,0.)).x,2.*uL.x,hb(gp-vec2(0.,1.)).x-hb(gp+vec2(0.,1.)).x));
 #endif
           `;
-const TALL = `vec4 cl=texture2D(uNoise,vW/64.); float fade=(1.-smoothstep(uGeo.w*.63,uGeo.w*.99,di))*smoothstep(uGeo.z*.45,uGeo.z,di+aR.w*uGeo.z*.3)*smoothstep(0.,uTile*.11,be);
-          vec4 bio=bioAt(uCW+rel); float ht=uGeo.y*(1.-smoothstep(.41,.47,edgeOf(max(bio.g,max(bio.b,0.)),edgeJ(vW))+(aR.w-.5)*.03))*(1.-rockAt(hd.x-uL.z-uGY-.19*rel.y-bio.a-asleep(uCW+rel),1.-gn.y+.004,vW))*(.45+.75*aR.z)*(.55+.95*cl.r)*(1.-smoothstep(.12,.46,abs(hd.y)+(aR.w-.5)*.2))*step(abs(hf(ivec2(floor(gp+.5))).y)*gw,.6)*fade;
+const TALL = `vec4 cl=texture2D(uNoise,vW/64.); float own=fract(aR.x*91.7+aR.y*37.3),gone=uGeo.w*clamp(.30+.68*own-.16*(cl.g-.5),.2,.98),born=uGeo.z*(.30+.70*fract(own*13.7)); float fade=(1.-smoothstep(gone*.86,gone,di))*smoothstep(born*.8,born+.01,di)*smoothstep(0.,uTile*.11,be);          /* every blade ends at a distance of its own, so the grass thins out and never stops at a line */
+         
+          vec4 bio=bioAt(uCW+rel); float ht=uGeo.y*(1.-smoothstep(.41,.47,edgeOf(max(bio.g,max(bio.b,0.)),edgeJ(vW))+(aR.w-.5)*.03))*(1.-rockAt(hd.x-uL.z-uGY-.19*rel.y-bio.a-asleep(uCW+rel),1.-gn.y+.004,vW))*(.45+.75*aR.z)*(.55+.95*cl.r)*(1.-smoothstep(.12,.46,abs(hd.y)+(aR.w-.5)*.2))*step(abs(hf(ivec2(floor(gp+.5))).y)*gw,.6)*fade; if(cM>.5) ht*=smoothstep(-128.,-152.,cS)*(1.+.7*smoothstep(-240.,-160.,cS));
           if(uQ.w>0.) ht*=(1.-gulp(rel))*(1.-.86*scorch(rel))*(1.-.92*fissure(rel)); vec2 place=uCW+rel; if(gw<1.) ht*=(1.-smoothstep(.10,.55,blissPath(place)*(1.-gw)))*mix(1.,mix(.40,1.,smoothstep(90.,900.,distance(place,uGW.xy))),uGW.z*(1.-gw));
           if(gw>.5 && abs(place.x)<75. && place.y<160. && place.y>-2010.) ht*=smoothstep(5.4,5.68,abs(place.x-summitX(place.y)));
           `;
 const GUST = `float gust=smoothstep(.35,.75,texture2D(uNoise,vW/128.-uBlow*.055).r); `;
-const TONE = ` vG=country(grassTone(vW),vec4(0.,0.,min(bio.b,0.),0.),vW,0.); if(gw<1.) vG=mix(blissTone(uCW+rel,0.),vG,max(gw,lush(uCW+rel)));`;
+const TONE = ` vG=country(grassTone(vW),vec4(0.,0.,min(bio.b,0.),0.),vW,0.); if(gw<1.) vG=mix(blissTone(uCW+rel,0.),vG,max(gw,fields(uCW+rel)));`;
 // Phones: all of this is worked out once for each blade and written into two small pictures, a dot for each blade, before the world is drawn.
 // Without it the same sums ran again for each of a blade's 3 to 7 corners, which cost more than everything else on the hill together
 const ROW = 512; class Table {
@@ -71,7 +73,8 @@ const ROW = 512; class Table {
   static can(R) { try { if (!R.extensions.has('EXT_color_buffer_float')) return false; const t = new T.WebGLRenderTarget(4, 4, { count: 2, type: T.FloatType, minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false }), g = R.getContext(), was = R.getRenderTarget(); R.setRenderTarget(t); const ok = g.checkFramebufferStatus(g.FRAMEBUFFER) === g.FRAMEBUFFER_COMPLETE; R.setRenderTarget(was); t.dispose(); return ok; } catch { return false; } }
 }
 // in the green world the ramps and short bumps are asleep: whatever stands on them stands that much lower
-const low = t => { if (wave.r > 1e6) return 0; if (t.up === undefined) { height(t.x, t.z); t.up = rampPart(); } return t.up * (1 - grown(t.x, t.z)); };
+const low = t => { if (wave.r > 1e6) return 0; if (t.up === undefined) { t.h0 = height(t.x, t.z); t.up = rampPart(); } const A = 1 - grown(t.x, t.z); let d = t.up; if (coast.on) { const s = shoreS(t.x, t.z); if (s > -coast.w) d = t.h0 - ((t.h0 - t.up) * (1 - shoreM(s)) + (GRADE * t.z + shoreP(s)) * shoreM(s)); } return d * A; };
+const beached = t => coast.on && wave.r < 1e6 && shoreS(t.x, t.z) > -350;            // nothing of the hill stands on the beach
 export class Ground {
   constructor(scene, assets, q) {
     this.pal = UNIVERSES[0]; this.scene = scene; this.q = q; this.levels = Array.from({ length: LEVELS }, (_, l) => new Level(l)); this.org = new T.Vector3(); this.rings = [];
@@ -88,18 +91,21 @@ export class Ground {
         key: 'ground', land: true, uniforms: u, vhead: HF + 'varying vec2 vW,vPt; varying float vDirt,vSl,vAlt;',
         normal: `if(uWave<1e6) rK=grown(uCW+position.xz*uL.x+modelMatrix[3].xz-uCam.xz); ivec2 gc=ivec2(position.xz)+ivec2(uCell); vec2 h0=hf(gc); float mo=clamp((max(abs(position.x),abs(position.z))-uL.y)/(${HALF}.*.97-uL.y),0.,1.); int st=mo>.5?2:1;
           ivec2 od=gc&1; ivec2 ea=ivec2(od.x,0),eb=ivec2(0,od.y); float hc=h0.x; if(od.x==1&&od.y==1) hc=(((gc.x>>1)+(gc.y>>1)&1)==0)?.5*(hf(gc-od).x+hf(gc+od).x):.5*(hf(gc+ivec2(1,-1)).x+hf(gc+ivec2(-1,1)).x); else if(od.x==1) hc=.5*(hf(gc-ea).x+hf(gc+ea).x); else if(od.y==1) hc=.5*(hf(gc-eb).x+hf(gc+eb).x);
-          float hy=mix(h0.x,hc,mo); vec3 objectNormal=normalize(vec3(hf(gc-ivec2(st,0)).x-hf(gc+ivec2(st,0)).x,2.*uL.x*float(st),hf(gc-ivec2(0,st)).x-hf(gc+ivec2(0,st)).x));
+          float hy=mix(h0.x,hc,mo); vec3 objectNormal=normalize(vec3(hf(gc-ivec2(st,0)).x-hf(gc+ivec2(st,0)).x,2.*uL.x*float(st),hf(gc-ivec2(0,st)).x-hf(gc+ivec2(0,st)).x)); float coK=0.,coV=0.;
+          if(uCo2.x>.5){ vec2 cw=uCW+position.xz*uL.x+modelMatrix[3].xz-uCam.xz,cp=cw-uCo.xy,ct=vec2(-uCo.w,uCo.z); float cu=dot(cp,ct),cs=dot(cp,uCo.zw)+coBays(cu),cA=1.-grown(cw); if(cA>0.&&cs>-uCo2.y-uL.x*2.){ float e=uL.x*float(st),y0=.19*cw.y; vec2 gs=(uCo.zw+ct*coTurn(cu))*e; vec4 n4=vec4(hf(gc-ivec2(st,0)).x,hf(gc+ivec2(st,0)).x,hf(gc-ivec2(0,st)).x,hf(gc+ivec2(0,st)).x);
+            #define CO(h,d,k) mix(h,y0+k+coP(cs+d),coM(cs+d)*cA)
+            n4=vec4(CO(n4.x,-gs.x,0.),CO(n4.y,gs.x,0.),CO(n4.z,-gs.y,-.19*e),CO(n4.w,gs.y,.19*e)); hy=CO(hy,0.,0.); objectNormal=normalize(vec3(n4.x-n4.y,2.*e,n4.z-n4.w)); coK=coSand(cs)*cA; coV=coWet(cs); } }
           if(uQ.w>0.){ vec2 qd=position.xz*uL.x+modelMatrix[3].xz-uCam.xz; if(distance(qd,uQ.xy)<uQf+30.){ float s1=uL.x*float(st); vec3 g=objectNormal/objectNormal.y; g.x+=(torn(qd-vec2(s1,0.))-torn(qd+vec2(s1,0.)))/(2.*s1); g.z+=(torn(qd-vec2(0.,s1))-torn(qd+vec2(0.,s1)))/(2.*s1); objectNormal=normalize(g);
-            if(mo>0.&&(od.x==1||od.y==1)){ vec2 q1=vec2(od)*uL.x,q2=q1; if(od.x==1&&od.y==1&&(((gc.x>>1)+(gc.y>>1)&1)!=0)) q2=vec2(q1.x,-q1.y); hy+=mo*(.5*(torn(qd-q2)+torn(qd+q2))-torn(qd)); } } } float on=step(1.6,h0.y),wet=step(4.,h0.y); vDirt=mix(h0.y,-wet,on); vPt=vec2(h0.y-4.*wet,1.)*on; vSl=objectNormal.y;`,
+            if(mo>0.&&(od.x==1||od.y==1)){ vec2 q1=vec2(od)*uL.x,q2=q1; if(od.x==1&&od.y==1&&(((gc.x>>1)+(gc.y>>1)&1)!=0)) q2=vec2(q1.x,-q1.y); hy+=mo*(.5*(torn(qd-q2)+torn(qd+q2))-torn(qd)); } } } float on=step(1.6,h0.y),wet=step(4.,h0.y); vDirt=mix(h0.y,-wet,on); vPt=vec2(h0.y-4.*wet,1.)*on; if(coK>0.){ vDirt=mix(vDirt,-coV,coK); vPt*=step(coK,.01); } vSl=objectNormal.y;`,
         begin: `vec3 transformed=vec3(position.x*uL.x,hy-uL.z,position.z*uL.x); vW=transformed.xz+modelMatrix[3].xz+uOrg.xz;
           vec2 seaRel=transformed.xz+modelMatrix[3].xz-uCam.xz;
           if(vDirt<-.19&&dot(seaRel,seaRel)<422500.)transformed.y+=seaMotion(uCW+seaRel,-vDirt,length(seaRel)).x;
           vAlt=transformed.y-uGY-.19*(transformed.z+modelMatrix[3].z-uCam.z);`,
         fhead: 'uniform vec4 uBike; varying vec2 vW,vPt; varying float vDirt,vSl,vAlt; uniform sampler2D uLights;' + GRASSCOL + TEAR,
         color: `float rd=length(vRel.xz); ${LITE ? '' : 'if(rd>6000.) discard;'} vec4 bio=bioAt(uCW+vRel.xz); float ej=edgeJ(vW),sand=smoothstep(.44,.54,edgeOf(bio.g,ej)),snow=smoothstep(.44,.54,edgeOf(max(bio.b,0.),ej)),bare=max(sand,snow); float pv0=vPt.x/max(vPt.y,.01),rmp=step(.7,vPt.y)*step(abs(pv0-2.5),.45)*(uWave<1e6?step(.5,grown(uCW+vRel.xz)):1.),sea=smoothstep(.05,.30,-vDirt)*(1.-rmp),rod=smoothstep(.75,1.05,vDirt)*(1.-rmp);
-          vec4 n1=texture2D(uNoise,vW/8.),n2=texture2D(uNoise,vW/32.); vec3 gr=grassTone(vW)*mix(.62,1.05,smoothstep(12.,190.,rd))*(.71+.46*n1.b+.15*n2.r); vec3 di=mix(vec3(.215,.104,.044),vec3(.330,.176,.080),smoothstep(.45,.55,n1.r*.6+n2.g*.5));
+          vec4 n1=texture2D(uNoise,vW/8.),n2=texture2D(uNoise,vW/32.); vec3 gr=grassTone(vW)*mix(.66,1.05,smoothstep(10.,150.,rd))*(.71+.46*n1.b+.15*n2.r); vec3 di=mix(vec3(.215,.104,.044),vec3(.330,.176,.080),smoothstep(.45,.55,n1.r*.6+n2.g*.5));
           float fd=smoothstep(28.,70.,rd)*smoothstep(1500.,500.,rd); vec2 tq=vW/vec2(9.,21.),ti=floor(tq),tf=(fract(tq)-.5)*vec2(1.,-1.); vec2 th=fract(sin(vec2(dot(mod(ti,512.),vec2(12.98,78.2)),dot(mod(ti,512.),vec2(39.3,11.1))))*43758.5); tf-=(th-.5)*.45; float tk=min(abs(tf.x),min(abs(tf.x-tf.y*.62-.05),abs(tf.x+tf.y*.62+.05))); float tuft=step(tk,.030)*step(-.16,tf.y)*step(tf.y,.20)*step(.42,th.x); gr=mix(gr,gr*.42,tuft*fd*(1.-bare));
-          vec2 bq=vW/3.2,bi=floor(bq); vec2 bh=fract(sin(vec2(dot(mod(bi,512.),vec2(12.98,78.2)),dot(mod(bi,512.),vec2(39.3,11.1))))*43758.5); float bl=step(length(fract(bq)-.5-(bh-.5)*.5),.20)*step(.80,bh.x)*step(.54,n2.r+n1.g*.15)*smoothstep(26.,60.,rd)*smoothstep(420.,160.,rd); gr=mix(gr,bh.y<.5?vec3(.80):uBloom,bl*(1.-bare)*(1.-.75*smoothstep(150.,600.,uLift))); gr=country(gr,bio,vW,rd); di=mix(di,gr*mix(.74,.94,sand),bare);
+          vec2 bq=vW/3.2,bi=floor(bq); vec2 bh=fract(sin(vec2(dot(mod(bi,512.),vec2(12.98,78.2)),dot(mod(bi,512.),vec2(39.3,11.1))))*43758.5); float bl=step(length(fract(bq)-.5-(bh-.5)*.5),.20)*step(.80,bh.x)*step(.54,n2.r+n1.g*.15)*smoothstep(26.,60.,rd)*smoothstep(420.,160.,rd); gr=mix(gr,bh.y<.5?vec3(.80):uBloom,bl*(1.-bare)*(1.-.75*smoothstep(150.,600.,uLift))); gr=country(gr,bio,vW,rd); float cs=coS(uCW+vRel.xz),ck=cs>-170.?coSand(cs)*(uWave<1e6?1.-grown(uCW+vRel.xz):0.):0.; if(ck>0.) gr=mix(gr,beach(uCW+vRel.xz,cs,gr)*mix(vec3(1.),CLOUDY,cloudShade(uCW+vRel.xz,rd)),ck); di=mix(di,gr*mix(.74,.94,sand),bare);
           if(sand>0.){
             if(rd<40.){
               vec2 w=uCW+vRel.xz;
@@ -116,6 +122,11 @@ export class Ground {
           // steep ground is cut rock: coloured layers with ink between them
           float rk=(1.-sand)*smoothstep(.885,.865,vSl+(n1.r-.5)*.05+.12*smoothstep(8.,70.,bio.a))*(uWave<1e6?grown(uCW+vRel.xz):1.),ly=vAlt/5.5+n2.g*1.3,li=floor(ly),lh=fract(sin(li*12.98)*43758.5); vec3 rc=uRock*(.10+.12*lh); rc*=.82+.36*n1.b; rc=mix(rc,rc*.35,step(fract(ly),.10)); gr=mix(gr,rc,rk*(1.-rmp));
           gr=peaks(gr,vAlt-bio.a-asleep(uCW+vRel.xz),1.-vSl,vW); float dm=smoothstep(.30,.42,vDirt+(n1.r-.5)*.45)*(uWave<1e6?grown(uCW+vRel.xz):1.)*(1.-rod)*(1.-rmp); diffuseColor.rgb=mix(gr,di,dm); vec2 pq=vW/vec2(4.,8.); pq.y+=.5*mod(floor(pq.x),2.); vec2 pw=abs(fract(pq)-.5); float ph=fract(sin(dot(mod(floor(pq),512.),vec2(12.98,78.2)))*43758.5),pn=smoothstep(260.,90.,rd); vec3 pv=mix(vec3(.16,.17,.24),mix(vec3(.12,.13,.21),vec3(.23,.23,.31),ph),pn);  pv=mix(pv,vec3(.05,.04,.10),max(step(.482,pw.x),step(.491,pw.y))*pn); diffuseColor.rgb=mix(diffuseColor.rgb,pv*(.85+.3*n1.b),rod);
+          // the way up to a castle: pale worn slabs between kerb stones, drawn sharp for every pixel
+          for(int i=0;i<4;i++){ vec2 fq=vRel.xz-uFo[i].xy; float fu=fq.x*uFo[i].z-fq.y*uFo[i].w,fv=-fq.x*uFo[i].w-fq.y*uFo[i].z; if(abs(fu)<11.&&fv<0.&&fv>-486.){
+            float jag=(n1.g-.5)*1.5,aw=clamp(fwidth(fu)*.7,.05,3.),fw=smoothstep(7.1+aw,7.1-aw,abs(fu)+jag)*smoothstep(-484.,-452.,fv+jag*9.)*(1.-rmp)*(uWave<1e6?step(.5,grown(uCW+vRel.xz)):1.);
+            vec2 sq=vec2(fu,fv)/vec2(1.9,1.45); sq.x+=.5*mod(floor(sq.y),2.); vec2 sf=abs(fract(sq)-.5); float sh=fract(sin(dot(floor(sq),vec2(12.98,78.2)))*43758.5),fn=smoothstep(170.,50.,rd); vec3 sl=mix(vec3(.50,.40,.27),mix(vec3(.38,.29,.19),vec3(.62,.51,.35),sh),fn)*(.78+.44*n2.g); sl=mix(sl,vec3(.13,.09,.06),max(smoothstep(.45,.475,sf.x),smoothstep(.44,.47,sf.y))*fn*.85);
+            sl*=1.-.16*smoothstep(.75,.25,abs(abs(fu)-1.7)); float kb=smoothstep(6.15-aw,6.15+aw,abs(fu)+jag*.4); sl=mix(sl,vec3(.72,.66,.54)*(.8+.4*sh),kb*.75); diffuseColor.rgb=mix(diffuseColor.rgb,sl,fw); rod=max(rod,fw*.6); } }
           // Pavement stays on the actual riding surface. Widen the bright
           // edge in the distance to keep the road readable from the air.
           vec2 place=uCW+vRel.xz;
@@ -147,8 +158,8 @@ export class Ground {
           pt=mix(pt,uB*1.6,smoothstep(.82,.84,av)*(1.-smoothstep(.91,.93,av)));
           pt+=vec3(.7,.92,1.)*smoothstep(.96,.98,av);
           diffuseColor.rgb=mix(diffuseColor.rgb,pt*.54,rmp);
-          float shore=smoothstep(.02,.10,-vDirt)*(1.-sea)*(1.-rmp); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.37,.205,.095),shore);
-          float gw=1.; if(uWave<1e6){ gw=grown(place); float gl=max(gw,lush(place)); vec3 bt=blissTone(place,rd)*mix(.62,1.05,smoothstep(12.,190.,rd))*mix(vec3(1.),vec3(.62,.74,.80),cloudShade(place,rd)); gr=mix(bt,gr,gl); diffuseColor.rgb=mix(bt,diffuseColor.rgb,gl); sea*=gl; rmp*=gw; rod*=gl; dm*=gw; sand*=gw; snow*=gw; bare*=gw; }
+          float shore=smoothstep(.02,.10,-vDirt)*(1.-sea)*(1.-rmp); diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.37,.205,.095),gr,ck),shore);
+          float gw=1.; if(uWave<1e6){ gw=grown(place); float gl=max(gw,fields(place)); vec3 bt=blissTone(place,rd)*mix(.66,1.05,smoothstep(10.,150.,rd))*mix(vec3(1.),CLOUDY,cloudShade(place,rd)); gr=mix(bt,gr,gl); diffuseColor.rgb=mix(bt,diffuseColor.rgb,gl); sea*=gl; rmp*=gw; rod*=gl*(1.-ck); dm*=gw; sand*=gw; snow*=gw; bare*=gw; }
           vec4 qk=uQ.w>0.?tear(vRel.xz):vec4(0.); if(qk.z+qk.w+qk.x>.001){ float in0=step(.0005,qk.x),dark=max(max(in0,qk.w),qk.z*.86); vec3 ash=mix(vec3(.030,.022,.034),vec3(.115,.082,.092),n1.b*.6+n2.r*.4)*(.7+.6*n1.r); float ly2=vAlt/7.+n2.g*1.6,lh2=fract(sin(floor(ly2)*12.98)*43758.5); vec3 wall=mix(vec3(.10,.050,.045),vec3(.24,.12,.085),lh2)*(.66+.6*n1.b); wall*=1.-.6*step(fract(ly2),.09); ash=mix(ash,wall,in0*step(vSl,.93)); rmp*=1.-max(max(in0,qk.w),smoothstep(.12,.5,qk.z)); diffuseColor.rgb=mix(diffuseColor.rgb,ash,dark); gr=mix(gr,ash,dark); bare=max(bare,dark); sea*=1.-dark; rod*=1.-dark; }`,
         light: `float sh=dot(reflectedLight.directDiffuse,vec3(.333))/max(dot(diffuseColor.rgb,vec3(.333)),1e-3); vec3 vd=normalize(vRel); outgoingLight+=diffuseColor.rgb*vec3(.35,1.05,.40)*sh*(1.-dm)*(1.-sea)*(1.-bare)*pow(max(dot(vd,uSun),0.),3.)*.30; outgoingLight=trueHue(outgoingLight,gr,(.58-.34*bare)*(1.-dm)*(1.-rmp)*(1.-rod)*(1.-sea)); outgoingLight+=rmp*pt*(.14+.45*uNight);
           // Roof and street detail below the aerial approach. A filtered
@@ -200,14 +211,14 @@ export class Ground {
           float t=position.y,wd=uGeo.x*(1.-t*.55)*(1.+di/uGeo.w*1.5);
           vec3 transformed=vec3(uCam.x+rel.x,base,uCam.z+rel.y); transformed.xz+=sd*position.x*wd*smoothstep(.008,.085,ht)+lean*ht*t*t; transformed.y+=ht*t*(1.-.30*min(dot(lean,lean),2.3)*t); vHue=mix(aR.z,gust,.5);${LITE ? table ? ' vG=e1.rgb;' : TONE : ''}`,
         fhead: 'varying vec2 vW; varying float vH,vHue;' + (LITE ? 'varying vec3 vG;' : GRASSCOL),
-        color: `vec3 g0=${LITE ? 'vG' : 'country(grassTone(vW),vec4(0.,0.,min(bioAt(uCW+vRel.xz).b,0.),0.),vW,0.)'};${LITE ? '' : ' if(uWave<1e6) g0=mix(blissTone(uCW+vRel.xz,999.),g0,max(grown(uCW+vRel.xz),lush(uCW+vRel.xz)));'} diffuseColor.rgb=g0*mix(vec3(.26,.34,.67),vec3(1.9,1.34,.81),smoothstep(.03,.96,vH))*(.65+.67*vHue);`,
+        color: `vec3 g0=${LITE ? 'vG' : 'country(grassTone(vW),vec4(0.,0.,min(bioAt(uCW+vRel.xz).b,0.),0.),vW,0.)'};${LITE ? '' : ' if(uWave<1e6) g0=mix(blissTone(uCW+vRel.xz,999.),g0,max(grown(uCW+vRel.xz),fields(uCW+vRel.xz)));'} diffuseColor.rgb=g0*mix(vec3(.26,.34,.67),vec3(1.9,1.34,.81),smoothstep(.03,.96,vH))*(.65+.67*vHue); diffuseColor.rgb=mix(diffuseColor.rgb,g0*(.88+.30*vHue),.86*smoothstep(55.,215.,length(vRel.xz)));`,
         frag: s => s.replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;'),
         light: `float sh=dot(reflectedLight.directDiffuse,vec3(.333))/max(dot(diffuseColor.rgb,vec3(.333)),1e-3); vec3 vd=normalize(vRel); float bl=pow(max(dot(vd,uSun),0.),3.);
           outgoingLight+=diffuseColor.rgb*vec3(.35,1.05,.35)*sh*bl*vH*.7; outgoingLight+=uSunC*sh*pow(max(dot(reflect(vd,normalize(vec3(0.,1.,0.))),uSun),0.),10.)*vH*vH*.10; outgoingLight=trueHue(outgoingLight,diffuseColor.rgb,.50);`,
       });
       const me = new T.Mesh(g, m); me.frustumCulled = false; me.receiveShadow = true; me.u = u; me.lvl = lvl; me.R = R; me.max = count; me.w = w; me.far = this.grass.length; this.scene.add(me); this.grass.push(me); if (table) list.push({ u, r, n: count, me });
     };
-    make(26, 82000, 0, 3, .0145, .50, 0); make(62, 72000, 0, 2, .029, .56, 15); make(150, 60000, 2, 1, .095, .66, 40); if (table) this.table = new Table(list);
+    make(32, 82000, 0, 3, .0165, .50, 0); make(90, 72000, 0, 2, .040, .57, 16); make(260, 60000, 2, 1, .165, .70, 46); if (table) this.table = new Table(list);
   }
   makeFlowers() {
     const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d');
@@ -217,8 +228,8 @@ export class Ground {
     const r = new Float32Array(n * 4); for (let i = 0; i < r.length; i++) r[i] = Math.random(); g.setAttribute('aR', new T.InstancedBufferAttribute(r, 4)); g.instanceCount = n;
     const u = { ...this.levelUniforms(0), uTile: { value: 2 * R }, uOff: { value: new T.Vector2() }, uGeo: { value: new T.Vector4(0, 0, 0, R) }, uF: { value: tex } };
     const m = patch(new T.MeshLambertMaterial({ side: T.DoubleSide }), { key: 'flower', uniforms: u, vhead: HF + 'attribute vec4 aR; uniform float uTile; uniform vec2 uOff,uWind; uniform vec4 uGeo; varying vec2 vUv2; varying float vK;',
-      normal: `vec3 objectNormal=vec3(0.,1.,0.); vec2 rel=(fract(aR.xy-uOff)-.5)*uTile; vec2 wp=uCam.xz+rel; float gw=1.; if(uWave<1e6) rK=gw=grown(uCW+rel); vec2 hd=hb(wp/uL.x+uCell); hd.y*=gw; vec2 w2=wp+uOrg.xz; vec4 cl=texture2D(uNoise,w2/128.); vec4 cg=texture2D(uNoise,w2/70.-uBlow*.055);`,
-      begin: `vec2 fp=wp/uL.x+uCell; float fu=1.-normalize(vec3(hb(fp-vec2(1.,0.)).x-hb(fp+vec2(1.,0.)).x,2.*uL.x,hb(fp-vec2(0.,1.)).x-hb(fp+vec2(0.,1.)).x)).y; float on=step(rockAt(hd.x-uL.z-uGY-.19*rel.y-bioAt(uCW+rel).a-asleep(uCW+rel),fu+.006,w2),.2)*step(mix(.40,.56,gw),cl.r+aR.z*.12)*step(abs(hd.y),.02)*step(abs(hf(ivec2(floor(fp+.5))).y)*gw,.1)*step(max(bioAt(uCW+rel).g,bioAt(uCW+rel).b),.34)*(1.-smoothstep(uGeo.w*.75,uGeo.w,length(rel)))*(gw<1.?step(blissPath(uCW+rel),.04):1.); vK=step(.5,texture2D(uNoise,w2/256.).g+aR.w*.2-.1); if(uQ.w>0.) on*=(1.-gulp(rel))*step(scorch(rel),.35); float sz=(.036+.030*aR.z)*on*(1.+length(rel)*.018); vUv2=vec2((uv.x+vK)*.5,uv.y);
+      normal: `vec3 objectNormal=vec3(0.,1.,0.); vec2 rel=(fract(aR.xy-uOff)-.5)*uTile; vec2 wp=uCam.xz+rel; float gw=1.; if(uWave<1e6) rK=gw=grown(uCW+rel); vec2 hd=hb(wp/uL.x+uCell); hd.y*=gw; float cS=coS(uCW+rel),cM=cS>-uCo2.y?coM(cS)*(1.-gw):0.; if(cM>0.) hd.x=mix(hd.x,.19*(uCW.y+rel.y)+coP(cS),cM); vec2 w2=wp+uOrg.xz; vec4 cl=texture2D(uNoise,w2/128.); vec4 cg=texture2D(uNoise,w2/70.-uBlow*.055);`,
+      begin: `vec2 fp=wp/uL.x+uCell; float fu=1.-normalize(vec3(hb(fp-vec2(1.,0.)).x-hb(fp+vec2(1.,0.)).x,2.*uL.x,hb(fp-vec2(0.,1.)).x-hb(fp+vec2(0.,1.)).x)).y; float on=step(rockAt(hd.x-uL.z-uGY-.19*rel.y-bioAt(uCW+rel).a-asleep(uCW+rel),fu+.006,w2),.2)*step(mix(.40,.56,gw),cl.r+aR.z*.12)*step(abs(hd.y),.02)*step(abs(hf(ivec2(floor(fp+.5))).y)*gw,.1)*step(max(bioAt(uCW+rel).g,bioAt(uCW+rel).b),.34)*(1.-smoothstep(uGeo.w*.75,uGeo.w,length(rel)))*(gw<1.?step(blissPath(uCW+rel),.04)*(cM>.5?step(cS,-172.):1.):1.); vK=step(.5,texture2D(uNoise,w2/256.).g+aR.w*.2-.1); if(uQ.w>0.) on*=(1.-gulp(rel))*step(scorch(rel),.35); float sz=(.036+.030*aR.z)*on*(1.+length(rel)*.018); vUv2=vec2((uv.x+vK)*.5,uv.y);
         vec3 tc=normalize(vec3(-rel.x,1.6*length(rel)+.6,-rel.y)); vec3 rx=normalize(cross(vec3(0.,1.,0.),tc)),uy=cross(tc,rx); vec3 transformed=vec3(uCam.x+rel.x,hd.x-uL.z+.26+.30*aR.w,uCam.z+rel.y)+(rx*position.x+uy*position.y)*sz; transformed.xz+=uWind*(.04+.24*cg.r+.03*sin(uT*4.+aR.x*30.));`,
       fhead: 'varying vec2 vUv2; varying float vK; uniform sampler2D uF; uniform vec3 uBloom;', color: 'vec4 ft=texture2D(uF,vUv2); if(ft.a<.45) discard; diffuseColor.rgb=mix(ft.rgb,uBloom*(.55+.6*ft.g),clamp((ft.r-ft.g)*2.2,0.,1.)*smoothstep(.10,.20,ft.b));' });
     const me = new T.Mesh(g, m); me.frustumCulled = false; me.receiveShadow = true; me.u = u; me.lvl = 0; me.R = R; me.max = n; this.scene.add(me); this.grass.push(me);
@@ -304,7 +315,7 @@ export class Ground {
   placeThings(x, z) {
     const n = 10 * TREE_CELL, R = LITE ? 820 : 1050, m = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), O = this.org, cnt = Array.from({ length: 6 }, () => [0, 0]), P = new T.Vector3(), S = new T.Vector3(), col = new T.Color(); this.near = []; let nh = 0; const list = [], lim = this.q.grass < .5 ? 250 : 430;
     for (let i = Math.floor((x - R) / n); i <= Math.floor((x + R) / n); i++) for (let j = Math.floor((z - R) / n); j <= Math.floor((z + R) / n); j++) list.push([i, j, Math.hypot((i + .5) * n - x, (j + .5) * n - z)]); list.sort((a, b) => a[2] - b[2]);
-    const wild = t => wave.r > 1e6 || grown(t.x, t.z) > .02 || lushAt(t.x, t.z) > .3; for (const [i, j] of list) { const c = raw(() => this.chunk(i, j));
+    const wild = t => wave.r > 1e6 || grown(t.x, t.z) > .02 || lushAt(t.x, t.z) > .3 && !beached(t); for (const [i, j] of list) { const c = raw(() => this.chunk(i, j));
       for (const t of c.t) { if (this.gone.has(t) || !wild(t) || swallowed(t.x, t.z) || climb.on && climb.under(t.x, t.z, 22)) continue; const d = Math.hypot(t.x - x, t.z - z); if (d > R) continue; const lod = d < (PRO ? 60 : LITE ? 48 : 72) ? 0 : 1; const g = t.w ? Math.min(1, Math.max(0, (d - lim + 90) / 90)) : 0; if (g >= 1 && t.r > 2.6) continue; if (d < 90) this.near.push(t); const L = this.trees[t.k][lod][0], a = cnt[t.k][lod]; if (a >= L.instanceMatrix.count) continue; const s = t.s * (t.r > 2.6 ? 1 - g : 1 + .25 * g) * Math.min(1, (R - d) / 120); L.setMatrixAt(a, m.compose(P.set(t.x - O.x, t.y - O.y - low(t), t.z - O.z), q.setFromAxisAngle(up, t.r), S.set(s, s, s))); cnt[t.k][lod]++; }
       for (const h of c.h) { if (this.gone.has(h) || nh >= 900 || !wild(h) || swallowed(h.x, h.z)) continue; const d = Math.hypot(h.x - x, h.z - z); if (d > R) continue; if (d < 90) this.near.push(h); m.compose(P.set(h.x - O.x, h.y - O.y - low(h), h.z - O.z), q.identity(), S.set(h.w, h.h, h.d)); this.houses.forEach((b, k) => { b.setMatrixAt(nh, m); b.setColorAt(nh, col.setRGB(...(k ? this.pal.roof[h.c < .5 ? 0 : 1] : this.pal.wall[h.c * 7 % 1 < .68 ? 0 : 1]))); }); nh++; } }
     if (this.homes) for (const h of this.homes) if (Math.abs(h.x - x) < 90 && Math.abs(h.z - z) < 90 && !this.gone.has(h) && !(wave.r > 0 && grown(h.x, h.z) > .2)) this.near.push(h);
@@ -323,6 +334,6 @@ export class Ground {
     for (const g of this.grass) { const s = this.levels[g.lvl].s, w = g.u.uCt, t = 2 * g.R * (w ? WEDGE : 1), k = w ? g.R * .44 : 0; if (w) w.value.set(dir.x * k, dir.z * k); const wx = cam.x + O.x + dir.x * k, wz = cam.z + O.z + dir.z * k; g.visible = high < g.R * 1.5 + 30; if (!g.visible) continue; g.u.uCell.value.set(((O.x / s) % 256 + 256) % 256, ((O.z / s) % 256 + 256) % 256); g.u.uOff.value.set(((wx / t) % 1 + 1) % 1, ((wz / t) % 1 + 1) % 1); g.u.uL.value.z = O.y; const k1 = LITE && g.w ? gk ** (1 + g.far * .35) * (g.far ? .85 : 1) : gk; g.geometry.instanceCount = Math.floor(g.max * k1); if (g.w) g.u.uGeo.value.x = g.w * (1 + .55 * (1 - k1) ** 1.5); }          // phones thin out the distance first, and what is left there is broader
     this.shade(wave.r > 900); const still = wave.r < 1e6 && !wave.start; this.wakeT = (this.wakeT || 0) + dt;                 // while the wave runs outwards everything near it is set down again a few times
     if (still && wave.r < 0) { if (this.px !== null) { this.px = null; this.near = []; } } else if (force || this.px == null || Math.hypot(p.x - this.px, p.z - this.pz) > 34 || wave.r > 0 && wave.r < 2600 && this.wakeT > (LITE ? .6 : .3)) { this.wakeT = 0; this.placeThings(p.x, p.z); }
-    const m = new T.Matrix4(), a = new T.Matrix4(), T_ = this.turb, n = Math.min(T_.list.length, 90); for (let i = 0; i < n; i++) { const t = T_.list[i]; a.makeRotationY(.35).setPosition(t.x - O.x, t.y - O.y - low(t), t.z - O.z); T_.body.forEach(b => b.setMatrixAt(i, a)); m.makeRotationZ(-U.uT.value * .95 - t.p).setPosition(0, 62.5, 0); a.multiply(m); T_.rot.forEach(b => b.setMatrixAt(i, a)); } for (const b of [...T_.body, ...T_.rot]) { b.count = n; b.instanceMatrix.needsUpdate = true; }
+    const m = new T.Matrix4(), a = new T.Matrix4(), T_ = this.turb, n = Math.min(T_.list.length, 90); for (let i = 0; i < n; i++) { const t = T_.list[i]; a.makeRotationY(.35); if (beached(t)) a.makeScale(0, 0, 0); a.setPosition(t.x - O.x, t.y - O.y - low(t), t.z - O.z); T_.body.forEach(b => b.setMatrixAt(i, a)); m.makeRotationZ(-U.uT.value * .95 - t.p).setPosition(0, 62.5, 0); a.multiply(m); T_.rot.forEach(b => b.setMatrixAt(i, a)); } for (const b of [...T_.body, ...T_.rot]) { b.count = n; b.instanceMatrix.needsUpdate = true; }
   }
 }

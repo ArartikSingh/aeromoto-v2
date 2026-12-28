@@ -3,7 +3,7 @@
 import * as T from '../vendor/three.module.min.js';
 import { surf } from './terrain.js';
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, ease = (r, dt) => 1 - Math.exp(-r * dt), ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-const LIFT = { bike: .47, buggy: .10, board: .12 }, SEAT = { bike: [0, .07, .31], buggy: [0, .04, .10], board: [0, .06, .12] };
+const LIFT = { bike: .47, buggy: .10, board: .12, boat: .06 }, SEAT = { bike: [0, .07, .31], buggy: [0, .04, .10], board: [0, .06, .12], boat: [0, .08, .10] };
 const UP = v(0, 1, 0), EYE = v(0, 1.705, .10), BACK = new T.Quaternion().setFromAxisAngle(UP, Math.PI), m4 = new T.Matrix4(), q1 = new T.Quaternion(), q2 = new T.Quaternion(), X = v(), Z = v(), F = v(), U = v(), D = v();
 // looking along f, with u as near to upright as that allows
 const facing = (f, u, q) => { Z.copy(f).negate().normalize(); X.crossVectors(u, Z); if (X.lengthSq() < 1e-6) X.set(1, 0, 0); X.normalize(); D.crossVectors(Z, X); return q.setFromRotationMatrix(m4.makeBasis(X, D, Z)); };
