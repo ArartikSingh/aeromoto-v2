@@ -31,15 +31,15 @@ const GATE_Z = -40, SQUEEZE = 30, END = BLOW + 15.5, HOLE = END + 4.5, PULL = 11
 const CLOUD = [[1500, 700, 900, 1700], [2500, 650, 1200, 2100], [3600, 560, 1500, 2000], [4700, 480, 1700, 1700], [1900, 1500, 1500, 2100], [2900, 1450, 1700, 2300], [3900, 1150, 2000, 1900], [1600, 2350, 1900, 1900], [2500, 2450, 2100, 2200], [3300, 2050, 2200, 1800], [1700, 3200, 2300, 1700], [2400, 3350, 2500, 1500], [1100, 300, -300, 900], [2100, 300, 100, 1200]];      // metres to the left of the tower, up, behind it, and how wide
 const DROP = 14;                                                                     // so many metres before the spot you still fall forward
 const FRONT = 2.0;                                                                   // the landing is seen from the front, a little to the side: this far round from the opening picture
-const VIEW = { x: -6.0, y: 3.9, z: 11.4, pitch: -.055, fov: 50 };                     // the camera of the opening picture of the green world
+const VIEW = { x: -3.1, y: 2.35, z: 6.2, pitch: -.045, fov: 50, tall: [-.78, 1.3, 6.6] };                     // the camera of the opening picture of the green world
 const HUES = [[.30, .75, 1.6], [1.6, .42, .16], [1.35, 1.0, .55], [.35, 1.3, 1.25], [1.1, .40, 1.6], [1.6, .70, .30]];
 const still = b => { b.grounded = true; b.air = 0; b.roll = 0; b.steer = 0; b.boosting = false; b.hip.p.copy(b.p); b.chest.p.copy(b.p).add(UP); b.hip.v.copy(b.vel); b.chest.v.copy(b.vel); };
 
 // ---- the free eye: with no bike to follow, the camera hangs behind the rider at an attitude of its own ----
 class Eye {
-  constructor() { this.k = 0; this.q = new T.Quaternion(); this.off = v(); this.rest = v(0, .75, 5.2); this.fov = 66; this.out = 0; }
+  constructor() { this.k = 0; this.q = new T.Quaternion(); this.off = v(); this.rest = v(0, .75, 4.4); this.fov = 66; this.out = 0; }
   // take over from wherever the camera is at this moment, so nothing jumps
-  grab(cam, org, p) { this.q.copy(cam.quaternion); this.off.copy(cam.position).add(org).sub(p).applyQuaternion(q1.copy(this.q).invert()); this.fov = cam.fov; this.k = 1; this.out = 0; this.wide = 0; this.rest.set(0, .75, 5.2); }
+  grab(cam, org, p) { this.q.copy(cam.quaternion); this.off.copy(cam.position).add(org).sub(p).applyQuaternion(q1.copy(this.q).invert()); this.fov = cam.fov; this.k = 1; this.out = 0; this.wide = 0; this.rest.set(0, .75, 4.4); }
   step(dt, tall) { if (!this.k) return; this.off.lerp(this.rest, ease(.8, dt)); this.fov = lerp(this.fov, this.wide || (tall ? 86 : 68), ease(.7, dt)); if (this.out) this.k = Math.max(0, this.k - dt / this.out); }
 }
 
@@ -66,7 +66,7 @@ class Fall {
     this.look.copy(AHEAD).applyQuaternion(eye.q).setY(0); if (this.look.lengthSq() < .01) this.look.copy(AHEAD); this.look.normalize(); still(b);
   }
 }
-const q3v = v();
+const q3v = v(), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 // down out of the sky at full speed: one knee, one foot and a fist in the ground. Holds it, looks up, and stands
 const HOLD = 1.75, RISE = 1.35;
 class Down {
@@ -78,9 +78,18 @@ class Down {
   }
 }
 class Walk {
-  constructor(b, x, z, yaw) { this.kind = 'foot'; Object.assign(this, { yaw, sp: 0, ph: 0, turn: 0, push: 0, vy: 0, airK: 0, jump: false, was: 0, t: 0 }); b.p.set(x, surf(x, z, b.p.y) + .55, z); b.vel.set(0, 0, 0); b.q.setFromAxisAngle(UP, yaw); still(b); }
+  constructor(b, x, z, yaw) { this.kind = 'foot'; Object.assign(this, { yaw, sp: 0, ph: 0, turn: 0, push: 0, vy: 0, airK: 0, jump: false, was: 0, t: 0, cy: yaw, cp: -.13, lt: 9, seen: false, fp: false, look: v(-Math.sin(yaw), 0, -Math.cos(yaw)) }); b.p.set(x, surf(x, z, b.p.y) + .55, z); b.vel.set(0, 0, 0); b.q.setFromAxisAngle(UP, yaw); still(b); }
   move(dt, b) {
-    this.t += dt; const I = b.input, fy = clamp(I.fy || 0, -1, 1), fx = clamp(I.fx || 0, -1, 1), run = I.boost ? 1 : 0, want = fy > 0 ? fy * (run ? 7 : 1.9) : fy * 1.1, s0 = this.sp; this.sp = lerp(this.sp, want, ease(want > this.sp ? 3.2 : 6, dt)); this.push = clamp((this.sp - s0) / Math.max(dt, .001) * .06, -.6, 1); this.turn = lerp(this.turn, fx, ease(7, dt)); this.yaw -= this.turn * (2.5 - .10 * Math.abs(this.sp)) * dt;
+    this.t += dt; const I = b.input, fy = clamp(I.fy || 0, -1, 1), fx = clamp(I.fx || 0, -1, 1), run = I.boost ? 1 : 0, s0 = this.sp;
+    if (this.fp) {          // through his own eyes: forward is where he faces, left and right turn him
+      const want = fy > 0 ? fy * (run ? 7 : 1.9) : fy * 1.1; this.sp = lerp(this.sp, want, ease(want > this.sp ? 3.2 : 6, dt)); this.turn = lerp(this.turn, fx, ease(7, dt)); this.yaw -= this.turn * (2.5 - .10 * Math.abs(this.sp)) * dt; this.cy = this.yaw;
+    } else {                // seen from behind: he goes where the stick points, as seen on the screen. Half a stick is a walk, all of it a jog, nitro a sprint
+      const m = Math.min(1, Math.hypot(fx, fy)), on = m > .08, d = on ? wrap(this.cy - Math.atan2(fx, fy) - this.yaw) : 0, a = Math.abs(d), face = 1 - .8 * ss(.7, 2.2, a), want = !on ? 0 : (run && m > .4 ? 7 : m < .62 ? m / .62 * 1.6 : lerp(1.6, 3.7, (m - .62) / .38)) * face;
+      this.sp = lerp(Math.max(0, this.sp), want, ease(want > this.sp ? (this.sp < 1.2 ? 4.6 : 2.6) : on ? 4.5 : 6.5, dt)); if (!on && this.sp < .04) this.sp = 0; const top = lerp(8.5, 3.6, ss(1.5, 7, this.sp)), w = this.jump ? 0 : clamp(d * 8, -top, top); this.spin = lerp(this.spin || 0, w, ease(16, dt)); this.yaw += this.spin * dt; this.turn = lerp(this.turn, clamp(-this.spin / 2.6, -1, 1), ease(8, dt));
+      // the view swings round behind him by itself, slowly, once you leave it alone
+      this.lt += dt; if (this.lt > 1.1 && this.sp > .6) { const e = wrap(this.yaw - this.cy); if (Math.abs(e) < 2.3) this.cy += clamp(e * .8, -.40, .40) * clamp(this.lt - 1.1, 0, 1) * (1 - ss(1.5, 2.3, Math.abs(e))) * dt; this.cp = lerp(this.cp, -.13, ease(.6 * clamp(this.lt - 2, 0, 1), dt)); }
+    }
+    this.look.set(-Math.sin(this.cy), 0, -Math.cos(this.cy)); this.push = lerp(this.push, clamp((this.sp - s0) / Math.max(dt, .001) * .08, -.8, 1), ease(9, dt));
     const fX = -Math.sin(this.yaw), fZ = -Math.cos(this.yaw); let nx = b.p.x + fX * this.sp * dt, nz = b.p.z + fZ * this.sp * dt; const wall = (x, z) => { const T1 = towerAt(x + fX * .5 * Math.sign(this.sp), z + fZ * .5 * Math.sign(this.sp), b.p.y); return T1 && b.p.y < T1.roof || wave.spire && wave.r < 0 && !(climb.on && climb.top(x, z, b.p.y) > -1e8) && Math.hypot(x - wave.spire.x, z - wave.spire.z) < REACH - 200 || seaAt(x + fX * 1.2 * Math.sign(this.sp), z + fZ * 1.2 * Math.sign(this.sp)) > .3; }; if (wall(nx, nz)) { if (!wall(nx, b.p.z)) nz = b.p.z; else if (!wall(b.p.x, nz)) nx = b.p.x; else { nx = b.p.x; nz = b.p.z; this.sp *= .5; } }
     b.p.x = nx; b.p.z = nz; const g = surf(nx, nz, b.p.y) + .55; if (I.preload && !this.jump && !this.was) { this.jump = true; this.vy = 6.4; b.events.push({ t: 'hop' }); } this.was = I.preload;
     if (this.jump) { this.vy -= 13 * dt; b.p.y += this.vy * dt; if (b.p.y <= g) { b.p.y = g; this.jump = false; b.events.push({ t: 'step', k: 1.6 }); } } else b.p.y = lerp(b.p.y, g, ease(26, dt)); this.airK = lerp(this.airK, this.jump ? 1 : 0, ease(10, dt));
@@ -266,10 +275,10 @@ export class Trip {
     this.spire?.sow?.(LITE ? 4 : 2.5);
     const h = this.h, b = h.bike, f = b.free, e = this.eye; this.t += dt; const t = this.t; if (this.exit < 1) { this.travel += dt * 120; this.exit = clamp(t / EXIT, 0, 1); if (this.exit >= 1) this.show(); }
     if (f?.kind === 'fall') { const n = ss(900, 40, f.up ?? 999), s = this.front ? ss(190, 24, f.up ?? 999) : 0, want = turnY(-f.vx * .006 * (1 - s) - FRONT * s).multiply(turnX(lerp(lerp(lerp(-1.05, -.72, ss(1, 5, t)), -.20, n), .10, s))); if (s > 0) { e.rest.set(0, lerp(1, .34, s), lerp(4.9, 3.1, s)); e.wide = lerp(68, 54, s); e.off.lerp(e.rest, ease(9 * s, dt)); } e.q.slerp(want, ease(1.1 + 13 * s, dt)); if ((this.next -= dt) < 0) { this.next = .9; h.snd.play('whoosh', .22, .9); } return; }
-    if (f?.kind === 'down' && f.t > 1.95 && !this.titled) { this.titled = true; const tall = h.cam().aspect < 1, q = turnX(VIEW.pitch), r = v(tall ? -1.35 : VIEW.x, tall ? 1.5 : VIEW.y, tall ? 10.5 : VIEW.z); this.title.rise(r.applyQuaternion(q).add(b.p), q, tall ? 84 : VIEW.fov, h.cam().aspect); h.snd.play('whoosh', .5, .7); }
+    if (f?.kind === 'down' && f.t > 1.95 && !this.titled) { this.titled = true; const tall = h.cam().aspect < 1, q = turnX(VIEW.pitch), r = v(...(tall ? VIEW.tall : [VIEW.x, VIEW.y, VIEW.z])); this.title.rise(r.applyQuaternion(q).add(b.p), q, tall ? 84 : VIEW.fov, h.cam().aspect); h.snd.play('whoosh', .5, .7); }
     if (f?.kind === 'down') { const w = ss(1.05, 3.25, f.t); this.vista(w); e.off.lerp(e.rest, ease(5, dt)); e.q.slerp(turnY(f.yaw - (this.front ? FRONT + .10 * Math.min(f.t, 2) : -.42) * (1 - w)).multiply(turnX(lerp(this.front ? .10 : -.16, VIEW.pitch, w))), ease(11, dt)); return; }
     // the whole view, with you small in it, until you take the first steps
-    if (e.k && !e.out) { this.vista(1); e.q.slerp(turnX(VIEW.pitch), ease(1.6, dt)); if (!this.walking || f.t > 1 && Math.abs(f.sp) > .7 || Math.abs(f.turn) > .4) e.out = 2.6; } if (!playing) return; if (h.zen() && (this.walking ? f.t > 14 : this.rode > 14)) this.act(this.walking ? 0 : 1); if (e.out && this.titled && !this.said) { this.said = true; this.title.leave(); } this.afoot(dt);
+    if (e.k && !e.out) { this.vista(1); e.q.slerp(turnX(VIEW.pitch), ease(1.6, dt)); if (!this.walking || f.t > 1 && Math.abs(f.sp) > .5 || Math.abs(f.turn) > .4 || f.seen) e.out = 2.2; } if (!playing) return; if (h.zen() && (this.walking ? f.t > 14 : this.rode > 14)) this.act(this.walking ? 0 : 1); if (e.out && this.titled && !this.said) { this.said = true; this.title.leave(); } this.afoot(dt);
     this.ascent(dt); if (!b.free) { b.boost = 1; if (b.vel.length() > 95 && !this.fast) { this.fast = true; h.slam('Flat out', 'Nothing in the way', 'hot', 1500); } this.rode += dt; if (!this.waking && wave.spire && !climb.riding && !(this.flying >= 0 && this.flying !== null) && b.p.y - climb.y < 260 && Math.hypot(b.p.x - wave.spire.x, b.p.z - wave.spire.z) < REACH + 60) { this.waking = true; this.hold = .9; this.ask(); } if (this.waking && ((this.hold -= dt) < 0 || this.clear())) return this.wakeUp(); }
   }
 
@@ -284,7 +293,7 @@ export class Trip {
     if (this.flying !== null && this.flying !== undefined && (this.flying += dt) > 3.4 && !this.waking) { this.flying = null; this.waking = true; this.hold = 0; }
   }
   // the opening picture: low behind you, you on the right, the tower on the left
-  vista(w) { const e = this.eye, tall = this.h.cam().aspect < 1; const f = this.front; e.rest.set(lerp(0, tall ? -1.35 : VIEW.x, w), lerp(f ? .34 : 1.0, tall ? 1.5 : VIEW.y, w), lerp(f ? 3.1 : 4.9, tall ? 10.5 : VIEW.z, w)); e.wide = lerp(f ? 54 : 68, tall ? 84 : VIEW.fov, w); }
+  vista(w) { const e = this.eye, tall = this.h.cam().aspect < 1; const f = this.front; const V = tall ? VIEW.tall : [VIEW.x, VIEW.y, VIEW.z]; e.rest.set(lerp(0, V[0], w), lerp(f ? .40 : 1.0, V[1], w), lerp(f ? 3.1 : 4.4, V[2], w)); e.wide = lerp(f ? 54 : 68, tall ? 84 : VIEW.fov, w); }
 
   // ---- on and off the bike, anywhere ----
   // E: get on, or stop and get off. Q: bring the world back

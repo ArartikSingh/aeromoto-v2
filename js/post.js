@@ -4,6 +4,7 @@ import * as T from '../vendor/three.module.min.js';
 import { U, LITE, PRO } from './shared.js';
 import { Pixel } from './pixel.js';
 import { Sharp } from './sharp.js';
+import { Shade, LAY } from './shade.js';
 const P = LITE ? '#define PHONE\n' : '', TAPS = PRO ? 9 : LITE ? 6 : 10, ZOOM = PRO ? 9 : LITE ? 6 : 12;   // phones: fewer looks at the picture per dot
 const VS = `varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }`;
 export class Post {
@@ -18,18 +19,21 @@ export class Post {
       for(int i=0;i<${LITE ? 12 : 24};i++){ float f=(float(i)+.5)/${LITE ? 12 : 24}.,a=float(i)*2.39996; vec2 p=uP.xy+vec2(cos(a)/asp,sin(a))*sqrt(f)*uP.z*.80; if(p.x<0.||p.y<0.||p.x>1.||p.y>1.) continue; vec3 c=texture2D(tM,p).rgb; n+=step(.99999,texture2D(tD,p).r)*(uP.w>0.?smoothstep(uP.w*.55,uP.w,max(c.r,max(c.g,c.b))):1.); }
       n/=${LITE ? 12 : 24}.; float o=texture2D(tO,vec2(.5)).r; gl_FragColor=vec4(n<o?n:mix(o,n,uE),0.,0.,1.); }`, { tM: t(), tD: t(), tO: t(), uR: { value: new T.Vector2() }, uP: { value: new T.Vector4() }, uE: { value: 1 } });
     this.eye = [0, 1].map(() => new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false }));
+    this.shade = new Shade(M, LITE); this.shadeOn = !LITE || PRO;
     this.blur = M(`
       varying vec2 v;
-      uniform sampler2D tC,tD;
+      uniform sampler2D tC,tD,tA; uniform vec2 uNF,uAR; uniform vec3 uAC; uniform float uA;
+      ${LAY}
       uniform mat4 uInv,uPrev;
       uniform vec2 uR;
       uniform float uK;
       void main(){
         vec4 centre=texture2D(tC,v);
         if(!(dot(centre.rgb,vec3(1.))<1e5)) centre.rgb=vec3(0.);
-        gl_FragColor=vec4(centre.rgb,1.);
-        if(centre.a<.32) return;
-        float depth=texture2D(tD,v).r;
+        float depth=texture2D(tD,v).r; vec2 op=vec2(1.);
+        if(uA>.5&&depth<.99999) op=openAt(v,lin(depth));
+        gl_FragColor=vec4(lay(centre.rgb,op),1.);
+        if(centre.a<.32||uK<.001) return;
         vec4 prev=uPrev*(uInv*vec4(v*2.-1.,depth*2.-1.,1.));
         if(prev.w<=.00001) return;
         vec2 motion=(v-prev.xy/prev.w*.5-.5)*uK;
@@ -47,8 +51,9 @@ export class Post {
           sum+=min(tap.rgb,vec3(12.))*keep;
           weight+=keep;
         }
-        gl_FragColor.rgb=mix(centre.rgb,sum/weight,smoothstep(.65,2.2,pixels));
-      }`, { tC:t(), tD:t(), uInv:{value:new T.Matrix4()}, uPrev:{value:new T.Matrix4()}, uR:{value:new T.Vector2()}, uK:{value:1} });
+        if(uA>.5&&depth<.99999&&pixels>3.) op=mix(op,(texture2D(tA,v+motion*.3).xy+texture2D(tA,v-motion*.3).xy)*.5,.66);
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,lay(sum/weight,op),smoothstep(.65,2.2,pixels));
+      }`, { tC:t(), tD:t(), uInv:{value:new T.Matrix4()}, uPrev:{value:new T.Matrix4()}, uR:{value:new T.Vector2()}, uK:{value:1}, tA:t(), uNF:this.shade.nf, uAR:{value:new T.Vector2()}, uAC:{value:new T.Color(.12,.11,.24)}, uA:{value:0} });
     this.down = M(`varying vec2 v; uniform sampler2D tC; uniform vec2 uP; uniform float uF; void main(){ vec3 s=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ float w=(x==0?2.:1.)*(y==0?2.:1.); vec3 c=min(texture2D(tC,v+vec2(x,y)*uP).rgb,vec3(30.)); if(uF>.5){ float b=max(c.r,max(c.g,c.b)); c*=smoothstep(.75,2.2,b)*.9+.012; } s+=c*w; } gl_FragColor=vec4(s/16.,1.); }`, { tC: t(), uP: { value: new T.Vector2() }, uF: { value: 0 } });
     this.up = M(`varying vec2 v; uniform sampler2D tC,tB; uniform vec2 uP; void main(){ vec3 s=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) s+=texture2D(tC,v+vec2(x,y)*uP).rgb*(x==0?2.:1.)*(y==0?2.:1.); gl_FragColor=vec4(s/16.*.92+texture2D(tB,v).rgb,1.); }`, { tC: t(), tB: t(), uP: { value: new T.Vector2() } });
     this.fin = M(P + `varying vec2 v; uniform sampler2D tC,tB,tM,tD; uniform vec2 uR,uNF,uHero; uniform vec3 uS,uSC,uA,uB,uC,uTint; uniform float uT,uT12,uSat,uBl,uExp,uFlash,uSpeed,uNight,uToon,uDot,uStyle,uKick,uImpact,uGlitch,uSmash,uBoost,uLens,uHs,uFp,uPix,uRet,uWx,uUp; varying float fV;
@@ -115,7 +120,7 @@ export class Post {
   // w, h: how large the world is drawn. W, H: the screen, where that is larger
   size(w, h, W = w, H = h) {
     if (W > w && !this.pix.on) this.sharp.size(w, h, W, H); else this.sharp.free(); this.fin.uniforms.uUp.value = this.sharp.low ? 1 : 0;        // sharpening makes the lines of the old screen stronger, so they start out fainter
-    this.first = true; this.small?.dispose(); this.small = null;
+    this.first = true; if (this.shadeOn) this.shade.size(w, h); else this.shade.free(); this.small?.dispose(); this.small = null;
     [this.main, this.b0, ...(this.chain || []), ...(this.ups || [])].forEach(x => x && x.dispose()); const o = { type: T.HalfFloatType, minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false };
     this.main = new T.WebGLRenderTarget(w, h, { ...o, depthBuffer: true, samples: this.ms ?? (LITE ? 0 : 4) }); this.main.depthTexture = new T.DepthTexture(w, h, T.UnsignedIntType); this.b0 = new T.WebGLRenderTarget(w, h, o); this.w = w; this.h = h; this.chain = []; this.ups = [];
     for (let i = 0; i < this.N; i++) { const q = i + (LITE ? 2 : 1), a = Math.max(2, w >> q), b = Math.max(2, h >> q); this.chain.push(new T.WebGLRenderTarget(a, b, o)); this.ups.push(new T.WebGLRenderTarget(a, b, o)); }
@@ -124,7 +129,7 @@ export class Post {
   // shift: how far the render origin moved since the last frame
   render(cam, shift, blurK) {
     const B = this.blur.uniforms, vp = new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); if (this.first || shift.lengthSq() > 128 * 128) { this.prev.copy(vp); this.first = false; }
-    else if (shift.lengthSq()) this.prev.multiply(new T.Matrix4().makeTranslation(shift.x, shift.y, shift.z)); B.uInv.value.copy(vp).invert(); B.uPrev.value.copy(this.prev); this.prev.copy(vp); B.tC.value = this.main.texture; B.tD.value = this.main.depthTexture; B.uR.value.set(this.w, this.h); B.uK.value = blurK; const useBlur = this.blurOn && blurK > .001, one = useBlur ? this.b0 : this.main; if (useBlur) this.pass(this.blur, this.b0);
+    else if (shift.lengthSq()) this.prev.multiply(new T.Matrix4().makeTranslation(shift.x, shift.y, shift.z)); B.uInv.value.copy(vp).invert(); B.uPrev.value.copy(this.prev); this.prev.copy(vp); B.tC.value = this.main.texture; B.tD.value = this.main.depthTexture; B.uR.value.set(this.w, this.h); B.uK.value = blurK; const dark = this.shadeOn && this.shade.a && this.shade.on, still = !(this.blurOn && blurK > .001), useBlur = !still || dark, one = useBlur ? this.b0 : this.main; if (still) B.uK.value = 0; B.uA.value = dark ? 1 : 0; if (dark) { B.tA.value = this.shade.run((m, t) => this.pass(m, t), cam, this.main.depthTexture); B.uAR.value.set(this.shade.w, this.shade.h); } if (useBlur) this.pass(this.blur, this.b0);
     let src = one; this.chain.forEach((t, i) => { const d = this.down.uniforms; d.tC.value = src.texture; d.uP.value.set(1 / src.width, 1 / src.height); d.uF.value = i ? 0 : 1; this.pass(this.down, t); src = t; });
     for (let i = this.N - 2; i >= 0; i--) { const u = this.up.uniforms; u.tC.value = src.texture; u.tB.value = this.chain[i].texture; u.uP.value.set(1 / src.width, 1 / src.height); this.pass(this.up, this.ups[i]); src = this.ups[i]; }
     { const u = this.see.uniforms; u.tM.value = this.main.texture; u.tD.value = this.main.depthTexture; u.tO.value = this.eye[0].texture; u.uR.value.set(this.w, this.h); this.pass(this.see, this.eye[1]); this.eye.reverse(); }

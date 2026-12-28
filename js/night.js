@@ -192,20 +192,20 @@ export class Night {
   }
 }
 
-// ---- the mouths of the sea tunnel on our hill: on the lines you ride, the first one not far from the start ----
-const CX = 2200, CZ = 3600;
+// ---- the mouths of the sea tunnel on our hill: one between every two portals to space, on the same line (js/portal.js), the first one not far from the start ----
+const CX = 2600, CZ = 4100;
 export class Mouths {
   constructor() { this.at = new Map(); this.show = []; this.near = 1e9; }
   clear() { this.at.clear(); this.show = []; this.px = undefined; }
   cell(i, j) {
-    const key = i * 100003 + j; let p = this.at.get(key); if (p !== undefined) return p; p = null; const first = i === 0 && j === -1, z0 = first ? -1480 : (j + .2 + .6 * hash(i, j, 612)) * CZ; if (!first && hash(i, j, 613) < .2) { this.at.set(key, null); return null; }
-    raw(() => { for (let k = 0, z = z0; k < (first ? 50 : 26) && !p; k++, z -= 42) for (const o of first ? [300, -300, 420, -420, 640, -640] : [0, 320, -320, 640, -640]) {     // the first one stands beside the way to the first city, not in it
-      const x = (first ? summitX(z) : (i + (hash(i, j, 611) - .5) * .7) * CX) + o, L = lane(x, z).i, X = laneX(L, z); if (Math.abs(z - wallZ(X, wallBefore(z))) < 260 || towerAt(X, z) || seaAt(X, z - 30) > .02 || cityMask(X, z) > .06 || peakAt(X, z).h > (first ? 260 : 60)) continue;
+    const key = i * 100003 + j; let p = this.at.get(key); if (p !== undefined) return p; p = null; const first = i === 0 && j === -1, z0 = first ? -1480 : (j + .7 + .6 * hash(i, j, 302)) * CZ;
+    raw(() => { for (let k = 0, z = z0; k < (first ? 50 : 26) && !p; k++, z -= 42) for (const o of first ? [130, -130, 200, -200, 300, -300, 420, -420] : [0, 160, -160, 320, -320, 640, -640]) {     // the first one stands beside the way to the first city, not in it
+      const x = (first ? summitX(z) : (i + (hash(i, j, 301) - .5) * .7) * CX) + o, L = lane(x, z).i, X = laneX(L, z); if (Math.abs(z - wallZ(X, wallBefore(z))) < 260 || towerAt(X, z) || seaAt(X, z - 30) > .02 || cityMask(X, z) > .06 || peakAt(X, z).h > (first ? 260 : 60)) continue;
       const y = height(X, z), s = Math.max(Math.abs(height(X - 11, z) - y), Math.abs(height(X + 11, z) - y)), a = height(X, z + 26) - y, d = height(X, z - 14) - y; if (s > (first ? 6 : 4.5) || a > (first ? 20 : 14) || a < -4 || d > 1.5 || d < (first ? -10 : -8)) continue; const dx = laneX(L, z - 12) - laneX(L, z + 12); p = { x: X, y, z, yaw: Math.atan2(-dx, 24), slope: d / 14 }; break; } }); if (this.at.size > 400) this.at.clear(); this.at.set(key, p); return p;
   }
   // returns the mouth the rider has just gone into
   update(b, on) {
-    this.near = 1e9; if (!on) { if (this.show.length) this.show = []; this.px = undefined; return null; } if (this.px === undefined || Math.hypot(b.p.x - this.px, b.p.z - this.pz) > 150) { this.px = b.p.x; this.pz = b.p.z; const L = []; for (let i = Math.floor(b.p.x / CX) - 1; i <= Math.floor(b.p.x / CX) + 2; i++) for (let j = Math.floor(b.p.z / CZ) - 2; j <= Math.floor(b.p.z / CZ) + 1; j++) { const p = this.cell(i, j); if (p) L.push(p); } this.show = L.sort((a, c) => Math.hypot(a.x - b.p.x, a.z - b.p.z) - Math.hypot(c.x - b.p.x, c.z - b.p.z)).slice(0, 3); this.fresh = true; }
+    this.near = 1e9; if (!on) { if (this.show.length) this.show = []; this.px = undefined; return null; } if (this.px === undefined || Math.hypot(b.p.x - this.px, b.p.z - this.pz) > 150) { this.px = b.p.x; this.pz = b.p.z; const L = []; for (let i = Math.floor(b.p.x / CX) - 1; i <= Math.floor(b.p.x / CX) + 2; i++) for (let j = Math.floor(b.p.z / CZ) - 3; j <= Math.floor(b.p.z / CZ) + 1; j++) { const p = this.cell(i, j); if (p) L.push(p); } const far = q => Math.hypot(q.x - b.p.x, (q.z - b.p.z) * (q.z > b.p.z + 60 ? 3 : 1)); this.show = L.sort((a, c) => far(a) - far(c)).slice(0, 3); this.fresh = true; }
     for (const p of this.show) { const dx = b.p.x - p.x, dz = b.p.z - p.z, c = Math.cos(p.yaw), s = Math.sin(p.yaw), X = dx * c - dz * s, Z = dx * s + dz * c, d = Math.hypot(dx, dz); if (Z > 0 && d < this.near && -(b.vel.x * dx + b.vel.z * dz) > .86 * d * b.vel.length()) this.near = d; const was = p.last; p.last = Z; if (was !== undefined && was > -4 && was - Z < 40 && Z <= -4 && Math.abs(X) < 7.5 && b.p.y - p.y < 9 && b.p.y - p.y > -4) return p; } return null;
   }
 }

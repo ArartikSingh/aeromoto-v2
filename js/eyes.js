@@ -3,7 +3,7 @@
 import * as T from '../vendor/three.module.min.js';
 import { surf } from './terrain.js';
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, ease = (r, dt) => 1 - Math.exp(-r * dt), ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-const LIFT = { bike: .32, buggy: .10, board: .12 }, SEAT = { bike: [0, .07, .27], buggy: [0, .04, .10], board: [0, .06, .12] };
+const LIFT = { bike: .47, buggy: .10, board: .12 }, SEAT = { bike: [0, .07, .31], buggy: [0, .04, .10], board: [0, .06, .12] };
 const UP = v(0, 1, 0), EYE = v(0, 1.705, .10), BACK = new T.Quaternion().setFromAxisAngle(UP, Math.PI), m4 = new T.Matrix4(), q1 = new T.Quaternion(), q2 = new T.Quaternion(), X = v(), Z = v(), F = v(), U = v(), D = v();
 // looking along f, with u as near to upright as that allows
 const facing = (f, u, q) => { Z.copy(f).negate().normalize(); X.crossVectors(u, Z); if (X.lengthSq() < 1e-6) X.set(1, 0, 0); X.normalize(); D.crossVectors(Z, X); return q.setFromRotationMatrix(m4.makeBasis(X, D, Z)); };
@@ -14,7 +14,7 @@ export class Eyes {
   get mix() { return this.k * this.k * (3 - 2 * this.k); }
   // after the body has been posed: where the eyes are, seen from the machine
   read(rider, b, org) {
-    if (!this.on && !this.k) return; const B = rider.B.Head; B.updateWorldMatrix(true, false); this.off ||= EYE.clone().sub(rider.rp.Head).applyQuaternion(rider.rq.Head.clone().invert()); B.matrixWorld.decompose(X, q1, Z); this.head.copy(q1).multiply(this.qi ||= rider.rq.Head.clone().invert()); this.to.copy(this.off).applyQuaternion(q1).add(X).add(org).sub(b.p).applyQuaternion(q1.copy(b.q).invert()).clampLength(0, 2.2);
+    if (!this.on && !this.k) return; const B = rider.B.Head; B.updateWorldMatrix(true, false); this.off ||= rider.build.to('Head', EYE.clone()).sub(rider.rp.Head).applyQuaternion(rider.rq.Head.clone().invert()); B.matrixWorld.decompose(X, q1, Z); this.head.copy(q1).multiply(this.qi ||= rider.rq.Head.clone().invert()); this.to.copy(this.off).applyQuaternion(q1).add(X).add(org).sub(b.p).applyQuaternion(q1.copy(b.q).invert()).clampLength(0, 2.2);
   }
   // how far the machine is turned up into view: least in the buggy and on the board, where you look down on more of it anyway
   lift(rider, b, org) { const m = this.mix, a = b.free || b.crashed ? 0 : b.suit ? .10 : LIFT[b.kind] ?? .30; this.a = lerp(this.a ?? a, a, .12); if (m > .55 && this.a > .004) rider.tilt(q1.setFromAxisAngle(X.set(1, 0, 0).applyQuaternion(b.q), this.a), this.at.x - org.x, this.at.y - org.y, this.at.z - org.z); }

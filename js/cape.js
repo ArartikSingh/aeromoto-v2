@@ -11,9 +11,31 @@ export class Cape {
     this.r = rider; this.p = new Float32Array(N * 3); this.o = new Float32Array(N * 3); this.len = CUT[0]; this.k = 1; this.c = v(); this.last = null; this.vel = v(); this.t = 0; this.acc = v(); this.S = 1;
     const g = this.g = new T.BufferGeometry(), uv = [], ix = []; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { uv.push(i / (W - 1), j / (H - 1)); if (i < W - 1 && j < H - 1) { const a = j * W + i; ix.push(a, a + W, a + 1, a + 1, a + W, a + W + 1); } }
     this.P = new T.Float32BufferAttribute(new Float32Array(N * 3), 3).setUsage(T.DynamicDrawUsage); g.setAttribute('position', this.P); g.setAttribute('normal', new T.Float32BufferAttribute(new Float32Array(N * 3), 3).setUsage(T.DynamicDrawUsage)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(ix);
-    const torn = 'if(uCut>1.5){ float e=texture2D(uNoise,vec2(vQ.x*.9,.37)).r*.34+texture2D(uNoise,vec2(vQ.x*3.1,.71)).g*.16; if(vQ.y>1.12-e||(vQ.y>.55&&texture2D(uNoise,vQ*vec2(.55,.8)+.2).b>.70)) discard; }';
+    // Cut two unequal flight feathers from the torn cape. The cloth grid
+    // stays continuous across the cut, so both tails share the same gusts.
+    const torn = `
+    float forkEdge=1.;
+    if(uCut>1.5){
+      float t=vQ.y;
+      float fray=texture2D(uNoise,vec2(vQ.x*1.73,.24)).r;
+      float split=.47+.068*sin(4.2*t)-.077*t;
+      float endY=1.-.17*abs(vQ.x-.78)-.127*fray;
+      forkEdge=abs(vQ.x-split)-.194*smoothstep(.08,.88,t);
+      if((t>.08&&forkEdge<0.)||t>endY||abs(vQ.x-.5)>.5-.126*t*t)discard;
+      if(t>.51&&texture2D(uNoise,vQ*vec2(.77,1.24)).b>.735+.22*(1.-t))discard;
+    }`;
     const m = this.m = new T.Mesh(g, patch(new T.MeshLambertMaterial({ side: T.DoubleSide }), { key: 'cape', mask: true, uniforms: LOOK, vhead: 'varying vec2 vQ;', begin: 'vec3 transformed=position; vQ=uv;', fhead: 'varying vec2 vQ; uniform vec3 uC1,uC2; uniform float uCut;',
-      color: `${torn} float out1=gl_FrontFacing?1.:0.; float hem=max(step(.955,vQ.x),step(vQ.x,.045)); if(uCut<1.5) hem=max(hem,step(.955,vQ.y)); vec3 wv=texture2D(uNoise,vQ*vec2(5.,9.)).rgb; float gx=vQ.x*31.+sin(vQ.y*5.+vQ.x*9.)*.7,fold=.5+.5*sin(gx); fold=mix(1.,.62+.38*smoothstep(.10,.75,fold),(1.-smoothstep(.25,1.05,vQ.y))*.85+.15); vec3 c1=uC1*fold*(.74+.18*wv.g),c2=uC2*(.80+.16*wv.g); if(uCut>1.5){ float d1=texture2D(uNoise,vQ*vec2(1.7,1.1)).r,d2=texture2D(uNoise,vQ*vec2(4.,5.)+.3).g; float st=texture2D(uNoise,vec2(vQ.x*7.,vQ.y*.55)).r; c1*=(1.-.30*smoothstep(.40,.80,d1))*(.84+.30*st); c1=mix(c1,vec3(.045,.022,.016),smoothstep(.40,1.15,vQ.y+.35*(d2-.5))*.66); hem=0.; } diffuseColor.rgb=mix(c2,mix(c1,uC2,hem),out1);`,
+      color: `${torn} float out1=gl_FrontFacing?1.:0.; float hem=max(step(.955,vQ.x),step(vQ.x,.045)); if(uCut<1.5) hem=max(hem,step(.955,vQ.y)); vec3 wv=texture2D(uNoise,vQ*vec2(5.,9.)).rgb; float gx=vQ.x*31.+sin(vQ.y*5.+vQ.x*9.)*.7,fold=.5+.5*sin(gx); fold=mix(1.,.62+.38*smoothstep(.10,.75,fold),(1.-smoothstep(.25,1.05,vQ.y))*.85+.15); vec3 c1=uC1*fold*(.74+.18*wv.g),c2=uC2*(.80+.16*wv.g); if(uCut>1.5){ float d1=texture2D(uNoise,vQ*vec2(1.7,1.1)).r,d2=texture2D(uNoise,vQ*vec2(4.,5.)+.3).g; float st=texture2D(uNoise,vec2(vQ.x*7.,vQ.y*.55)).r; c1*=(1.-.30*smoothstep(.40,.80,d1))*(.84+.30*st); c1=mix(c1,vec3(.045,.022,.016),smoothstep(.40,1.15,vQ.y+.35*(d2-.5))*.66);
+        // Broken sun and long stitched quills on both sides of the split.
+        vec2 crest=(vQ-vec2(.74,.245))*vec2(1.,1.86);
+        float seal=(1.-smoothstep(.009,.017,abs(length(crest)-.092)))*step(.022,abs(crest.x)+max(0.,-crest.y));
+        float quill=1.-smoothstep(.006,.013,abs(forkEdge-.052));
+        float printMask=max(seal,quill*smoothstep(.12,.37,vQ.y))*(1.-smoothstep(.51,.79,d2));
+        vec3 gold=vec3(.67,.32,.081)*fold;
+        c1=mix(c1,gold,printMask);c2=mix(c2,gold,.65*printMask);
+        hem=1.-smoothstep(.006,.021,min(abs(forkEdge),.5-.126*vQ.y*vQ.y-abs(vQ.x-.5)));
+        c1*=.5+.5*smoothstep(.0,.18,vQ.y);
+       } diffuseColor.rgb=mix(c2,mix(c1,uC2,hem),out1);`,
       light: 'outgoingLight+=diffuseColor.rgb*(uAmb*.24+.05+uNight*.12); { vec3 vd=normalize(vRel); outgoingLight+=diffuseColor.rgb*uSunC*.22*pow(max(dot(vd,uSun),0.),2.); }' }));       /* the sun shines through it a little */
     m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.userData.noGhost = true; m.name = 'cape'; scene.add(m);
     // two clasps at the collar bones
@@ -23,7 +45,7 @@ export class Cape {
     const C = []; const tie = (a, b, ci, cj, s) => C.push([a, b, ci, cj, s]); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const a = j * W + i; if (i < W - 1) tie(a, a + 1, 1, 0, 1); if (j < H - 1) tie(a, a + W, 0, 1, 1); if (i < W - 1 && j < H - 1) { tie(a, a + W + 1, 1, 1, .5); tie(a + 1, a + W, 1, 1, .5); } if (i < W - 2) tie(a, a + 2, 2, 0, LITE ? .07 : .22); if (j < H - 2) tie(a, a + 2 * W, 0, 2, .08); } this.C = C; this.I = new Int32Array(C.length * 4); this.K = new Float32Array(C.length); C.forEach(([a, d, , cj, s], n) => { this.I.set([a * 3, d * 3, cj, 0], n * 4); this.K[n] = s; }); this.R = new Float32Array(C.length); this.size(CUT[0]);
   }
   wear(a, b, cut) { LOOK.uC1.value.set(a); LOOK.uC2.value.set(b); LOOK.uCut.value = cut; if (this.cut !== cut) { this.cut = cut; if (CUT[cut]) this.size(CUT[cut]); this.last = null; } }
-  wide(t) { return .47 + (this.len > .9 ? .50 : .26) * t ** .8; }
+  wide(t) { return .47 + (this.cut===2?.62:this.len>.9?.50:.26)*t**.8; }
   size(L) { this.len = L; const dy = L / (H - 1); this.C.forEach(([a, , ci, cj], n) => { const j = Math.floor(a / W) + (cj ? cj / 2 : 0), dx = this.wide(j / (H - 1)) / (W - 1); this.R[n] = Math.hypot(ci * dx, cj * dy); }); }
   // where the top edge is sewn on: from one collar bone round the back of the neck to the other
   sew() {
@@ -41,7 +63,7 @@ export class Cape {
     const g = e.gravity ?? 9.8, fx = -this.acc.x * .55, fy = -g - this.acc.y * .62, fz = -this.acc.z * .55, steps = clamp(Math.ceil(dt * 120), 1, LITE ? 3 : 4), h = Math.min(dt, .04) / steps, its = LITE ? 4 : 6, air = 1.55, rough = .10 * blow + .25, wave = .55 * blow + .4, wt = 5 + .42 * blow;
     const J = this.J, ends = (n, q, R) => [J[n].x - c.x, J[n].y - c.y, J[n].z - c.z, J[q].x - c.x, J[q].y - c.y, J[q].z - c.z, R * S].map(k => k / S); const caps = [ends('Neck', 'Pelvis', .180), ends('L_UpperArm', 'R_UpperArm', .128), ends('L_UpperArm', 'L_Forearm', .112), ends('R_UpperArm', 'R_Forearm', .112), ends('L_Forearm', 'L_Hand', .10), ends('R_Forearm', 'R_Hand', .10), ends('L_Thigh', 'L_Calf', .108), ends('R_Thigh', 'R_Calf', .108), ends('L_Calf', 'L_Foot', .088), ends('R_Calf', 'R_Foot', .088), ends('Head', 'Head', .185)];
     if (b.kind === 'bike' && !b.free && !b.crashed) { const q = r.now.q, at = (x, y, z) => v(x, y - .55, z).applyQuaternion(q).add(r.now.p).sub(O).sub(c); for (const [A, B, R] of [[at(0, .84, -.15), at(0, .88, .45), .125], [at(0, .88, .45), at(0, .98, .98), .10]]) caps.push([A.x, A.y, A.z, B.x, B.y, B.z, R * S].map(k => k / S)); }
-    const armed = r.gear.armed && r.gear.sword.visible ? .042 : 0; if (armed) { const M = r.gear.sword.matrixWorld, [q0, q1] = r.gear.ends.map(e => e.clone().applyMatrix4(M)); caps.push([q0.x - c.x, q0.y - c.y, q0.z - c.z, c.x * 0 + (q0.x + (q1.x - q0.x) * .74) - c.x, (q0.y + (q1.y - q0.y) * .74) - c.y, (q0.z + (q1.z - q0.z) * .74) - c.z, .040 * S].map(k => k / S)); }
+    const armed = r.gear.armed && r.gear.sword.visible ? .042 : 0; if (armed) { const M = r.gear.sword.matrixWorld, [q0, q1] = r.gear.ends.map(e => e.clone().applyMatrix4(M)); caps.push([q0.x - c.x, q0.y - c.y, q0.z - c.z, c.x * 0 + (q0.x + (q1.x - q0.x) * .74) - c.x, (q0.y + (q1.y - q0.y) * .74) - c.y, (q0.z + (q1.z - q0.z) * .74) - c.z, .062 * S].map(k => k / S)); }
     const X = this.x, B = this.b, UP = this.up, len = this.k, low = b.free || !b.grounded || b.crashed || s < 4 ? [] : null; let floor = -1e9; if (low && (b.grounded || b.free)) floor = (height(c.x + O.x + B.x * .5, c.z + O.z + B.z * .5) - O.y - c.y) / S + .03;
     for (let q = 0; q < steps; q++) {
       this.warm = Math.min(1, (this.warm || 0) + h * 4); const t = this.t + q * h, hh = h * h, keep = Math.exp(-h * 1.1);

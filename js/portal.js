@@ -17,10 +17,13 @@ export class Portals {
       c+=mix(uB,uA,.5+.5*sin(sw*3.))*pow(r,5.)*1.6; c+=vec3(1.,1.2,1.4)*smoothstep(.26,0.,r)*(.5+.2*sin(uT*3.)); c=hazed(c,vR,uHaze); float al=.9;
       if(uK>0.){ float D=length(vR),e=smoothstep(.55,1.,r)*smoothstep(3.,16.,D); vec2 dir2=normalize(vL.xy+1e-4); float n2=texture2D(uNoise,vec2(a*.4775+.2,r*1.3-uT*.22)).r-.5; vec4 s=texture2D(uView,gl_FragCoord.xy/uRes+dir2*e*(.03*n2-.02)*min(1.,40./D)); float k=uK*(1.-smoothstep(.86,1.,r)*.75*smoothstep(2.,12.,D)); c=mix(c,s.rgb,k)+mix(uB,uA,.5+.5*sin(sw*3.))*pow(r,14.)*1.3*uK*smoothstep(2.,12.,D); al=k>.5?s.a:.9; }
       gl_FragColor=vec4(c,al); }`); m.uniforms = { ...U, ...this.view, uK: { value: 0 } }; return m; };
-    const ray = mat('void main(){ float h=vL.y/900.,D=length(vR.xz); float e=abs(normalize(vN).z*1.+0.); vec3 n=normalize(vec3(vN.x,0.,vN.z)); float f=abs(dot(n,normalize(vec3(vR.x,0.,vR.z)+1e-4))); float k=f*f*exp(-h*2.6)*smoothstep(0.,.012,h)*smoothstep(25.,160.,D)*(.75+.25*sin(vL.y*.05-uT*6.)); gl_FragColor=vec4(mix(uC,uA,h*1.6)*1.5,clamp(k*.62,0.,1.)); }', { ...keepAlpha, depthWrite: false });
+    const beam = (low, high) => mat('void main(){ float h=vL.y/900.,D=length(vR.xz); float e=abs(normalize(vN).z*1.+0.); vec3 n=normalize(vec3(vN.x,0.,vN.z)); float f=abs(dot(n,normalize(vec3(vR.x,0.,vR.z)+1e-4))); float k=f*f*exp(-h*2.6)*smoothstep(0.,.012,h)*smoothstep(25.,160.,D)*(.75+.25*sin(vL.y*.05-uT*6.)); gl_FragColor=vec4(mix(' + low + ',' + high + ',h*1.6)*1.5,clamp(k*.62,0.,1.)); }', { ...keepAlpha, depthWrite: false }), ray = beam('uC', 'uA');
     const g1 = new T.TorusGeometry(R + .5, .75, LITE ? 6 : 10, LITE ? 40 : 72), g2 = new T.CircleGeometry(R + .2, 40), g3 = new T.CylinderGeometry(16, 4.5, 900, 20, 1, true); g3.translate(0, 450, 0);
     this.m = [0, 1, 2].map(() => { const g = new T.Group(); for (const [a, b, o] of [[g1, rim, 0], [g2, win(), 1], [g3, ray, 7]]) { const q = new T.Mesh(a, b); if (o === 1) g.win = q.material; q.renderOrder = o; q.frustumCulled = false; q.layers.set(1); g.add(q); } g.visible = false; scene.add(g); return g; });
+    // the sea tunnels show themselves from far away in the same way, in the colours of the water
+    const wet = beam('vec3(.02,.62,.95)', 'vec3(.10,.98,.80)'); this.sea = [0, 1, 2].map(() => { const q = new T.Mesh(g3, wet); q.renderOrder = 7; q.frustumCulled = false; q.layers.set(1); q.visible = false; scene.add(q); return q; });
   }
+  tunnels(list, org) { this.sea.forEach((m, i) => { const p = list[i]; m.visible = !!p; if (p) m.position.set(p.x - org.x, p.y + 15 - org.y, p.z - org.z); }); }
   clear() { this.at.clear(); this.px = undefined; this.show = []; this.call = null; }
   // one opens on the line you are riding, and keeps to that line until you are nearly there
   summon(b) { const s = b.vel.z > 4 ? 1 : -1; this.call = { x: b.p.x, y: b.p.y + 6, z: b.p.z + s * Math.min(230, Math.max(95, Math.abs(b.vel.z) * 2.6)), t: 0, own: true, set: false }; }
