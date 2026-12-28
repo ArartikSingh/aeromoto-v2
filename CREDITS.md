@@ -6,6 +6,7 @@ Used from others:
 
 - Rider body: Microsoft Rocketbox avatar library, MIT licence, repainted (jacket, jeans, gloves). Notice: `licenses/Microsoft-Rocketbox-MIT.md`
 - Two statues inside the glowing arches: "Marble Bust 01" and "Horse Statue 01" from Poly Haven, CC0
+- Sword, dodge and hit movements of the rider: from "Universal Animation Library" and "Universal Animation Library 2" by Quaternius, CC0, https://opengameart.org/content/universal-animation-library and https://opengameart.org/content/universal-animation-library-2, carried over to our own rider by `tools/make_strikes.py`
 - Music: "magic (slowed and reverb edit)" by spabul, from the track supplied by the game's owner. Not cleared for public release.
 - Music on the hill: "Journey", from the track supplied by the game's owner. Not cleared for public release.
 - Music on the hill: "Filaments" by Scott Buckley, released under CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/), www.scottbuckley.com.au. Unchanged. The credit must stay visible in the game (pause menu).

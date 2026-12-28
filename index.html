@@ -82,7 +82,7 @@ h1{font:italic 400 clamp(64px,14.5vw,210px)/.84 var(--slab);text-transform:upper
 <script>
 // Keep a copy on this device, so the game also opens without internet. Starts once the game is up, so it never slows the first load.
 if ('serviceWorker' in navigator && isSecureContext) (async () => {
-  const MINE = 'aeromoto2-8959af300804', STAMP = 'Dec 28, 15:45', box = document.getElementById('saved'), fresh = document.getElementById('fresh'), note = t => { if (!busy) box.textContent = t; }, wait = ms => new Promise(r => setTimeout(r, ms)), had = !!navigator.serviceWorker.controller; let busy = false, next = '';
+  const MINE = 'aeromoto2-396280e64e7e', STAMP = 'Dec 28, 17:53', box = document.getElementById('saved'), fresh = document.getElementById('fresh'), note = t => { if (!busy) box.textContent = t; }, wait = ms => new Promise(r => setTimeout(r, ms)), had = !!navigator.serviceWorker.controller; let busy = false, next = '';
   // A new version switches itself on: at once in the menu, never in the middle of a ride. There a button waits in the pause menu
   const change = () => { if (sessionStorage.getItem('to') === next) return; sessionStorage.setItem('to', next); location.reload(); };
   navigator.serviceWorker.addEventListener('message', e => { const m = e.data || {};

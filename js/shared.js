@@ -14,6 +14,7 @@ export const U = {
   uCloudy: { value: 0 }, uShade: { value: 1 }, uFo: { value: Array.from({ length: 4 }, () => new T.Vector4(1e6, 1e6, 1, 0)) }, uFoR: { value: new T.Vector4(1, 1, 1, 1) }, uGiant: { value: new T.Vector4(0, 0, 0, 0) }, uWet: { value: 0 }, uRainK: { value: 0 }, uDustK: { value: 0 }, uBolt: { value: 0 }, uBoltD: { value: new T.Vector3(0, 0, -1) }, uBow: { value: 0 }, uBlow: { value: new T.Vector2() }, uQ: { value: new T.Vector4(0, 0, 1, 0) }, uQ2: { value: new T.Vector4(0, 0, 1, 1) }, uQf: { value: 0 }, uQs: { value: [...Array(8)].map(() => new T.Vector4()) }, uQh: { value: [...Array(8)].map(() => new T.Vector2()) },
   uSee: { value: new T.Vector4(0, 0, 0, 0) },       // far camera: from the lens to the rider, and how far that view has set in (trees in between open up)
   uA: { value: new T.Color(0, .7, 1) }, uB: { value: new T.Color(1, 0, .4) }, uC: { value: new T.Color(1, .8, 0) }, uGl1: { value: new T.Color() }, uGl2: { value: new T.Color() }, uW1: { value: new T.Color() }, uW2: { value: new T.Color() }, uW3: { value: new T.Color() }, uRoof: { value: new T.Color() }, uRock: { value: new T.Color() }, uBloom: { value: new T.Color() }, uDeck: { value: 0 }, uStyle: { value: 0 }, uWave: { value: 1e9 }, uGW: { value: new T.Vector3() }, uWC: { value: new T.Vector2() },
+  uSick: { value: Array.from({ length: 4 }, () => new T.Vector4(0, 0, 0, 0)) }, uBlight: { value: 0 },          // haunted land: how far it reaches, how far the healing has come; and how deep in it the camera is
   uWilA: { value: Array.from({ length: 4 }, () => new T.Vector4(0, 0, 0, 0)) }, uWilB: { value: Array.from({ length: 4 }, () => new T.Vector4(1, 0, 0, 0)) }, uGreA: { value: Array.from({ length: 3 }, () => new T.Vector4(0, 0, 0, 0)) }, uWilN: { value: 0 }, uGreN: { value: 0 }, uGloom: { value: 0 }, uWilM: { value: null }, uCo: { value: new T.Vector4(0, 0, 1, 0) }, uCo2: { value: new T.Vector2(0, 850) }, uLev: { value: new T.Vector4() }, uLevP: { value: new T.Vector3() }, uKr: { value: new T.Vector4(0, 0, 200, 0) },
 };
 export const sendCoast = () => { U.uCo.value.set(coast.x, coast.z, coast.nx, coast.nz); U.uCo2.value.set(coast.on ? 1 : 0, coast.w); };
@@ -38,7 +39,7 @@ float grown(vec2 w){ if(uWave>1e6) return 1.; float k=growK(w); return k*k*(3.-2
 float spring(vec2 w){ if(uWave>1e6) return 1.; float k=growK(w); return max(0.,1.-exp(-4.6*k)*cos(9.4*k)*(1.-k)); }
 ${SHORE}
 /* villages, ruins and colourless lands (wilds.js). uWilA: place from the camera, how far its flat ground reaches, which corner of the plan picture; uWilB: the way it faces, how overrun it is, its paving. uGreA: place, reach of the grey, how far the colour has come back */
-uniform vec4 uWilA[4],uWilB[4],uGreA[3]; uniform float uWilN,uGreN,uGloom; vec3 gloomy(vec3 c,float k){ float l=dot(c,vec3(.30,.56,.14)); return mix(c,vec3(l)*vec3(.50,.54,.64)*(.62+.2*l),k); }
+uniform vec4 uWilA[4],uWilB[4],uGreA[3],uSick[4]; uniform float uWilN,uGreN,uGloom,uBlight; vec3 gloomy(vec3 c,float k){ float l=dot(c,vec3(.30,.56,.14)); return mix(c,vec3(l)*vec3(.50,.54,.64)*(.62+.2*l),k); }
 float clearing(vec2 w){ float k=1.; if(uWilN>.5){ vec2 d=w-uCW; for(int i=0;i<4;i++){ float R=uWilA[i].z; if(R>0.) k*=smoothstep(R+10.,R+60.,distance(d,uWilA[i].xy)); } } return k; }
 float lush(vec2 w){ return uWave<1e6?max(uGW.z*smoothstep(1100.,2100.,distance(w,uGW.xy))*clearing(w),coSand(coS(w))):0.; }
 float fields(vec2 w){ if(uWave>1e6) return 0.; float s=coS(w); return max(uGW.z*smoothstep(1100.,2100.,distance(w,uGW.xy))*clearing(w)*(1.-smoothstep(-uCo2.y-60.,-uCo2.y+260.,s)),coSand(s)); }          // where the painted fields and villages show: not on the meadows above the beach      // the green world begins on a bare hill (uGW: where); further out the woods, lakes, lanes and villages stand
@@ -90,13 +91,20 @@ vec3 faded(vec3 c,vec3 rel){
 #ifndef HERO
   if(uGreN>.5){ float n=(texture2D(uNoise,(uCW+rel.xz)/260.).r-.5)*90.+(texture2D(uNoise,(uCW+rel.xz)/47.).g-.5)*16.; for(int i=0;i<3;i++){ vec4 g=uGreA[i]; if(g.z<=0.) continue; float r=distance(rel.xz,g.xy),q=r+n*.45; float k=smoothstep(g.z+26.,g.z-26.,r+n)*smoothstep(g.w-3.,g.w+3.,q); if(k>0.){ float l=dot(c,vec3(.30,.56,.14)); c=mix(c,vec3(l)*vec3(.54,.58,.68)*(.60+.30*l)+.010,k); }
     if(g.w>1.){ float e=(q-g.w)/7.; c+=(.55+.45*cos(vec3(0.,2.1,4.2)+q*.16-uT*3.))*exp(-e*e)*.75*smoothstep(g.z+20.,g.z-40.,g.w)*step(r,g.z+30.); } } }
-  if(uWilN>.5) for(int i=0;i<4;i++){ float s=uWilB[i].z,R=uWilA[i].z; if(R<=0.||s<.01) continue; vec2 q=rel.xz-uWilA[i].xy; float r=length(q); if(r>R+70.) continue; float in_=smoothstep(R+66.,R-30.,r)*s; float n=texture2D(uNoise,(uCW+rel.xz)/170.+uT*vec2(.006,.002)).g*.6+texture2D(uNoise,(uCW+rel.xz)/39.-uT*vec2(.011,.008)).r*.4; float l=dot(c,vec3(.3,.56,.14)); c=mix(c,mix(vec3(l),c,.52)*vec3(.62,.70,.66),in_*.86); c=mix(c,vec3(.125,.165,.120)*(uAmb*1.1+uSunC*.30),in_*smoothstep(.36,.70,n)*.42*smoothstep(5.,46.,length(rel))); }
+#ifndef VIVID
+  if(uWilN>.5) for(int i=0;i<4;i++){ vec4 w=uSick[i]; if(w.x<=0.||w.z<.01) continue; vec2 q=rel.xz-uWilA[i].xy; float r=length(q); if(r>w.x+90.) continue; vec2 P=uCW+rel.xz; float a=texture2D(uNoise,P/210.).r,b=texture2D(uNoise,P/43.).g,n=(a-.5)*150.+(b-.5)*30.; float in_=smoothstep(w.x+30.,w.x-90.,r+n)*smoothstep(w.y-6.,w.y+6.,r+n*.12)*w.z; if(in_>.002){
+      float l=dot(c,vec3(.3,.56,.14)),gk=clamp((c.g-max(c.r,c.b*1.04))/max(c.g,.001)*2.6,0.,1.); vec3 st=mix(vec3(.98,.60,.42),vec3(2.15,1.38,.50),smoothstep(.34,.66,a*.6+b*.4)); st=mix(st,vec3(.62,.44,.62),smoothstep(.62,.80,b)*.7); vec3 t=mix(mix(vec3(l),c,.74)*vec3(1.02,.94,.96),l*st,gk); c=mix(c,t,in_); }
+    if(w.y>2.&&w.y<w.x+80.){ float e=(r+n*.12-w.y)/6.; c+=(.55+.45*cos(vec3(0.,2.1,4.2)+r*.18-uT*3.))*exp(-e*e)*.8*step(r,w.x+40.); } }
+#endif
 #endif
   return c; }
+/* the thick air over haunted land: amber towards the sun, violet away from it, lying in banks */
+vec3 hauntA(vec3 d){ float s=max(dot(normalize(d.xz+1e-5),normalize(uSun.xz+1e-5)),0.); return mix(uMid*1.25+uHor*.13,uHor*.66+uMid*.25,.10+.90*s*s); }
+vec3 haunt(vec3 c,vec3 rel,float D){ if(uBlight<.01) return c; vec2 w=(uCW+rel.xz)/310.; float n=texture2D(uNoise,w-uT*vec2(.0052,.0021)).r*.6+texture2D(uNoise,w*3.4+uT*vec2(.0071,-.0044)).g*.4; float up=rel.y+uCam.y-uGY-.19*rel.z-dropY(rel.xz),low=exp(-max(up,0.)/26.); float k=1.-exp(-max(D-10.,0.)*uBlight*(.0016+.0052*low*smoothstep(.30,.68,n))); return mix(c,hauntA(rel/max(D,.001))*(.86+.4*n),k*mix(.93,.62,smoothstep(120.,900.,up))); }
 vec3 hazed(vec3 c,vec3 rel,float k){
   if(uGreN+uWilN>.5) c=faded(c,rel);
   float D=length(rel), H=length(rel.xz);
-  if(H<65.) return dusty(c,rel);
+  if(H<65.) return dusty(haunt(c,rel,D),rel);
   vec3 d=rel/max(D,.001); if(uLev.x>0.) d=normalize(vec3(rel.x,rel.y-uLev.y*rel.z,rel.z));
   float high=clamp(uLift/335.,0.,1.);
   float sunward=max(dot(d,uSun),0.);
@@ -134,7 +142,7 @@ vec3 hazed(vec3 c,vec3 rel,float k){
   air=mix(air,skyBase(d),smoothstep(.79,1.,haze));
   air+=uSunC*uGlow*(.10*scatter+.067*mist)*(1.-smoothstep(.55,1.,haze));
   air=mix(air,vec3(.79,.62,.43)*(.15+uSunC*.31),dust*(1.-smoothstep(.74,1.,haze)));
-  c=mix(c,air,haze); if(uGloom>.01) c=gloomy(c,uGloom*smoothstep(90.,600.,H)); return dusty(c,rel);
+  c=mix(c,air,haze); if(uGloom>.01) c=gloomy(c,uGloom*smoothstep(90.,600.,H)); return dusty(haunt(c,rel,D),rel);
 }
 #if !defined(VERT) || defined(PHONE)
 vec3 blissTone(vec2 w,float D){ float a=texture2D(uNoise,w/900.).r*.6+texture2D(uNoise,w/210.).r*.4,b=texture2D(uNoise,w/31.).b; vec3 g=mix(vec3(.030,.175,.004),vec3(.175,.50,.018),smoothstep(.30,.68,a)); float d=distance(w,uGW.xy),k=uGW.z*(1.-smoothstep(900.,2300.,d)); if(k>0.){ float s=texture2D(uNoise,vec2(w.x/420.+w.y/900.,w.y/95.)).g*.55+texture2D(uNoise,vec2(w.x/70.,w.y/26.)).r*.45; g=mix(g,mix(vec3(.036,.165,.008),vec3(.190,.365,.026),smoothstep(.36,.68,s)),k*.88); if(D<900.){ float p=blissPath(w); if(p>0.){ vec2 q=w-uGW.xy; float n=texture2D(uNoise,w/7.).r,rut=smoothstep(.55,.20,abs(abs(q.y-laneC(q.x))/1.06-.86)); g=mix(g,mix(vec3(.50,.37,.21),vec3(.98,.80,.54),n*.6+.4*texture2D(uNoise,w/1.7).g)*(1.-.26*rut)*mix(1.,.62,smoothstep(.60,.70,texture2D(uNoise,w/2.3).b)),smoothstep(.22,.62,p+(n-.5)*.7)); } } } return g*(.80+.40*b); }
@@ -254,11 +262,11 @@ export function patch(m, o = {}) {
 `}
  wp0.y+=dropY(wp0.xz-uCam.xz); vRel=wp0.xyz-uCam; vec4 mvPosition=viewMatrix*wp0; gl_Position=projectionMatrix*mvPosition;`);
     for (const k of ['lights_lambert_pars_fragment', 'lights_physical_pars_fragment']) s.fragmentShader = s.fragmentShader.replace(`#include <${k}>`, T.ShaderChunk[k].replace('saturate( dot( geometryNormal, directLight.direction ) )', (o.mask ? 'toonC' : o.land ? 'toonG' : 'toonN') + '( dot( geometryNormal, directLight.direction ) )'));
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${o.mask ? '#define HERO\n' : ''}${SKY}\nvarying vec3 vRel;\n${o.fhead || ''}`).replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${o.mask ? '#define HERO\n' : ''}${o.vivid ? '#define VIVID\n' : ''}${SKY}\nvarying vec3 vRel;\n${o.fhead || ''}`).replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
       .replace('#include <opaque_fragment>', `${o.light || ''}\n${o.land || o.soft ? '' : 'outgoingLight*=mix(vec3(1.),CLOUDY*1.12,cloudShade(uCW+vRel.xz,length(vRel)));'}\n#include <opaque_fragment>\n gl_FragColor.rgb=hazed(gl_FragColor.rgb,vRel,uHaze);${o.mask ? '\n gl_FragColor.a=0.;' : o.soft ? '\n gl_FragColor.a=.75;' : o.ink ? `\n gl_FragColor.a=${o.near ? `length(vRel)<${o.near}?.75:.5` : '.5'};` : ''}`);
     if (o.frag) s.fragmentShader = o.frag(s.fragmentShader);
   };
-  m.customProgramCacheKey = () => (o.key || '') + (o.mask ? 'm' : '') + (o.ink ? 'i' : '') + (o.soft ? 's' : '') + (o.land ? 'g' : ''); return m;
+  m.customProgramCacheKey = () => (o.key || '') + (o.mask ? 'm' : '') + (o.ink ? 'i' : '') + (o.soft ? 's' : '') + (o.land ? 'g' : '') + (o.vivid ? 'v' : ''); return m;
 }
 // how the ground looks where it breaks: x how far down the wall, y glowing cracks, z burnt, w plates of rock
 export const TEAR = `

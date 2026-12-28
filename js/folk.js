@@ -3,6 +3,8 @@
 // crowd is moved by the graphics chip in a few calls.
 import * as T from '../vendor/three.module.min.js';
 import { U, SKY, LITE, patch } from './shared.js';
+import { PIXGLSL, pixelBody, pixelLooks } from './pixels.js';
+import { Sprites } from './sprites.js';
 const PI = Math.PI, v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), cl = (x, a, b) => Math.min(b, Math.max(a, x)), ss = (a, b, x) => { x = cl((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, lerp = (a, b, k) => a + (b - a) * k;
 // ---- the skeleton: who hangs on whom, and how long (cm) ----
 const PAR = { Pelvis: null, Spine: 'Pelvis', Spine1: 'Spine', Spine2: 'Spine1', Neck: 'Spine2', Head: 'Neck' }, OFF = { Pelvis: [0, 0, 0], Spine: [12.03, -.16, 0], Spine1: [15.3, 0, 0], Spine2: [15.3, 0, 0], Neck: [19.9, 1.56, 0], Head: [6.9, 0, 0] }, LEG = .94, ARM = .95;
@@ -41,17 +43,137 @@ export class Poses {
     const rod = { R_UpperArm: [[X, -.55], [Z, -.28]], R_Forearm: [[X, -.95], [Y, -.2]] };
     this.clip('tellG', 28, 3.6, true, k => { const a = TAU * k, u = .5 + .5 * S(a); return this.fk(idle(k), { ...rod, L_UpperArm: [[X, -.55], [Z, .35 * u]], L_Forearm: [[X, -1.05 - .25 * S(a * 2 + .6)], [Y, .5 * u]], Head: [[X, -.05 + .06 * S(a * 2)], [Y, .14 * S(a)]], Spine1: [[X, .04 * S(a * 2)]] }); });
     this.clip('waveG', 20, 1.5, true, k => { const a = TAU * k; return this.fk(idle(k), { ...rod, L_UpperArm: [[X, -.35], [Z, 2.2]], L_Forearm: [[Z, .25 - .5 * S(a * 2)]], Head: [[Z, -.08], [X, -.06]] }); });
+    // out of the way: a flat dive to the front, arms first, a slide in the sand, and up again
+    this.clip('leap', 26, 1.3, false, k => { const a = ss(.02, .20, k) * (1 - ss(.68, .97, k)), f = ss(0, .10, k) * (1 - ss(.30, .42, k)), low = ss(.22, .40, k) * (1 - ss(.66, .95, k)), kn = ss(.62, .78, k) * (1 - ss(.82, 1, k)), r = qa(X, 1.44 * a); return this.fk(idle(0), { R_UpperArm: [[X, -2.75 * a], [Z, -.16 * a]], L_UpperArm: [[X, -2.75 * a], [Z, .16 * a]], Head: [[X, -.55 * a]], L_Thigh: [[X, -.9 * kn]], R_Thigh: [[X, .22 * f - .5 * kn]], L_Calf: [[X, .5 * f + 1.1 * kn]], R_Calf: [[X, .8 * f + 1.2 * kn]] }, w => { w.p.y -= .9; w.p.applyQuaternion(r); w.q.premultiply(r); w.p.y += .9 + .42 * f - .73 * low - .12 * kn; }); });
     // ---- the dead ----
-    const stiff = (k, amp) => this.mix(this.take('walk', k), idle(0), 1 - amp), reach = (r, l, a) => ({ R_UpperArm: [[X, -r], [Z, .10 + .08 * S(a)]], L_UpperArm: [[X, -l], [Z, -.10 + .08 * S(a + 2)]] });
-    this.clip('dead1', 30, 2.1, true, k => { const a = TAU * k; return this.fk(stiff(k, .62), { ...reach(1.35 + .10 * S(a), 1.12 + .12 * S(a + 1), a), R_Forearm: [[X, -.12 + .1 * S(a * 2)]], L_Forearm: [[X, -.38]], R_Hand: [[X, .55]], L_Hand: [[X, .70]], Spine: [[X, .20], [Z, .10 * S(a)]], Spine2: [[Y, .10 * S(a)], [Z, .06]], L_Thigh: [[X, -.16]], R_Thigh: [[X, -.16]], Head: [[Z, .32 + .06 * S(a)], [X, -.10]] }, w => { w.p.y -= .015; }); });
-    this.clip('dead2', 30, 2.7, true, k => { const u = k < .62 ? k / .62 * .5 : .5 + (k - .62) / .38 * .5, a = TAU * k; return this.fk(stiff(u, .55), { R_UpperArm: [[X, -1.55 - .1 * S(a)], [Z, .15]], R_Forearm: [[X, -.25]], R_Hand: [[X, .6]], L_UpperArm: [[X, .10 + .12 * S(a)], [Z, .10]], L_Hand: [[X, .3]], Spine: [[X, .30 + .05 * S(a)], [Z, -.16 + .10 * S(a)]], Spine2: [[Y, -.28]], L_Thigh: [[X, -.22]], R_Thigh: [[X, -.22]], Head: [[Z, -.38], [X, -.22], [Y, .25]], L_Foot: [[Y, .45]] }, w => { w.p.y -= .03; }); });
-    this.clip('sway', 28, 4.6, true, k => { const a = TAU * k; return this.fk(idle(k), { Spine: [[X, .30 + .05 * S(a)], [Z, .13 * S(a)]], Spine2: [[X, .22], [Y, .12 * S(a + .8)]], L_Thigh: [[X, -.42], [Z, -.10 * S(a)]], R_Thigh: [[X, -.16], [Z, -.10 * S(a)]], L_Calf: [[X, .30]], Head: [[X, .42 + .10 * S(a * 2)], [Z, .34 * S(a + 1)]], R_UpperArm: [[X, -.50 - .06 * S(a)]], L_UpperArm: [[X, -.62 + .06 * S(a)]], L_Forearm: [[X, -.35]] }); });
-    this.clip('grab', 18, .95, false, k => { const w = ss(0, .42, k), h = ss(.42, .62, k), o = ss(.72, 1, k), r = 1.25 + .85 * w - 1.15 * h, l = .16 * w - .42 * h * (1 - o); return this.fk(stiff(.12, .7), { R_UpperArm: [[X, -r], [Z, -.35 * w + .5 * h]], L_UpperArm: [[X, -r + .15], [Z, .35 * w - .5 * h]], R_Forearm: [[X, -.5 * w + .3 * h]], L_Forearm: [[X, -.5 * w + .3 * h]], R_Hand: [[X, .5]], L_Hand: [[X, .5]], Spine: [[X, .18 - l * 1.6]], L_Thigh: [[X, -.16 + l * 1.2]], R_Thigh: [[X, -.16 + l * 1.2]], Head: [[X, -.25 * w + .3 * h], [Z, .2]] }, q => { q.p.z -= l * .6; }); });
-    this.clip('hit', 14, .5, false, k => { const b = S(PI * Math.min(1, k * 1.15)) ; return this.fk(stiff(.3, .4), { Spine: [[X, .15 - .75 * b], [Y, .35 * b]], Spine2: [[X, -.3 * b]], L_Thigh: [[X, .25 * b - .1]], R_Thigh: [[X, .05 * b - .1]], R_UpperArm: [[X, -.7 - .6 * b], [Z, -1.0 * b]], L_UpperArm: [[X, -.7 - .5 * b], [Z, 1.1 * b]], Head: [[X, -.55 * b], [Z, .3]] }, w => { w.p.y -= .06 * b; }); });
-    const flat = (ang, piv) => w => { const r = qa(X, ang); w.p.y -= piv; w.p.applyQuaternion(r); w.p.y += piv; w.q.premultiply(r); };
-    this.clip('fallB', 18, .72, false, k => { const f = k * k * (1.35 - .35 * k), b = k < .86 ? 0 : S(PI * (k - .86) / .14) * .05, u = Math.min(1, f); return this.fk(stiff(.3, .4), { R_UpperArm: [[X, -1.2 * (1 - .4 * k)], [Z, -1.25 * k]], L_UpperArm: [[X, -1.3 * (1 - .5 * k)], [Z, 1.4 * k]], L_Thigh: [[X, -.55 * S(PI * k)]], R_Thigh: [[X, -.25 * S(PI * k)]], L_Calf: [[X, .3 * k]], Head: [[X, -.4 * S(PI * k)], [Z, .3]] }, w => { flat(-1.5 * u, .08)(w); w.p.y += .10 * u + b; }); });
-    this.clip('fallF', 18, .8, false, k => { const f = k * k * (1.3 - .3 * k), u = Math.min(1, f), kn = S(PI * Math.min(1, k * 1.1)); return this.fk(stiff(.7, .4), { R_UpperArm: [[X, -1.9 * k], [Z, -.5 * k]], L_UpperArm: [[X, -.5 + .2 * k], [Z, .9 * k]], L_Thigh: [[X, -.5 * kn]], R_Thigh: [[X, -.3 * kn]], L_Calf: [[X, .9 * kn]], R_Calf: [[X, .7 * kn]], Head: [[X, .25 * kn - .35 * u], [Y, .7 * u]] }, w => { flat(1.5 * u, .06)(w); w.p.y += .11 * u; }); });
-    this.clip('rise', 26, 1.9, false, k => { const u = ss(.12, 1, k), a = TAU * k; return this.fk(this.mix(idle(0), stiff(.1, .6), u), { R_UpperArm: [[X, -2.7 + 1.4 * u], [Z, -.3 * (1 - u)]], L_UpperArm: [[X, -2.3 + 1.2 * u], [Z, .4 * (1 - u)]], R_Forearm: [[X, -.3 * S(a * 2)]], L_Forearm: [[X, -.4 * S(a * 2 + 1)]], Spine: [[X, .35 - .15 * u], [Z, .15 * S(a * 2) * (1 - u)]], Head: [[X, -.45 * (1 - u)], [Z, .3]] }, w => { w.p.y -= 1.85 * (1 - u); }); });
+    // Bake once. The spine pitches independently of the planted legs.
+    const pulse=(a,b,c,k)=>ss(a,b,k)*(1-ss(b,c,k));
+    const pose=(base,{lean=.29,roll=0,twist=0,nod=0,tilt=.14,left=.36,right=.58,
+      spread=.15,elbow=.19,down=0,side=0,advance=0,knee=.16,turn=0,fall=0,claw=.34}={})=>{
+      const bend={Spine:[[X,lean*.61],[Z,roll]],Spine2:[[X,lean*.39],[Y,twist]],
+        Head:[[X,nod-lean*.57],[Z,tilt],[Y,-twist*.52]],L_Clavicle:[[Z,-.22]],R_Clavicle:[[Z,.064]]};
+      for(const k of [-1,1]){
+        const s=k>0?'L_':'R_';
+        bend[s+'UpperArm']=arm(lean+(k>0?left:right),spread,.04)(k);
+        bend[s+'Forearm']=[[X,-elbow*(k>0?1:.72)]];
+        bend[s+'Hand']=[[X,claw],[Z,k*.19]];
+        bend[s+'Thigh']=[[X,-lean*.61-knee*.52],[Z,-roll]];
+        bend[s+'Calf']=[[X,knee]];
+        bend[s+'Foot']=[[X,-knee*.48]];
+      }
+      const rot=qa(Y,turn).multiply(qa(X,fall));
+      return this.fk(base,bend,w=>{
+        if(turn||fall){w.p.y-=.84;w.p.applyQuaternion(rot);w.p.y+=.84;w.q.premultiply(rot);}
+        w.p.x+=side;w.p.y-=down;w.p.z+=advance;
+      });
+    };
+    const clip=(name,N,time,loop,fn)=>{
+      this.clip(name,N,time,loop,fn);
+      // The mushroom carrier folds over its hips even during a reaction.
+      this.clip('_h_'+name,N,time,loop,k=>{
+        const W=fn(k),pivot=W.Spine.p.clone(),rot=qa(X,.71);
+        for(const n of this.B){
+          if(n==='Pelvis'||/Thigh|Calf|Foot|Toe/.test(n))continue;
+          W[n].p.sub(pivot).applyQuaternion(rot).add(pivot);W[n].q.premultiply(rot);
+        }
+        W.Head.q.premultiply(qa(X,-.58));return W;
+      });
+    };
+    for(const [name,time] of [['dead1',2.1],['dead2',2.7],['gauntW',2.42],['bruteW',1.68],['rush',.74]]){
+      const stomp=name==='bruteW',run=name==='rush',long=name==='gauntW',lurch=name==='dead2';
+      clip(name,32,time,true,k=>{
+        const u=run?k:lurch?.5*ss(0,.68,k)+.5*ss(.68,1,k):k-.045*S(TAU*k);
+        const a=TAU*u,w=S(a),catchStep=pulse(.52,.725,.91,k),load=Math.pow(Math.abs(C(a)),8);
+        const base=run?this.take('jog',u):this.mix(walk(u),idle(0),long?.14:.32);
+        if(name==='dead1'){
+          const drag=walk(.65+.055*S(a));
+          for(const bone of ['R_Thigh','R_Calf','R_Foot'])base.q[this.at[bone]].slerp(drag.q[this.at[bone]],.69);
+        }
+        return pose(base,{lean:run?.64:stomp?.31+.12*load:lurch?.23+.52*catchStep:.34+.095*C(a),
+          roll:.084+w*(stomp?.2:.13),twist:w*(stomp?.46:.21),side:-w*(stomp?.105:.062),
+          down:stomp?.085*load:lurch?.10*catchStep:.016+.02*S(2*a),knee:stomp?.31:.14,
+          left:run?-.71+.32*w:stomp?.24-.63*w:long?.19-.37*w:.81+.32*w,
+          right:run?-.71-.32*w:stomp?.31+.63*w:long?.34+.42*w:1.11+.25*C(a),
+          spread:stomp?.43:.12,tilt:long?-.36+.2*w:.26-.17*w,nod:.11*S(2*a)-.41*catchStep});
+      });
+    }
+    clip('sway',46,4.6,true,k=>{
+      const a=k*TAU,t=pulse(.59,.63,.72,k)-pulse(.69,.71,.8,k)*.54;
+      return pose(idle(k),{lean:.41+.09*C(a),roll:.14*S(a),tilt:.46*C(a)+.35*t,
+        nod:.24+.32*S(a)-.51*t,twist:.21*C(a),right:.12+.35*t,left:.06,side:-.064*S(a)});
+    });
+    for(const [name,time] of [['grab',.95],['bruteS',1.28],['scream',1.65]]){
+      const slam=name==='bruteS',cry=name==='scream';
+      clip(name,30,time,false,k=>{
+        const wind=pulse(0,.36,.54,k),strike=ss(.37,.56,k)*(1-ss(.69,1,k)),shout=pulse(.06,.41,.97,k);
+        const lift=cry?.24+.43*shout:.47+(slam?2.29:.41)*wind+(slam?.12:.94)*strike;
+        return pose(idle(0),{lean:cry?.5-.85*shout:.26-.56*wind+(slam?1.02:.5)*strike,
+          left:lift,right:lift+.074,spread:cry?.21+1.05*shout:.2+.43*wind-.22*strike,
+          elbow:.24+.73*wind-.22*strike,claw:.28-.55*strike,advance:.29*strike-.13*wind,
+          down:(slam?.34:.115)*strike,knee:.16+(slam?1.45:.42)*strike,
+          tilt:cry?.14*S(k*47)*shout:.14*(1-strike),nod:cry?-.95*shout:-.3*wind+.12*strike});
+      });
+    }
+    for(const [name,time] of [['hit',.5],['spin',.82],['fly',.94],['stun',1.34]]){
+      clip(name,26,time,false,k=>{
+        const b=pulse(0,.19,1,k),air=name==='fly'?S(PI*k):0,stun=name==='stun',spin=name==='spin';
+        const j=stun?S(k*PI*5)*S(PI*k):b;
+        return pose(idle(0),{lean:.25-(stun?-.34:.81)*b,twist:.59*j,roll:-.28*j,side:.116*j,
+          turn:spin?TAU*ss(0,.92,k):0,fall:-.86*air,down:.08*b-.21*air,tilt:.38*j,
+          nod:stun?.58*b:-.62*b,left:.42+.56*j,right:.7-.6*j,spread:.19+1.12*b,knee:.15+.62*air});
+      });
+    }
+    for(const dir of [-1,1])clip(dir<0?'fallB':'fallF',24,dir<0?.72:.8,false,k=>{
+      const f=ss(.07,.87,k),bounce=.053*pulse(.865,.922,1,k),b=S(PI*k);
+      return pose(idle(0),{lean:.19*(1-f),fall:dir*(PI*.5*f-bounce),down:.68*f-bounce,
+        advance:dir*.64*f,twist:.09*b,knee:.14+.69*b,tilt:.54*f,nod:-.17*f,
+        left:dir>0?2.97*f:.3*(1-f),right:.24*(1-f),spread:.18+.94*f,elbow:.19*(1-f)});
+    });
+    clip('rise',38,1.9,false,k=>{
+      const u=.47*ss(0,.29,k)+.33*ss(.29,.64,k)+.20*ss(.68,1,k),pull=1-u;
+      return pose(idle(0),{down:2.04*pull,roll:.27*S(13*k)*pull,lean:.32+.58*pulse(.27,.69,.99,k),
+        left:.56+2.34*pull,right:.81+1.82*pull,elbow:.22+.83*pulse(.21,.39,.68,k),nod:-.31*pull,claw:.55*S(22*k)*pull});
+    });
+    // Pull the chest forward between alternating planted hands. Legs trail flat.
+    const crawl=(k,reach=0)=>{const a=k*TAU,w=S(a);
+      const W=pose(idle(0),{fall:1.51,down:.668+.019*C(2*a),lean:-.36-.16*reach,
+        roll:.046*w,twist:.14*w,nod:-1.02,tilt:.08,side:.064*w,knee:.05,elbow:.36,
+        left:1.36+.51*w,right:1.36-.53*w+1.24*reach,spread:.37,advance:.08*S(2*a)+.24*reach,claw:-.65});
+      for(const side of [-1,1]){
+        const key=side>0?'L_':'R_',A=W[key+'UpperArm'],E=W[key+'Forearm'],H=W[key+'Hand'];
+        const t=side*w,grab=side<0?reach:0;
+        const target=v(side*(.35+.045*t),.092+.115*Math.max(0,side*C(a))+.07*grab,.63+.26*t+.76*grab);
+        const axis=target.sub(A.p),len=cl(axis.length(),.105,.527);
+        axis.normalize();
+        const bend=v(side,.48,-.45);bend.addScaledVector(axis,-bend.dot(axis)).normalize();
+        const along=(.2717**2-.25745**2+len*len)/(2*len);
+        const elbow=A.p.clone().addScaledVector(axis,along).addScaledVector(bend,Math.sqrt(Math.max(0,.2717**2-along**2)));
+        const wrist=A.p.clone().addScaledVector(axis,len);
+        const align=(bone,dir)=>bone.q.premultiply(new T.Quaternion().setFromUnitVectors(X.clone().applyQuaternion(bone.q),dir.normalize()));
+        align(A,elbow.clone().sub(A.p));align(E,wrist.clone().sub(elbow));align(H,v(side*.12,-.21,1));
+        E.p.copy(elbow);H.p.copy(wrist);
+      }
+      return W;
+    };
+    this.clip('crawlW',30,1.53,true,k=>crawl(k));
+    this.clip('crawlG',22,.86,false,k=>crawl(.08,pulse(.17,.54,.96,k)));
+    for(const name of ['hit','fallB','fallF','spin','fly','stun','scream']){
+      const {time}=this.clips[name],falling=name==='fallB'||name==='fallF';
+      this.clip('_c_'+name,18,time,false,k=>{
+        const u=ss(0,.84,k),shock=pulse(0,.22,1,k),W=crawl(.11*shock);
+        const rotation=qa(Y,name==='spin'?TAU*u:0).multiply(qa(Z,falling?u*.97:.32*shock));
+        for(const bone of this.B){
+          const w=W[bone];
+          w.p.y-=.19;w.p.applyQuaternion(rotation);w.q.premultiply(rotation);
+          w.p.y+=.19+(name==='fly'?.59:.073)*shock-(falling?.15*u:0);
+          w.p.z-=.17*shock;
+        }
+        return W;
+      });
+    }
+    this.clip('_crawlIdle',24,4.6,true,k=>crawl(.04*S(k*TAU)));
+    this.clip('_crawlRise',28,1.9,false,k=>{const W=crawl(k);for(const n of this.B)W[n].p.y-=(1-ss(.02,.95,k))*.95;return W;});
+
   }
   // the two rows to mix for a clip at the time t (seconds). Gives [row, row, how far between them]
   row(name, t, o) { const c = this.clips[name]; let x = t / c.time * (c.loop ? c.N : c.N - 1); if (c.loop) { x = ((x % c.N) + c.N) % c.N; const i = Math.floor(x); o[0] = c.a + i; o[1] = c.a + (i + 1) % c.N; o[2] = x - i; } else { x = cl(x, 0, c.N - 1); const i = Math.min(c.N - 2, Math.floor(x)); o[0] = c.a + i; o[1] = c.a + i + 1; o[2] = x - i; } return o; }
@@ -127,7 +249,149 @@ function build(poses, o, low) {
   if (dead && !low) for (let i = 0; i < 9; i++) { const a = i * 2.4, r = .17, h = y(.18 + .5 * ((i * 7 % 9) / 9)), L = .16 + .14 * ((i * 5 % 9) / 9), sx = Math.sin(a) * r, sz = Math.cos(a) * r * .75; B.sheet([0, .5, 1].map(t => [-1, 1].map(k => v(sx * (1 + .25 * t) + Math.cos(a) * k * .035 * (1 - t * .8), h - L * t, sz * (1 + .25 * t) - Math.sin(a) * k * .035 * (1 - t * .8)))), () => [h > y(.5) ? 'Spine1' : 'Pelvis'], i % 2 ? C1 : C2, .8); }
   return B;
 }
+// The blight. Same rest matrices as the villagers, separate silhouettes
+// and a small fixed cost for the things that still identify each person.
+function blighted(poses,kind,low){
+  const B=new Body(poses,low),n=low?5:9,arm=low?4:7;
+  const brute=kind==='brute',bride=kind==='deadw',gaunt=kind==='gaunt',husk=kind==='husk',crawl=kind==='crawl';
+  const girth=brute?1.42:gaunt?.72:husk?1.12:bride?.89:1;
+  const add=(p,x,y,z)=>p.clone().add(v(x,y,z)),head=B.p('Head'),hp=(...a)=>add(head,...a);
+  const form=(bone,slot,rows,N=n,caps=[0,0])=>B.loft(rows.map(([p,a,b=a,o=1])=>({p,a,b,o,s:slot,d:Y,w:[bone]})),N,caps);
+  const rod=(bone,slot,a,b,r,R,k=low?3:5)=>{
+    const f=Math.abs(a.z-b.z)>Math.abs(a.y-b.y)?Y:Z;
+    B.loft([{p:a,a:r,b:r,w:[bone],s:slot,f},{p:b,a:R,b:R,w:[bone],s:slot,f}],k,[0,0]);
+  };
+  const flap=(bone,slot,a,b,c,d,o=1)=>B.sheet([[a,b],[c,d]],()=>[bone],slot,o);
+  const cap=(bone,p,r,lit=false)=>{
+    const top=add(p,r*.29,r*.84,0);
+    if(!low)rod(bone,WOOD,p,top,r*.23,r*.14,4);
+    form(bone,lit?GLOW:STRAW,[[top,r,r*.87,.56],[add(top,0,r*.42,0),r*.78,r*.71],[add(top,r*.18,r*.69,0),.003]],low?4:7,[1,0]);
+  };
+  const trunk=[[.78,.16,.113,'Pelvis'],[.98,.126,.087,'Spine'],[1.12,.117,.089,'Spine1'],[1.27,.189,.125,'Spine2'],[1.37,.207,.098,'Spine2'],[1.456,.056,.059,'Neck']];
+  B.loft(trunk.map(([y,a,b,bone],i)=>({p:v(i===4?-.021:0,y,-.015),a:a*girth,b:b*girth,w:[bone],s:C1,o:[.54,.87,.65,1,.86,.58][i],bump:c=>.009*Math.sin(c*11+i)})),n,[1,0]);
+  rod('Neck',SKIN,B.p('Neck'),head,.061,.057);
+  const skull=[[-.055,.066,.067],[-.006,.088,.089],[.036,.092,.084],[.077,.101,.106],[.126,.084,.091],[.154,.037,.045]];
+  form('Head',SKIN,skull.filter((_,i)=>!low||i!==1&&i!==4).map(([y,a,b])=>[hp(0,y,0),a,b,y<.04?.67:1]),low?6:11,[1,1]);
+  form('Head',DARK,[[hp(0,-.105,.049),.043,.034],[hp(0,-.032,.058),.055,.031]],low?4:8);
+  form('Head',SKIN,[[hp(.012,-.126,.037),.032,.023],[hp(.009,-.093,.052),.057,.047]],low?4:8,[1,1]);
+  for(const k of [-1,1]){
+    const s=k>0?'L_':'R_',th=s+'Thigh',cal=s+'Calf',ft=s+'Foot',up=s+'UpperArm',el=s+'Forearm',ha=s+'Hand';
+    const eye=hp(k*.041,.028,.082);
+    if(!low){
+      B.ball(eye,.041,.034,.016,'Head',DARK,.5,7);
+      rod('Head',SKIN,hp(k*.009,.049,.105),hp(k*.087,.067,.052),.016,.011);
+      rod('Head',SKIN,hp(.002,.039,.089),hp(-.003,-.012,.111),.009,.014);
+    }
+    const iris=add(eye,0,0,.018);
+    flap('Head',GLOW,add(iris,-.012,.009,0),add(iris,.012,.013,0),add(iris,-.007,-.012,0),add(iris,.009,-.008,0));
+    const drop=k>0?-.051:.014;
+    for(const [a,b,r,R,slot] of [[th,cal,.081,.052,C2],[cal,ft,.059,.034,HIDE],[up,el,.068,.038,k>0?C1:SKIN],[el,ha,.049,.029,SKIN]]){
+      const A=B.p(a),D=B.p(b),limb=a===up||a===el;
+      if(a===up)A.y+=drop;
+      const F=limb&&brute?1.68:gaunt?.78:1;
+      const rows=(low?[0,1]:[0,.32,.8,1]).map(t=>{
+        const radius=lerp(r,R,t)*F*(1+.21*Math.sin(t*PI*1.35));
+        return {p:A.clone().lerp(D,t),a:radius,b:radius,w:[a,b,ss(.72,1,t)*.5],s:slot,o:.62+.36*Math.sin(t*PI)};
+      });
+      B.loft(rows,arm,[0,0]);
+    }
+    const foot=B.p(ft);
+    form(ft,HIDE,[[add(foot,0,-.087,.065),.059,.119],[add(foot,0,-.022,.04),.062,.108],[add(foot,0,.046,0),.038,.052]],low?4:7,[1,0]);
+    const hand=B.p(ha),L=gaunt?1.69:brute?1.46:crawl?1.34:1;
+    const finger=(x,y,z)=>add(hand,k*(x+.26*y)*L,-y*L,z*L);
+    rod(ha,SKIN,hand,finger(0,.118,0),.032*L,.046*L,arm);
+    if(!low)for(let j=-2;j<=2;j++){
+      const t=j*.022,len=j===-2?.13:.195-.009*Math.abs(j);
+      const a=finger(t*.78,j===-2?.054:.102,0),b=finger(t*1.42,len,.019),c=finger(t*1.52,len+.041,.059);
+      rod(ha,SKIN,a,b,.014*L,.01*L,4);rod(ha,HAIR,b,c,.011*L,.004,4);
+    }
+    if(!low){
+      B.ball(add(B.p(up),0,drop,0),.088*girth,.083,.088,up,k===1?C2:C1,.93,7);
+      for(let i=0;i<4;i++){
+        const y=1.185+i*.042;
+        rod('Spine2',C1,v(.022*k,y,.112*girth),v(k*(.13+i*.013)*girth,y+.036,.050*girth),.012,.018);
+      }
+      rod('Spine2',SKIN,v(k*.013,1.368,.093),v(k*.174,1.41+drop,.046),.012,.021);
+    }
+  }
+  // Individual strips leave daylight between the torn panels.
+  for(let i=0;i<(low?7:15);i++){
+    const a=i*2*PI/(low?7:15),len=(bride?.55:.21)+.14*Math.sin(i*7.4)**2;
+    const p=(s,t)=>v(Math.sin(a+s)*(.15+t*(bride?.19:.083))*girth,.951-len*t,Math.cos(a+s)*(.128+.074*t)*girth-.015);
+    const side=Math.sin(a)>0?'L_':'R_',width=low?.43:.23;
+    B.sheet([[p(-width,0),p(width,0)],[p(-width*.86,.65),p(width,.57)],[p(-width,.87),p(.028,1)]],
+      t=>['Pelvis',side+'Thigh',t*.51],i%4?C1:C2,.85);
+  }
+  if(!low){
+    for(let j=0;j<4;j++){
+      let a=v(.13*girth,.89,.086);
+      for(let i=1;i<=7;i++){
+        const t=i/7,b=v((.1+.04*Math.sin(i*1.44+j)+j*.016)*girth,.89+t*.51,.088+.032*Math.cos(j+t*4));
+        rod(i<4?'Spine':'Spine2',j===1?12:WOOD,a,b,.017,.01,4);a=b;
+      }
+    }
+    for(let i=0;i<3;i++)cap('Spine2',v(.145*girth+i*.027,1.37,-.013),.056-i*.01,i===1);
+    form('Spine2',GLOW,[[v(.046,1.248,.12*girth),.002],[v(.034,1.291,.12*girth),.019],[v(.054,1.347,.102*girth),.003]],6);
+  }
+  if(kind==='dead'){
+    form('Head',STRAW,[[hp(0,.083,-.023),.237,.191],[hp(0,.106,-.016),.117,.123],[hp(.02,.206,-.028),.081,.083]],low?6:13,[0,1]);
+    flap('Spine1',13,v(-.12,1.32,.12),v(.05,1.32,.12),v(-.155,.853,.142),v(.08,.78,.158));
+  }
+  if(kind==='deadw'){
+    form('Head',13,[[hp(0,.07,-.021),.117,.113],[hp(0,.162,-.026),.083,.085]],low?6:12,[0,1]);
+    for(let i=-3;i<=3;i++){
+      const a=i*.49,pt=(j,t)=>hp(Math.sin(a+j)*(.114+.24*t),.124-t*(.62+.18*Math.cos(i*4)),-Math.cos(a+j)*(.125+.16*t)-.08*t);
+      B.sheet([[pt(-.27,0),pt(.27,0)],[pt(-.27,.45),pt(.27,.45)],[pt(-.24,1),pt(.09,.82)]],
+        t=>['Head','Spine2',t*.85],i%3?13:C2);
+      if(!low)cap('Head',pt(.05,.015),.036,i===-2);
+    }
+  }
+  if(kind==='brute'){
+    form('Head',IRON,[[hp(0,.051,0),.164,.148],[hp(0,.103,0),.129,.138],[hp(0,.196,-.025),.051,.077]],low?7:12,[0,1]);
+    for(const k of [-1,1]){
+      const bone=k>0?'L_UpperArm':'R_UpperArm',p=B.p(bone);
+      form(bone,IRON,[[add(p,k*.075,-.092,0),.143,.165],[add(p,k*.063,.04,0),.163,.172],[add(p,0,.139,0),.048,.061]],low?5:10);
+      for(let i=0;i<(low?2:5);i++)rod(bone,WOOD,add(p,k*.114,0,0),add(p,k*(.32-.034*i),.21+.041*i,.102-i*.062),.052,.004);
+      if(!low){
+        const hand=k>0?'L_Hand':'R_Hand';
+        B.ball(add(B.p(hand),k*.032,-.13,0),.105,.134,.106,hand,HIDE,.85,9);
+      }
+    }
+  }
+  if(kind==='gaunt'){
+    for(let i=0;i<6;i++){
+      const k=i%2?1:-1,j=i>>1,a=hp(k*.073,.076,-.032),b=hp(k*(.122+j*.081),.37-j*.065,.085-.09*j);
+      const c=add(b,.042*k,.149-.024*j,-.032);
+      rod('Head',WOOD,a,b,.031,.014);rod('Head',WOOD,b,c,.015,.001);
+      rod('Head',HAIR,b,add(b,k*.115,.076,.012),.012,.002);
+      if(!low)rod('Head',WOOD,a.clone().lerp(b,.64),add(b,-k*.043,.031,.09),.015,.001);
+    }
+    form('Neck',C2,[[v(0,1.381,0),.132,.13],[v(0,1.47,0),.105,.1]]);
+    flap('Spine2',C2,v(-.08,1.44,-.11),v(.08,1.41,-.11),v(-.29,.94,-.23),v(-.2,.85,-.23));
+  }
+  if(kind==='husk'){
+    form('Spine2',12,[[v(0,1.035,-.126),.112,.15],[v(0,1.315,-.198),.291,.246],[v(.04,1.58,-.15),.14,.108]],low?6:12,[1,1]);
+    for(let j=0;j<(low?4:14);j++){
+      const a=j*2.4,r=j<4?.145:.088;
+      cap('Spine2',v(Math.sin(a)*.21,1.51-(j%4)*.087,-.245+Math.cos(a)*.149),r,j%3!==1);
+    }
+  }
+  if(kind==='crawl'){
+    for(let i=0;i<8;i++){
+      const k=i%2?1:-1,p=v(k*.12,1.29-i*.027,-.061);
+      rod('Spine1',WOOD,p,add(p,k*.24,-.29,-.13),.046,.002);
+      if(!low)rod('Spine1',12,p,add(p,k*.167,-.48,-.146),.032,.006);
+    }
+    form('Head',C2,[[hp(0,.053,0),.112,.12],[hp(0,.11,0),.1,.118]]);
+    flap('Head',C2,hp(.069,.08,-.05),hp(.106,.1,0),hp(.18,-.17,-.13),hp(.199,-.16,-.116));
+  }
+  // Kind-specific silhouettes
+  return B;
+}
 export const KINDS = {
+  crawl: {dead:1},
+  husk: {dead:1},
+  gaunt: {dead:1},
   man: { vest: 1, hat: null }, farmer: { hat: 'straw', beard: .25, sleeve: 0 }, woman: { woman: 1, dress: 1, apron: 1, bun: 1, fat: .96 }, granny: { woman: 1, dress: 1, hat: 'scarf', fat: 1.08 }, girl: { woman: 1, dress: 1, tails: 1, head: 1.62, fat: .92 }, child: { hat: 'hood', head: 1.66, fat: .95 }, elder: { robe: 1, sash: 1, beard: 1.2, bald: 0, hat: 'point', tool: 'staff', fat: 1.02 }, priest: { robe: 1, sash: 1, bald: 1, beard: .5, fat: 1.06 }, smith: { bare: 1, sleeve: 0, apron: 2, bald: 1, beard: .7, fat: 1.16, tool: 'hammer' }, baker: { apron: 1, hat: 'cook', fat: 1.2, belly: .35, beard: .02 }, guard: { mail: 1, pads: 1, hat: 'helm', cape: 1, tool: 'spear', coat: 1 }, king: { robe: 1, sash: 1, beard: .8, hat: 'crown', cape: 1, fur: 1, fat: 1.14, belly: .2 }, queen: { woman: 1, dress: 1, hat: 'crown', cape: 1, fur: 1, long: 1 },
   dead: { dead: 1, vest: 1, sleeve: 0, barefoot: 1, fat: .88 }, deadw: { dead: 1, woman: 1, dress: 1, long: 1, sleeve: 0, barefoot: 1, fat: .84 }, brute: { dead: 1, bare: 1, sleeve: 0, bald: 1, fat: 1.34, belly: .3, head: 1.05 },
 };
@@ -135,36 +399,55 @@ const HEAD = `attribute vec4 aB,iP,iA,iC,iM; uniform highp sampler2D uBones; var
 void fetchB(float b,out vec4 a,out vec4 c,out vec4 d){ int x=int(b+.5)*3; ivec2 r=ivec2(iA.xy+.5); a=mix(texelFetch(uBones,ivec2(x,r.x),0),texelFetch(uBones,ivec2(x,r.y),0),iA.z); c=mix(texelFetch(uBones,ivec2(x+1,r.x),0),texelFetch(uBones,ivec2(x+1,r.y),0),iA.z); d=mix(texelFetch(uBones,ivec2(x+2,r.x),0),texelFetch(uBones,ivec2(x+2,r.y),0),iA.z); }
 vec3 un24(float f){ vec3 c=vec3(floor(f/65536.),floor(mod(f,65536.)/256.),mod(f,256.))/255.; return c*c; }`;
 const BONES = `vec4 ba,bb,bc; fetchB(aB.x,ba,bb,bc); if(aB.z>.004){ vec4 ca,cb,cc; fetchB(aB.y,ca,cb,cc); ba=mix(ba,ca,aB.z); bb=mix(bb,cb,aB.z); bc=mix(bc,cc,aB.z); } float cyw=cos(iP.w),syw=sin(iP.w);`;
-const PLACE = `vec4 p4=vec4(position,1.); vec3 pp=vec3(dot(ba,p4),dot(bb,p4),dot(bc,p4))*vec3(iM.y,iM.x,iM.y); vec3 transformed=vec3(-pp.x*cyw-pp.z*syw,pp.y,pp.x*syw-pp.z*cyw)+iP.xyz;`;
+const PLACE = `vec4 p4=vec4(position,1.);
+  if(iM.w<-.5){
+    float dice=iA.w-.5,slot=floor(aB.w);
+    if(slot>9.5||slot==5.){
+      float top=smoothstep(1.34,1.72,position.y);
+      p4.x+=dice*top*.061;
+      p4.y+=top*dice*(position.x*.53+.043);
+    }
+    if(slot>1.5&&slot<3.5&&position.y<.95){
+      p4.y+=dice*.13*sin(position.x*24.+position.z*18.)*smoothstep(.0,.29,.95-position.y);
+    }
+  }
+   vec3 pp=vec3(dot(ba,p4),dot(bb,p4),dot(bc,p4))*vec3(iM.y,iM.x,iM.y); vec3 transformed=vec3(-pp.x*cyw-pp.z*syw,pp.y,pp.x*syw-pp.z*cyw)+iP.xyz;`;
 const SLOTS = `vec3 slotC(float s,vec3 skin,vec3 hair,vec3 a,vec3 b){ return s<.5?skin:s<1.5?hair:s<2.5?a:s<3.5?b:s<4.5?vec3(.135,.070,.036):s<5.5?vec3(.36,.39,.44):s<6.5?vec3(.80,.78,.72):s<7.5?vec3(.018,.014,.020):s<8.5?vec3(.86,.52,.10):s<9.5?vec3(.55,1.,.28):s<10.5?vec3(.74,.54,.20):vec3(.24,.13,.060); }`;
 export class Crowd {
   constructor(near, moves) {
     this.poses = new Poses(moves); const u = this.u = { uBones: { value: this.poses.tex } }; this.sets = {}; this.g = new T.Group(); near.add(this.g); this.org = v();
     this.mat = patch(new T.MeshLambertMaterial({ side: T.DoubleSide }), { key: 'folk', ink: true, uniforms: u, vhead: HEAD + SLOTS + 'varying vec3 vCol;', normal: BONES + 'vec3 n3=vec3(dot(ba.xyz,normal),dot(bb.xyz,normal),dot(bc.xyz,normal)); vec3 objectNormal=vec3(-n3.x*cyw-n3.z*syw,n3.y,n3.x*syw-n3.z*cyw);',
-      begin: PLACE + 'float sl=floor(aB.w); vKf=vec4(sl,fract(aB.w)/.98,0.,0.); vP0=position; vMi=iM; vCol=slotC(sl,un24(iC.x),un24(iC.y),un24(iC.z),un24(iC.w));',
-      fhead: 'varying vec4 vKf,vMi; varying vec3 vP0,vCol;', color: `float fd=vMi.z; if(fd>.001){ float n=texture2D(uNoise,vP0.xy*.9+vP0.z*.37).r*.6+texture2D(uNoise,vP0.zy*2.7+.3).g*.4; if(n<fd*1.05-.02) discard; if(n<fd*1.05+.05) vMiE=1.; } diffuseColor.rgb=vCol*(.42+.58*vKf.y); { float w=texture2D(uNoise,vP0.xy*1.7+vP0.z*.8).g; if(vKf.x>1.5&&vKf.x<3.5) diffuseColor.rgb*=.80+.40*w; if(vMi.w<-.5&&vKf.x<.5) diffuseColor.rgb*=mix(vec3(1.),vec3(.45,.55,.42),smoothstep(.50,.62,w)); }`,
-      light: `outgoingLight+=diffuseColor.rgb*(uAmb*.24+uNight*.10); { float rm=1.-abs(dot(normalize(vViewPosition),normal)); outgoingLight+=(diffuseColor.rgb*.5+.03)*rm*rm*rm*(uSunC*.30+uAmb*.25); } if(vKf.x>8.5&&vKf.x<9.5) outgoingLight=vMi.w<-.5?vec3(.75,1.5,.35):vec3(.45,1.1,1.5); outgoingLight=mix(outgoingLight,vec3(1.6,1.55,1.4),clamp(abs(vMi.w)-1.,0.,1.)); if(vMiE>.5) outgoingLight=vec3(.65,1.6,.40);`,
+      begin: PLACE + 'float sl=floor(aB.w); vKf=vec4(sl,fract(aB.w)/.98,iA.w,0.); vP0=position; vMi=iM; vCol=slotC(sl,un24(iC.x),un24(iC.y),un24(iC.z),un24(iC.w));',
+      fhead: 'varying vec4 vKf,vMi; varying vec3 vP0,vCol;', color: `float fd=vMi.z; if(fd>.001){ float n=texture2D(uNoise,vP0.xy*.9+vP0.z*.37).r*.6+texture2D(uNoise,vP0.zy*2.7+.3).g*.4; if(n<fd*1.05-.02) discard; if(n<fd*1.05+.05) vMiE=1.; } diffuseColor.rgb=vCol*(.42+.58*vKf.y); { float w=texture2D(uNoise,vP0.xy*1.7+vP0.z*.8).g; if(vKf.x>1.5&&vKf.x<3.5) diffuseColor.rgb*=.80+.40*w; if(vMi.w<-.5){
+        float dye=vKf.z;
+        if(vKf.x>11.5&&vKf.x<12.5)diffuseColor.rgb=vec3(.15,.188,.057);
+        if(vKf.x>12.5){diffuseColor.rgb=mix(vec3(.18,.11,.096),vec3(.52,.43,.32),dye);if(w>.74-dye*.12)discard;}
+        if(vKf.x<.5)diffuseColor.rgb*=.67+.49*w;
+        if(vKf.x>1.5&&vKf.x<3.5&&vP0.y<.92&&w>.86-dye*.16) discard;
+        if(vKf.x>9.5&&vKf.x<11.5)diffuseColor.rgb*=vec3(.51,.4,.36);
+        if(vKf.x>4.5&&vKf.x<5.5)diffuseColor.rgb*=mix(vec3(.23,.22,.32),vec3(.73,.48,.31),w);
+        if(vKf.x>10.5&&vKf.x<11.5)diffuseColor.rgb*=.56+.55*w;
+      } }`,
+      light: `outgoingLight+=diffuseColor.rgb*(uAmb*.24+uNight*.10); { float rm=1.-abs(dot(normalize(vViewPosition),normal)); outgoingLight+=(diffuseColor.rgb*.5+.03)*rm*rm*rm*(uSunC*.30+uAmb*.25); } if(vKf.x>8.5&&vKf.x<9.5) outgoingLight=vMi.w<-.5?mix(vec3(2.5,.55,.042),vec3(.91,1.86,.12),smoothstep(.33,.89,vKf.z)):vec3(.45,1.1,1.5); outgoingLight=mix(outgoingLight,vec3(1.6,1.55,1.4),clamp(abs(vMi.w)-1.,0.,1.)); if(vMiE>.5) outgoingLight=vec3(.65,1.6,.40);`,
       frag: s => s.replace('void main() {', 'float vMiE=0.; void main() {') });
     this.depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide }); this.depth.onBeforeCompile = s => { Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + HEAD).replace('#include <begin_vertex>', BONES + PLACE); }; this.depth.customProgramCacheKey = () => 'folk';
-    this.o = [0, 0, 0];
+    this.o = [0, 0, 0]; this.sheet = new Sprites(near, this.poses, HEAD + SLOTS + PIXGLSL, BONES);
   }
-  set(kind, low) { const k = kind + (low ? '-' : ''); let s = this.sets[k]; if (s) return s; const B = build(this.poses, KINDS[kind], low), g = B.done(k), M = /dead/.test(kind) ? LITE ? 70 : 110 : 24, A = {}; for (const n of ['iP', 'iA', 'iC', 'iM']) { A[n] = new T.InstancedBufferAttribute(new Float32Array(M * 4), 4); A[n].setUsage(T.DynamicDrawUsage); g.setAttribute(n, A[n]); } g.instanceCount = 0; const m = new T.Mesh(g, this.mat); m.layers.set(1); m.frustumCulled = false; m.receiveShadow = true; m.castShadow = !low; m.customDepthMaterial = this.depth; m.visible = false; this.g.add(m); return this.sets[k] = { g, m, A, M, n: 0 }; }
+  set(kind) { let s = this.sets[kind]; if (s) return s; const dead = KINDS[kind].dead, B = dead ? pixelBody(this.poses, kind, false) : build(this.poses, KINDS[kind], LITE); return this.sets[kind] = this.sheet.body(B.done(kind), !!dead, dead ? LITE ? 60 : 130 : 40); }
   // build all bodies bit by bit while nothing else goes on
-  *parts() { for (const k in KINDS) { this.set(k, false); yield; this.set(k, true); yield; } }
-  begin(org) { this.org.copy(org); for (const k in this.sets) this.sets[k].n = 0; }
-  // e: { kind, x, y, z (feet), yaw, clip, t, from?, fk? (coming from another clip: its row and how far over), tall, wide, col: [skin, hair, cloth, cloth], fade, flash }
-  draw(e, d) {
-    const s = this.set(e.kind, d > (LITE ? 26 : 44)); if (s.n >= s.M) return; const i = s.n++ * 4, r = this.poses.row(e.clip, e.t, this.o), P = s.A.iP.array, a = s.A.iA.array, C = s.A.iC.array, M = s.A.iM.array; e.row = Math.round(r[2]) ? r[1] : r[0]; if (e.fk < 1 && e.from !== undefined) { r[1] = e.row; r[0] = e.from; r[2] = e.fk; }
-    P[i] = e.x - this.org.x; P[i + 1] = e.y - this.org.y; P[i + 2] = e.z - this.org.z; P[i + 3] = e.yaw; a[i] = r[0]; a[i + 1] = r[1]; a[i + 2] = r[2]; a[i + 3] = 0; C.set(e.col, i); M[i] = e.tall || 1; M[i + 1] = e.wide || 1; M[i + 2] = e.fade || 0; M[i + 3] = (e.dead ? -1 : 1) * (1 + (e.flash || 0));
-  }
-  end() { for (const k in this.sets) { const s = this.sets[k]; s.m.visible = s.n > 0; s.g.instanceCount = s.n; if (s.n) for (const n in s.A) { const a = s.A[n]; a.clearUpdateRanges(); a.addUpdateRange(0, s.n * 4); a.needsUpdate = true; } } }
+  *parts() { for (const k in KINDS) { this.set(k); yield; } }
+  begin(org, cam) { this.org.copy(org); this.sheet.begin(this.org, cam || this.org); }
+  // e: { kind, x, y, z (feet), yaw, clip, t, tall, wide, col: [skin, hair, cloth, cloth], fade, flash, grey }
+  draw(e) { this.sheet.put(e, this.set(e.kind), this.rows, this.o); }
+  rows = (e, o) => { let c = e.clip; const C = this.poses.clips; if (e.kind === 'crawl') c = C['_c_' + c] ? '_c_' + c : c === 'rise' ? '_crawlRise' : c === 'grab' || c === 'crawlG' ? 'crawlG' : /^(dead1|dead2|rush|crawlW)$/.test(c) ? 'crawlW' : '_crawlIdle'; const r = this.poses.row(c, e.t, o); if (e.pix || r[2] < .5) { if (r[2] >= .5) r[0] = r[1]; r[1] = r[0]; } else r[0] = r[1]; r[2] = 0; return r; };
+  end() { this.sheet.end(); }
 }
 // change from one clip to another without a jump
 const ROD = { idle: 'guard', talk: 'tellG', tell: 'tellG', wave: 'waveG', cheer: 'waveG' };
 export function act(e, clip, fast = .2) { if (KINDS[e.kind].tool && KINDS[e.kind].tool !== 'hammer') clip = ROD[clip] || clip; if (e.clip === clip) return; e.from = e.row; e.fk = e.row === undefined ? 1 : 0; e.fv = 1 / fast; e.clip = clip; e.t = 0; }
 export function tick(e, dt, rate = 1) { e.t += dt * rate; if (e.fk < 1) e.fk = Math.min(1, e.fk + dt * e.fv); if (e.flash > 0) e.flash = Math.max(0, e.flash - dt * 5); }
 const hex = s => parseInt(s, 16), pick = (L, r) => L[Math.floor(r * L.length) % L.length];
-const SKINS = ['f6cfae', 'e9b48c', 'c98d62', '9c6440', '6e452c'], HAIRS = ['2b1c14', '5a3418', '8d5524', 'c98f3a', '1a1a22', 'a13d1c'], GREY = ['e8e4da', 'cfcac0'], CLOTH = ['c8452f', '2f7fb8', '3f9b57', 'e0a526', '8a4fa8', 'd96a8c', '3a8f94', 'e07b32', '6b7f3a', 'f0e2c0'], ROT = ['8fa86a', '7c9a72', 'a0a77c', '6f8f7e'], RAGS = ['4a4238', '5a4f63', '3d4a4a', '6b5a44', '54362f', '3a3f55'];
+const SKINS = ['f6cfae', 'e9b48c', 'c98d62', '9c6440', '6e452c'], HAIRS = ['2b1c14', '5a3418', '8d5524', 'c98f3a', '1a1a22', 'a13d1c'], GREY = ['e8e4da', 'cfcac0'], CLOTH = ['c8452f', '2f7fb8', '3f9b57', 'e0a526', '8a4fa8', 'd96a8c', '3a8f94', 'e07b32', '6b7f3a', 'f0e2c0'], ROT = ['aea194','8b788b','a99784','716679','b5aba2','796353'], RAGS = ['4a4238', '5a4f63', '3d4a4a', '6b5a44', '54362f', '3a3f55'];
 // what somebody looks like: always the same for the same dice throw
-export function looks(kind, r) { const f = n => { const x = Math.sin(r * 917.3 + n * 78.233) * 43758.5453; return x - Math.floor(x); }; if (/dead|brute/.test(kind)) return { col: [hex(pick(ROT, f(1))), hex(pick(['2a2a22', '4b4a3a', '1d2320'], f(2))), hex(pick(RAGS, f(3))), hex(pick(RAGS, f(4)))], tall: (kind === 'brute' ? 1.36 : .95) + .1 * f(5), wide: (kind === 'brute' ? 1.42 : 1) * (.94 + .12 * f(6)), dead: true };
+export function looks(kind, r) { const f = n => { const x = Math.sin(r * 917.3 + n * 78.233) * 43758.5453; return x - Math.floor(x); }; if (KINDS[kind]?.dead) return pixelLooks(kind, r); if (0) return { col: [hex(pick(ROT, f(1))), hex(pick(['372839','584338','302635','645647'], f(2))), hex(pick(RAGS, f(3))), hex(pick(RAGS, f(4)))], tall: (kind === 'gaunt' ? 1.24 : kind === 'husk' ? 0.94 : kind === 'crawl' ? 0.93 : kind === 'brute' ? 1.36 : .95) + .1 * f(5), wide: (kind === 'gaunt' ? 0.85 : kind === 'husk' ? 1.15 : kind === 'crawl' ? 1.03 : kind === 'brute' ? 1.42 : 1) * (.94 + .12 * f(6)), dead: true };
   const old = /elder|priest|granny/.test(kind), kid = /child|girl/.test(kind), c = pick(CLOTH, f(3)); let d = pick(CLOTH, f(4)); if (d === c) d = 'f0e2c0'; const C = { king: ['a3182c', '5b1f7a'], queen: ['5a2a86', 'c22a4a'], guard: ['39507a', 'b3262e'], elder: ['3b4f9a', 'e0a526'], priest: ['f0e9d8', 'b3862a'], smith: ['4c5a6a', '43342a'] }[kind] || [c, d]; return { col: [hex(pick(SKINS, f(1))), hex(old || kind === 'king' ? pick(GREY, f(2)) : pick(HAIRS, f(2))), hex(C[0]), hex(C[1])], tall: kid ? .64 + .08 * f(5) : kind === 'king' ? 1.08 : .95 + .11 * f(5), wide: kid ? .74 : .96 + .1 * f(6), dead: false }; }

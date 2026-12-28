@@ -41,7 +41,7 @@ export const KITS = {
   buggy: { wheels: [BW(-.80, -1.12, true), BW(-.84, 1.02, false), BW(.80, -1.12, true), BW(.84, 1.02, false)], inv: new V3(1 / 36, 1 / 42, 1 / 24), L: 2.14, sit: { h: v(0, .64, .26), lean: -13 }, stand: { h: v(0, .64, .26), lean: -13 }, seat: .62, hull: [v(.52, 1.62, .1), v(-.52, 1.62, .1), v(0, .62, -1.55), v(.45, .95, 1.3), v(-.45, .95, 1.3)].map(p => p.sub(COM)), belly: [v(0, .24, -.7).sub(COM), v(0, .24, .7).sub(COM)], body: 0, mu: 1.04, g: [1.7, 2.2, 3.2] },
 };
 
-const t1 = v(), t2 = v(), t3 = v(), t4 = v(), t5 = v(), f_ = v(), r_ = v(), u_ = v(), n_ = v(), q1 = new Q4(), qi = new Q4();
+const t1 = v(), t2 = v(), t3 = v(), t4 = v(), t5 = v(), f_ = v(), r_ = v(), u_ = v(), n_ = v(), q1 = new Q4(), qi = new Q4(), MX = new Matrix4();
 
 export const CRUISE = 115;           // metres a second without boost: how fast every road and hill is ridden. 111 is 400 km/h, and that is what level ground gives
 const TRACK = 92;                     // the same on the roads through space, the tunnels and the crater, which are built for it
@@ -205,7 +205,7 @@ export class Bike {
     // rocket boost pushes in the air too; ramps with painted arrows throw you up to launch speed
     if (!(this.tick % 12)) { this.pad = on ? boostAt(this.p.x, this.p.z, this.p.y) : 0; this.wet = seaAt(this.p.x, this.p.z, this.p.y); this.sand = sandAt(this.p.x, this.p.z); this.ground = height(this.p.x, this.p.z); this.inside = towerAt(this.p.x, this.p.z) && plat(this.p.x, this.p.z, this.p.y) > this.ground ? 1 : 0; if (ride.on) { this.pad = on ? ride.on.boost(this.p.x, this.p.z) : 0; this.wet = this.sand = this.inside = 0; this.ground = ride.on.y + ride.on.q.h; } if (this.aboard) { this.pad = on ? deckPad(this.p.x, this.p.z) : 0; this.wet = this.inside = this.sand = 0; } if (on && this.inside && !this.pad) this.pad = floorRamp(this.p.x, this.p.z, this.p.y); if (this.pad) this.lift(speed, fx, fy, fz); else this.padWas = 0; if (!(this.tick % 24)) this.suits(); }
     if (on) { const g = this.gn; g.set(0, 0, 0); for (const W of this.wheels) if (W.on) g.add(W.n); g.normalize(); }
-    if (!this.crashed) { const top = ride.on ? Math.min(this.top, TRACK) : this.top; let push = gift ? (on || realm.on ? 0 : speed < this.most() + 10 ? 2600 : 0) : boosting ? (ride.on ? 14500 : on ? 20000 : 5200) : on && !this.pad && !this.inside && !ride.on && speed > top ? -2600 * Math.min(1, (speed - top) / 18) : 0; if (this.aboard && on && !this.pad) push = speed > ROOF ? -3000 * Math.min(1, (speed - ROOF) / 6) : gas > .1 ? 4300 * gas * Math.min(1, (ROOF - speed) / 8) : 0; else if (on && gas > .1 && speed < top - 3) push += (easy ? 3000 * Math.min(1, (top - 3 - speed) / 5) : 1500) * gas * (1 + Math.max(0, top - 58) / 28); if (easy && on && brk > .1 && speed > 2) push -= 2800 * brk * Math.min(1, speed / 6); if (this.pad && speed > 4 && speed < this.most()) push += this.pad === 2 ? 9000 : 7000; if (this.inside && on && gas > .1 && speed < 108) push += 4200; if (push) { const D0 = on ? F0 : t2.set(fx, 0, fz).normalize(); for (const o of [this.vel, this.hip.v, this.chest.v]) o.addScaledVector(D0, push / M * dt); } }
+    if (!this.crashed) { const top = ride.on ? Math.min(this.top, TRACK) : this.cap ? Math.min(this.top, this.cap) : this.top, slow = this.cap && !ride.on ? 4600 : 2600; let push = gift ? (on || realm.on ? 0 : speed < this.most() + 10 ? 2600 : 0) : boosting ? (ride.on ? 14500 : this.cap && speed > top + 32 ? 0 : on ? 20000 : 5200) : on && !this.pad && !this.inside && !ride.on && speed > top ? -slow * Math.min(1, (speed - top) / 18) : 0; if (this.aboard && on && !this.pad) push = speed > ROOF ? -3000 * Math.min(1, (speed - ROOF) / 6) : gas > .1 ? 4300 * gas * Math.min(1, (ROOF - speed) / 8) : 0; else if (on && gas > .1 && speed < top - 3) push += (easy ? 3000 * Math.min(1, (top - 3 - speed) / 5) : 1500) * gas * (1 + Math.max(0, top - 58) / 28); if (easy && on && brk > .1 && speed > 2) push -= 2800 * brk * Math.min(1, speed / 6); if (this.pad && speed > 4 && speed < this.most()) push += this.pad === 2 ? 9000 : 7000; if (this.inside && on && gas > .1 && speed < 108) push += 4200; if (push) { const D0 = on ? F0 : t2.set(fx, 0, fz).normalize(); for (const o of [this.vel, this.hip.v, this.chest.v]) o.addScaledVector(D0, push / M * dt); } }
     for (const b of this.K.belly) { const P = this.world(b, v()), h = surf(P.x, P.z, P.y) + (afloat?swell(P.x,P.z,waterTime,water):0) - P.y; if (h > 0) { const vc = this.velAt(P, v()); surfNormal(P.x, P.z, P.y, .3, n_); const N = clamp(38000 * h - 900 * vc.dot(n_), 0, 16000); this.force(t3.copy(n_).multiplyScalar(N).addScaledVector(vc, -.25 * N / (vc.length() + 1)), P); } }
     for (const b of this.K.hull) {
       const P = this.world(b, v()), h = surf(P.x, P.z, P.y) - P.y; if (h <= 0) continue;
@@ -223,7 +223,7 @@ export class Bike {
       if (on) {
         if (car) { NG.normalize(); const rel = -Math.asin(clamp(R0.dot(NG), -1, 1)); this.relRoll = rel; this.T.addScaledVector(F0, -(rel - this.steerIn * -.05) * (this.assist ? 5200 : 1500) - wr * 420); }
         else if (easy) {                 // the lean is measured from the ground, not from the sky, so a side slope can never add up to a fall
-          const g = this.gn, rel = Math.atan2(-R0.dot(g), U0.dot(g)), slope = this.roll - rel, k = clamp(leanT * (this.kind === 'board' ? 1.1 : 1) - .5 * clamp(slope, -.7, .7), -.74, .74), over = Math.abs(rel) - .82; this.relRoll = rel;
+          const g = this.gn, rel = Math.atan2(-R0.dot(g), U0.dot(g)), slope = this.roll - rel, k = this.leanK = this.kind === 'board' ? clamp(leanT * 1.1 - .5 * clamp(slope, -.7, .7), -.74, .74) : .60 * Math.tanh((leanT * (slope * leanT < 0 ? 1 - .75 * Math.min(1, Math.abs(slope)) : 1) - .42 * clamp(slope, -.7, .7)) / .60), over = Math.abs(rel) - .82; this.relRoll = rel;
           this.T.addScaledVector(F0, (k - rel) * 17500 - wr * 1850 - (over > 0 ? Math.sign(rel) * Math.min(over, .6) * 26000 : 0));
         } else this.T.addScaledVector(F0, (leanT * (this.kind === 'board' ? 1.1 : 1) - this.roll) * 6600 - wr * 1250);
         if (easy) { if (vv > 3 && speed > 0) { const c = Math.atan2(-this.vel.x, -this.vel.z) - Math.atan2(-F0.x, -F0.z), dy = Math.atan2(Math.sin(c), Math.cos(c)); this.T.addScaledVector(U0, 19 * gk[1] * (clamp(dy - this.steerIn * .52 * sl, -.7, .7) * 190 - wy * 24)); } else this.T.addScaledVector(U0, -wy * 60 * gk[1]); }        // the nose follows the way you are going, or points into the slide
@@ -261,6 +261,7 @@ export class Bike {
     lt.x -= lw.y * lw.z / INV.z - lw.z * lw.y / INV.y; lt.y -= lw.z * lw.x / INV.x - lw.x * lw.z / INV.z; lt.z -= lw.x * lw.y / INV.y - lw.y * lw.x / INV.x;
     lw.x += lt.x * INV.x * dt; lw.y += lt.y * INV.y * dt; lw.z += lt.z * INV.z * dt; const m = lw.length(); if (m > 16) lw.multiplyScalar(16 / m);
     this.w.copy(lw).applyQuaternion(q); q1.set(this.w.x * dt * .5, this.w.y * dt * .5, this.w.z * dt * .5, 0).multiply(q); q.set(q.x + q1.x, q.y + q1.y, q.z + q1.z, q.w + q1.w).normalize();
+    if (easy && !this.crashed && this.kind !== 'boat') this.settle(dt, I);
     for (const W of this.wheels) W.ang += W.spin * dt;
     // ---- engine note ----
     const ws = Math.abs(this.wheels[1].spin) * .335, tops = [0, 17, 30, 45, 62, 98]; let gr = this.gear; if (ws > tops[gr] * .97 && gr < 5) gr++; else if (gr > 1 && ws < tops[gr - 1] * .72) gr--; if (gr !== this.gear) { if (gr > this.gear) this.events.push({ t: 'shift' }); this.gear = gr; }
@@ -339,10 +340,10 @@ export class Bike {
     for (const o of B) o.y += V - 62; this.plunge = false; this.events.push({ t: 'plunge', v: V });
   }
   // Every ramp throws you: a kick the moment the wheels are on it, and a push that lasts until you are well off its end
-  most() { if (ride.on) return this.pad === 2 ? 108 : 102; return this.pad === 2 ? Math.max(96, this.top + 16) : Math.max(84, this.top + 10); }
+  most() { if (ride.on) return this.pad === 2 ? 108 : 102; if (this.cap && this.cap < 100) return this.cap + 14; return this.pad === 2 ? Math.max(96, this.top + 16) : Math.max(84, this.top + 10); }
   lift(speed, x, y, z) {
-    if (!this.padWas && speed > 8 && !this.crashed) { const k = clamp(this.most() + 4 - speed, 3, realm.on ? 9 : 11); for (const o of [this.vel, this.hip.v, this.chest.v]) { o.x += x * k; o.y += y * k; o.z += z * k; } this.events.push({ t: 'nitro', ramp: true }); }
-    this.padWas = 1; if (speed > 8) this.burst = .55;
+    if (!this.padWas && speed > 8 && !this.crashed) { const small = this.cap && this.cap < 100, k = small ? clamp(this.most() - speed, 1, 5) : clamp(this.most() + 4 - speed, 3, realm.on ? 9 : 11); if (small) y *= .35; for (const o of [this.vel, this.hip.v, this.chest.v]) { o.x += x * k; o.y += y * k; o.z += z * k; } this.events.push({ t: 'nitro', ramp: true }); }
+    this.padWas = 1; if (speed > 8) this.burst = this.cap && this.cap < 100 ? .12 : .55;
   }
   // Matching the slope is what saves a big landing: line up and the hit is soaked up, miss it and it is not.
   cushion(at, U0, R0) {
@@ -366,6 +367,18 @@ export class Bike {
     if (!fo || !ro) { const n = fo || ro; if (!n) return; const own = clamp(-(n.x * F.x + n.z * F.z) / (c * Math.max(.2, n.y)), -2.2, 2.2); if (fo ? s > own + .28 : s < own - .28) s = own; }
     const want = Math.atan(clamp(s, -2.4, 2.4)) - (I.lean > 0 ? I.lean * .07 : I.lean * .24), have = Math.asin(clamp(F.y, -1, 1)), x = -F.z / c, z = F.x / c, w = this.w.x * x + this.w.z * z, t = k * g * (clamp(want - have, -.7, .7) * 21000 - w * 1500);
     this.T.x += x * t; this.T.z += z * t;
+  }
+  // The faster it goes, the more firmly the bike lies along the ground it is on and about to be on, whichever way that tilts: up, down
+  // or sideways, in the middle of a turn too. Springs alone answer too late at four hundred, and the bike would lean into a rising slope
+  settle(dt, I) {
+    const V = this.vel, s = V.length(), k = smoothstep(13, 42, s); if (k <= 0) return; const p = this.p, near = this.grounded || this.air < .14 && this.eta < .16; if (!near) { this.sn = null; return; }
+    const F = f_.set(0, 0, -1).applyQuaternion(this.q), c = Math.hypot(F.x, F.z); if (c < .25) return; const fx = F.x / c, fz = F.z / c, T = .028, x = p.x + V.x * T, z = p.z + V.z * T, y = p.y + Math.max(0, V.y * T) + .2, e = clamp(.75 + s * .009, .75, 2.1), w = .55 + s * .003, g = this.gn, own = clamp(-(g.x * fx + g.z * fz) / Math.max(.25, g.y), -2.2, 2.2), side = clamp(-(-g.x * fz + g.z * fx) / Math.max(.25, g.y), -2, 2);
+    const h0 = surf(p.x, p.z, p.y), hF = surf(x + fx * e, z + fz * e, y + own * e), hB = surf(x - fx * e, z - fz * e, y), hR = surf(x - fz * w, z + fx * w, y), hL = surf(x + fz * w, z - fx * w, y); let up = (hF - hB) / (2 * e), lat = (hR - hL) / (2 * w); if (up < own - .30 || up > own + 1.3) up = own; if (Math.abs(lat - side) > .8) lat = side;          // past the edge of a ramp or a roof the line of the ground under the wheels counts
+    const n = t1.set(-fx * up + fz * lat, 1, -fz * up - fx * lat).normalize(), sn = this.sn; if (sn) n.lerpVectors(sn, n, 1 - Math.exp(-dt * 34)).normalize(); (this.sn ||= v()).copy(n);
+    const f = t2.copy(F).addScaledVector(n, -F.dot(n)).normalize(), r = t3.crossVectors(f, n), a = I.lean > 0 ? -I.lean * .07 : -I.lean * .24, rel = this.kind === 'buggy' ? 0 : this.leanK || 0; f.multiplyScalar(Math.cos(a)).addScaledVector(n, Math.sin(a)); const U = t4.crossVectors(r, f).multiplyScalar(Math.cos(rel)).addScaledVector(r, Math.sin(rel)), R = r.crossVectors(f, U).normalize();
+    q1.setFromRotationMatrix(MX.makeBasis(R, U, f.negate())); const h = 1 - Math.exp(-dt * k * (10 + 12 * k)); qi.copy(this.q); this.q.slerp(q1, h); q1.copy(this.q).multiply(qi.invert()); for (const o of [this.hip, this.chest]) o.p.sub(p).applyQuaternion(q1).add(p); { const spin = this.w.dot(n); this.w.addScaledVector(n, -spin).multiplyScalar(1 - .75 * h).addScaledVector(n, spin); }
+    // never into the ground: what pushes down into it goes along it instead
+    const gap = (p.y - h0) * n.y, low = .43 - gap; if (low > 0 && low < 3) { const B = [V, this.hip.v, this.chest.v], vn = V.dot(n), up1 = low * (1 - Math.exp(-dt * 30 * (1 + low * 6))) / Math.max(.4, n.y); for (const o of [p, this.hip.p, this.chest.p]) o.y += up1; if (vn < 0) { const d = -vn * (1 - Math.exp(-dt * (22 + 90 * low))); for (const o of B) o.addScaledVector(n, d); const s1 = V.length(); if (s1 > 1) { const m = 1 + (Math.min(s, 400) / s1 - 1) * .9; for (const o of B) o.multiplyScalar(m); } } }
   }
   crash(why) { if (this.crashed) return; const up = 1 - 2 * (this.q.x * this.q.x + this.q.z * this.q.z), lie = this.grounded ? t1.set(0, 1, 0).applyQuaternion(this.q).dot(this.gn) : up; if (this.gentle && up > .2) return; if (this.assist && (why === 'hull' || why === 'lowside') && Math.max(up, lie) > .22) return; this.crashed = true; this.events.push({ t: 'crash', why, v: this.vel.length() }); }
   slipYaw() { f_.set(0, 0, -1).applyQuaternion(this.q); const a = Math.atan2(f_.x, -f_.z) - Math.atan2(this.vel.x, -this.vel.z); return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); }
