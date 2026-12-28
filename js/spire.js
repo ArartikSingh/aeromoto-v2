@@ -3,11 +3,14 @@
 import * as T from '../vendor/three.module.min.js';
 import { U, SKY, SPLIT, LITE } from './shared.js';
 import { hash, noise } from './terrain.js';
+const NH = 72, NA = 96;
 export const SIZE = 150, REACH = 17 * SIZE;                  // metres in one unit of the model; how far its foot reaches
 export class Spire {
   constructor(near, far, d) {
     const raw = s => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < a.length; i++) a[i] = b.charCodeAt(i); return a; }, p = new Int16Array(raw(d.p).buffer), e = raw(d.e), i = raw(d.i).buffer;
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); const I = new T.InterleavedBuffer(e, 8); g.setAttribute('aN', new T.InterleavedBufferAttribute(I, 3, 0, true)); g.setAttribute('aE', new T.InterleavedBufferAttribute(I, 3, 3, true)); g.setIndex(new T.BufferAttribute(d.wide ? new Uint32Array(i) : new Uint16Array(i), 1));
+    // how far the walls stand out, for every direction and height, so that nobody rides or flies through them
+    { let top = 1; for (let i = 1; i < p.length; i += 3) top = Math.max(top, p[i]); this.tall = top * .0015384615 * SIZE; const R = this.hull = new Float32Array(NH * NA); for (let i = 0; i < p.length; i += 3) { if (p[i + 1] < 0) continue; const h = Math.max(0, Math.min(NH - 1, p[i + 1] / top * NH | 0)), a = (Math.atan2(p[i], p[i + 2]) / 6.2832 + 1) % 1 * NA | 0, k = h * NA + a % NA; R[k] = Math.max(R[k], Math.hypot(p[i], p[i + 2]) * .001 * SIZE); } for (let h = NH - 1; h >= 0; h--) for (let a = 0; a < NA; a++) if (!R[h * NA + a]) R[h * NA + a] = Math.max(R[h * NA + (a + 1) % NA], R[h * NA + (a + NA - 1) % NA], h < NH - 1 ? R[(h + 1) * NA + a] : 0); }
     this.p = new T.Vector3(); this.u = { ...U, uCO: { value: new T.Vector3() }, uSc: { value: SIZE } }; this.m = [near, far].map((s, k) => { const m = new T.Mesh(g, new T.ShaderMaterial({ uniforms: this.u, vertexShader: VS, fragmentShader: FS.replace('KEEP', k ? '<' : '>=') })); m.frustumCulled = false; m.visible = false; s.add(m); return m; });
     // the old town around its foot: a few hundred small houses with red roofs
     const P = [], Q = [], K = [], face = (k, ...v) => { const a = v[0], b = v[1], c = v[2], n = new T.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(new T.Vector3(c[0] - a[0], c[1] - a[1], c[2] - a[2])).normalize(); for (let i = 1; i < v.length - 1; i++) for (const q of [a, v[i], v[i + 1]]) { P.push(...q); Q.push(n.x, n.y, n.z); K.push(k); } }, h = .5, o = .58, t = 1.62;
@@ -23,6 +26,8 @@ export class Spire {
       const big = hash(i, 3, 900), w = 17 + 17 * hash(i, 4, 900), tall = big > .985; const Y = ground(X, Z), hh = tall ? 62 : 12 + 13 * hash(i, 6, 900), k = n; A.setXYZW(n, dx, Y - y, dz, hash(i, 5, 900)); homes.push({ x: X, z: Z, y: Y, w, d: w, h: hh, house: true, hide: () => { S.setY(k, 0); S.setX(k, 0); S.needsUpdate = true; } }); S.setXYZW(n, tall ? 20 : w, hh, tall ? 20 : w * (1 + .7 * hash(i, 7, 900)), Math.round(a * 2) / 2 + 1.571 * (hash(i, 8, 900) > .5) + .25 * noise(X / 200, Z / 200, 904)); n++; }
       this.town.instanceCount = n; A.needsUpdate = S.needsUpdate = true; if (i >= 9000 || n >= this.nT) this.sow = null; };
   }
+  // the wall's distance from the middle, at a place seen from the foot of the tower
+  rim(x, z, y) { if (y > this.tall) return 0; const h = Math.max(0, Math.min(NH - 1.001, y / this.tall * NH - .5)), a = (Math.atan2(x, z) / 6.2832 + 1) % 1 * NA - .5 + NA, i = h | 0, j = a | 0, u = h - i, w = a - j, g = (k, l) => this.hull[k * NA + l % NA], m = k => g(k, j) * (1 - w) + g(k, j + 1) * w; return m(i) * (1 - u) + m(Math.min(NH - 1, i + 1)) * u; }
   set visible(v) { for (const m of this.m) m.visible = v; }
   update(org) { this.u.uCO.value.copy(this.p).sub(org); }
 }

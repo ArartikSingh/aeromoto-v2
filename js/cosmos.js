@@ -1,5 +1,6 @@
 import * as T from '../vendor/three.module.min.js';
 import { Boom, biteAt } from './boom.js';
+import { Nova } from './nova.js';
 import { U, LITE, keepAlpha } from './shared.js';
 
 // A single sky triangle. Reconstruct world rays from the live projection so
@@ -827,36 +828,7 @@ function ejecta(scene,uniforms,rocks){
 }
 
 const acrossWorlds=new T.Vector3(.94,-.26,.20).normalize();
-export const HIT=2.1,BLOW=8.2,WAVE=11.5;          // seconds; and how many planet radii a second the last wave covers
-// The last shockwave: a shell of light with a torn edge, two flat rings that cut across the whole sky, a long flare, and,
-// once it has run over us, streaks of dust racing outwards. Drawn in one go over everything that is far away.
-class Wave {
-  constructor(scene){
-    this.u={uNoise:U.uNoise,center:{value:new T.Vector3()},axis:{value:new T.Vector3()},q:{value:0},clockTime:{value:0}};
-    this.mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:this.u,depthTest:false,depthWrite:false,transparent:true,
-      blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor,blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor,
-      vertexShader:`varying vec3 ray; varying vec2 sc; uniform vec3 center; void main(){ gl_Position=vec4(position.xy,0.,1.); vec3 v=vec3(position.x/projectionMatrix[0][0],position.y/projectionMatrix[1][1],-1.); ray=v*mat3(viewMatrix); vec3 c=mat3(viewMatrix)*center; sc=c.z<-.01?v.xy-c.xy/-c.z:vec2(9.); }`,
-      fragmentShader:`uniform sampler2D uNoise; uniform vec3 center,axis; uniform float q,clockTime; varying vec3 ray; varying vec2 sc;
-      float sat(float x){return clamp(x,0.,1.);}
-      vec4 nz(vec2 p){return texture2D(uNoise,p);}
-      vec4 onBall(vec3 n,float k){ vec3 w=pow(abs(n),vec3(4.)); w/=w.x+w.y+w.z; return nz(n.yz*k)*w.x+nz(n.zx*k+.37)*w.y+nz(n.xy*k+.71)*w.z; }
-      void main(){
-        vec3 d=normalize(ray),c=vec3(0.); float a=0.,C=length(center),along=dot(center,d),Rs=.6+${WAVE.toFixed(1)}*q; vec3 off=d*along-center; float m=length(off);
-        float pass=(Rs-C),late=exp(-max(0.,pass)*.16),fade=1.-smoothstep(5.,9.,q);
-        /* the shell, seen from outside: bright where we look along it */
-        if(pass<0.&&m<Rs&&along>0.){ float z=sqrt(Rs*Rs-m*m); vec3 n=(off-d*z)/Rs; vec4 t=onBall(n,1.1+.02*q),f=onBall(n,3.7); float rim=pow(m/Rs,7.),net=smoothstep(.36,.70,t.r*.6+f.g*.4); float s=rim*(1.1+1.6*net)+.10+.24*net*net; s*=smoothstep(1.,.975,m/Rs); c+=mix(vec3(1.7,.62,.16),vec3(.75,1.25,2.5),sat(rim*1.6))*s; a+=s*.42; }
-        /* rings: thin plates of fire flung out flat, far faster than anything else */
-        for(int i=0;i<2;i++){ vec3 e=-center/C,up=normalize(vec3(0.,1.,0.)-e*e.y),rn=i==0?normalize(up*.93+e*.30+axis*.20):normalize(axis*.78+e*.55-up*.20); float den=dot(d,rn),t=dot(center,rn)/(abs(den)<1e-4?1e-4:den); if(t<=.02) continue; vec3 p=d*t-center; float r=length(p),R1=i==0?.9+7.2*pow(q,.82):.9+13.*q,wd=.30+(i==0?.62:1.3)*q,x=(R1-r)/wd; if(x<-.15||x>4.) continue; vec3 u=p/max(r,.01); vec4 n=onBall(u,2.3),f=onBall(u,9.); float streak=.35+1.2*smoothstep(.35,.75,n.b*.55+f.g*.45); float s=(smoothstep(-.12,.0,x)*exp(-max(0.,x)*7.)*2.2+smoothstep(0.,.25,x)*exp(-x*1.4)*.55*streak*streak)*exp(-q*(i==0?.42:.95))*smoothstep(.015,.10,abs(den)); c+=mix(vec3(2.1,.70,.16),vec3(1.1,1.5,2.6),sat(exp(-max(x,0.)*5.)*1.3))*s; a+=s*.45; }
-        /* it has gone over us: everything streaks away from the centre */
-        if(pass>-1.5){ float an=atan(sc.y,sc.x),l=log(length(sc)+.02); if(along<0.){ an=atan(d.y,d.x); l=1.+log(1.5-along/C); } float w=smoothstep(-1.5,.4,pass); vec4 s1=nz(vec2(an*.95493,l*.09-q*.42)),s2=nz(vec2(an*2.8648+.31,l*.16-q*.9)); float st=pow(sat(s1.g*.55+s2.b*.65-.18),3.)*smoothstep(.62,.80,s2.g*.5+s1.b*.5+.12); c+=mix(vec3(1.6,.85,.40),vec3(.8,1.1,1.9),s1.r)*st*w*exp(-max(0.,pass)*.085)*2.4; a+=st*w*.25*exp(-max(0.,pass)*.085); }
-        /* the point where it all began: a flare across the whole view */
-        if(along>0.){ float fl=exp(-q*1.05),y=abs(sc.y+sc.x*.02),x=abs(sc.x); c+=vec3(.9,1.15,1.7)*fl*(exp(-y*(90.+60.*q))*exp(-x*.75)*2.6+exp(-x*160.)*exp(-y*3.2)*.9)+vec3(2.2,1.5,.85)*fl*exp(-length(sc)*3.0)*1.1+vec3(8.,7.2,6.2)*exp(-q*11.)*exp(-length(sc)*1.1); a+=exp(-q*11.); }
-        a=sat(a)*fade; gl_FragColor=vec4(min(c*fade,vec3(12.)),a);
-      }`}));
-    this.mesh.frustumCulled=false; this.mesh.renderOrder=-60; this.mesh.visible=false; scene.add(this.mesh);
-  }
-  update(q,t,cam,pos,r,axis,on){ const v=on&&q>=0&&q<9; this.mesh.visible=v; if(!v)return; this.u.q.value=q; this.u.clockTime.value=t; this.u.center.value.copy(pos).multiplyScalar(1/r); this.u.axis.value.copy(axis); }
-}
+export const HIT=2.1,BLOW=8.2;          // seconds
 export class Blast {
   constructor(scene,small=false){
     this.worlds=new Worlds(scene,2);
@@ -867,13 +839,13 @@ export class Blast {
     this.enabled=true;
     this.active=false;
     this.arcs=small?null:ejecta(scene,this.uniforms,false);
-    this.wave=small?null:new Wave(scene);
+    this.wave=small?null:new Nova(scene);
   }
   show(v){
     this.active=v;
     this.boom.visible=this.enabled&&v;
     if(this.arcs)this.arcs.visible=this.enabled&&v;
-    if(this.wave&&!v)this.wave.mesh.visible=false;
+    if(this.wave&&!v)this.wave.hide();
   }
   set visible(v){
     this.enabled=this.worlds.visible=v;
@@ -890,9 +862,9 @@ export class Blast {
       this.erupt(h<0?.34+.12*s:.60+h*.66,t,cam,spec,axis,{R,sep,bite:Math.min(1.25,sep+.05+.2*c(-h*2)),Rr:h<0?-9:.9+2.3*h**.8,squash:.9,hot:.16+.7*(1-hold),power:1.15,crack:.25+.75*c(s/BLOW),turn:s*.05});
     }else{
       const sep=.56+.7*(1-Math.exp(-q*.9));
-      this.erupt(q*1.12,t,cam,spec,axis,{R:Math.max(1.15,(.30+5.3*(1-Math.exp(-q*.80))+.06*q)),sep,bite:.60-1.9*(1-Math.exp(-q*.75)),Rr:.9+7.5*q**.9,power:1.9,hot:.10*Math.exp(-q),squash:.35*Math.exp(-q),crack:1,turn:.38});
+      this.erupt(q*1.12,t,cam,spec,axis,{R:Math.max(1.05,.75+.75*(1-Math.exp(-q*1.6))),sep,bite:.60-1.9*(1-Math.exp(-q*.95)),Rr:-9,power:1.9,hot:.35*Math.exp(-q*1.5),erode:1.5*c((q-.12)/1.5)**1.3,squash:.35*Math.exp(-q),crack:1,turn:.38});
     }
-    if(this.wave)this.wave.update(q,t,cam,spec.pos,spec.r,axis,this.enabled);
+    if(this.wave)this.wave.update(q,t,cam,spec.pos,spec.r,this.enabled);
   }
   erupt(s,t,cam,{pos,r,a,b},axis,o={}){
     this.show(s>=0&&s<17.4);

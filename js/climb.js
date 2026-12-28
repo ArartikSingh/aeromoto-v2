@@ -45,6 +45,8 @@ export class Way {
   // After every step of the ride: the whole ride is turned with the road, so a bend feels like a straight and the bike never
   // has to lean into 200 metres a second; the walls at the edge hold you, and the lit arrows push.
   hold(b, dt, turn) {
+    // the first stretch lies a little above the grass in places: coming from the side the wheels hop onto it
+    if (this.leads && !this.riding && !b.suit && !b.free && !b.crashed && this.find(b.p.x, b.p.z, b.p.y + 4.5, this.q, 3) && this.q.i < 70) { const up = this.y + this.q.h + .62 - b.p.y; if (up > .5) for (const p of [b, b.hip, b.chest]) { p.p.y += up; const w = p.v || p.vel; if (w.y < 1) w.y = 1; } }
     const { W, FAST } = this, o = this.q, on = !b.suit && !b.free && this.find(b.p.x, b.p.z, b.p.y + 1.2, o, 1.5), up = on ? b.p.y - this.y - o.h : 1e9; this.hit = Math.max(0, this.hit - dt);
     if (!on || up > (this.riding ? 60 : 5)) { if (this.riding && this.s > this.lip - 12) { this.flew = true; this.s = -1; if (this.leads) { const c = Math.hypot(b.vel.x, b.vel.z) || 1; for (const w of [b.vel, b.hip.v, b.chest.v]) { w.x += b.vel.x / c * 24; w.z += b.vel.z / c * 24; w.y += 52; } } } this.riding = false; if (ride.on === this) ride.on = null; if (b.grounded && !on) this.s = -1; return this.leads && this.lead(b, dt, turn, this.help === 1); }
     { const a = 3 * o.i; if (!this.riding && (Math.abs(o.lat) > W - 1.3 || b.vel.x * this.D[a] + b.vel.z * this.D[a + 2] < .5 * Math.hypot(b.vel.x, b.vel.z) - 1)) return; }        // only crossing it
@@ -57,7 +59,7 @@ export class Way {
   }
   // out on the grass, all the way while the game rides itself, else only the last stretch and softly: riding roughly at the first gate, the way there straightens itself
   lead(b, dt, turn, all) {
-    if (!b.grounded || b.suit || b.free || Math.abs(b.input.steer || 0) > .1) return; const x = this.x + this.P[0] - b.p.x, z = this.z + this.P[2] - b.p.z, d = Math.hypot(x, z), c = Math.hypot(b.vel.x, b.vel.z); if (d > (all ? 3200 : 650) || d < 12 || c < 8) return; const along = (b.vel.x * x + b.vel.z * z) / (c * d), dir = x * this.D[0] + z * this.D[2]; if (along < .9 || dir < 0) return;
+    if (!b.grounded || b.suit || b.free || Math.abs(b.input.steer || 0) > .1) return; const x = this.x + this.P[0] - b.p.x, z = this.z + this.P[2] - b.p.z, d = Math.hypot(x, z), c = Math.hypot(b.vel.x, b.vel.z); if (d > (all ? 3200 : 900) || d < 12 || c < 8) return; const along = (b.vel.x * x + b.vel.z * z) / (c * d), dir = x * this.D[0] + z * this.D[2]; if (along < (all ? .9 : .82) || dir < 0) return;
     const e = Math.atan2(b.vel.x * z - b.vel.z * x, b.vel.x * x + b.vel.z * z); turn(0, 1, 0, -clamp(e, -.4, .4) * (all ? 1.3 : .6) * dt);
   }
   // where to stand up again after a fall

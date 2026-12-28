@@ -149,7 +149,7 @@ export class Boom {
   set visible(v) { for (const m of this.all) m.visible = v; }
   update(s, t, cam, { pos, r, a = 0, b = 1 }, axis, o = {}) {
     const u = this.u, R = o.R ?? reach(s); u.sep.value = o.sep ?? .96; u.power.value = o.power ?? 1; u.center.value.copy(pos).multiplyScalar(1 / Math.max(1e-4, r)); u.axis.value.copy(axis); u.seconds.value = s; u.clockTime.value = t; u.metres.value = r; u.R.value = R; u.Rr.value = o.Rr ?? .9 + 2.15 * s ** .86; u.bite.value = o.bite ?? biteAt(s);
-    u.hot.value = 1.26 - .42 * ss(0, 1.8, s) - .62 * ss(3, 12.5, s); u.erode.value = .86 * ss(5.5, 17, s); u.thick.value = 10 - 5 * ss(5, 16, s); u.squash.value = o.squash ?? .75 * (1 - ss(.4, 5, s)); u.hot.value += o.hot || 0; u.extent.value = Math.max(R * 1.34, s < 13 ? Math.min(26, u.Rr.value + .5) : 0);
+    u.hot.value = 1.26 - .42 * ss(0, 1.8, s) - .62 * ss(3, 12.5, s); u.erode.value = .86 * ss(5.5, 17, s); u.thick.value = 10 - 5 * ss(5, 16, s); u.squash.value = o.squash ?? .75 * (1 - ss(.4, 5, s)); u.hot.value += o.hot || 0; u.erode.value += o.erode || 0; u.extent.value = Math.max(R * 1.34, s < 13 ? Math.min(26, u.Rr.value + .5) : 0);
     const A = SKIN[a] || SKIN[0], B = SKIN[b] || SKIN[1]; u.skinA.value.set(...A[0]); u.skinB.value.set(...A[1]); u.skinC.value.set(...B[0]); u.skinD.value.set(...B[1]); for (const m of this.all) m.position.copy(cam.position); if (this.own && this.all[0].visible) this.paint(cam);
   }
 }
@@ -177,6 +177,6 @@ export class Burst {
 }
 // a round fireball on a flat card: a few slices of the same noise, for the puffs near the road
 export const PUFF = `precision highp sampler3D; uniform sampler3D vol; varying vec2 q; varying float vS; varying vec4 vV; void main(){ float k=vV.x,r2=dot(q,q); if(r2>1.) discard; float tr=1.; vec3 c=vec3(0.),o=vec3(vV.y,vV.y*1.7,vV.y*.6),up=vec3(0.,-k*.22,0.);
-  float z0=sqrt(1.-r2),dn=.3+.4*fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)))); vec4 f=texture(vol,vec3(q*1.5,z0*1.1)+o+up*2.); for(int i=0;i<${LITE ? 3 : 5};i++){ float z=z0*(1.-(float(i)+dn)*${LITE ? '.5' : '.34'}); vec3 p=vec3(q,z); vec4 n=textureLod(vol,p*.52+o+up+(f.gba-.5)*.10,0.); float rr=length(p),d=1.-rr*1.12+(n.r-.5)*1.05+(f.r-.5)*.42-k*k*.95; if(d<=0.) continue; float a=smoothstep(0.,.22,d)*.82,h=1.22-k*1.65-rr*.55+(n.b-.5)*1.5+(f.g-.5)*.9,e=clamp(h,0.,1.); vec3 g=vec3(2.5,.42,.036)*e*e+vec3(2.9,1.6,.55)*pow(e,7.)+vec3(.050,.036,.034)*(.4+n.r); c+=tr*a*g*(.30+1.3*f.r); tr*=1.-a; if(tr<.03) break; }
+  float z0=sqrt(1.-r2),dn=.3+.4*fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)))); vec4 f=texture(vol,vec3(q*1.5,z0*1.1)+o+up*2.); for(int i=0;i<${LITE ? 3 : 5};i++){ float z=z0*(1.-(float(i)+dn)*${LITE ? '.5' : '.34'}); vec3 p=vec3(q,z); vec4 n=textureLod(vol,p*.52+o+up+(f.gba-.5)*.10,0.); float rr=length(p),d=1.-rr*1.12+(n.r-.5)*1.05+(f.r-.5)*.42-k*k*.95; if(d<=0.) continue; float a=smoothstep(0.,.22,d)*.82,h=1.22-k*1.65-vV.z-rr*.55+(n.b-.5)*1.5+(f.g-.5)*.9,e=clamp(h,0.,1.); vec3 g=vec3(2.5,.42,.036)*e*e+vec3(2.9,1.6,.55)*pow(e,7.)+vec3(.050,.036,.034)*(.4+n.r); c+=tr*a*g*(.30+1.3*f.r); tr*=1.-a; if(tr<.03) break; }
   float A=1.-tr; if(A<.01) discard; gl_FragColor=vec4(c/A,A*vS*(1.-smoothstep(.72,1.,k))); if(gl_FragColor.a<.004) discard; }`;
 export const VOL = vol;

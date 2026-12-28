@@ -3,6 +3,7 @@
 import * as T from '../vendor/three.module.min.js';
 import { U, LITE } from './shared.js';
 import { Way, ride } from './climb.js';
+import { CRUISE } from './bike.js';
 import { realm, height, solid, raw, wallsPassed } from './terrain.js';
 import { line, rock, river, W, STEP, N, LAND, THROAT, RIVERS, ROCKS } from './underway.js';
 import { Under } from './under.js';
@@ -11,7 +12,7 @@ const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), C = (r, g, b) => new 
 export const GLOW = { sun: v(-.25, .62, -.74).normalize(), c: C(1.75, .74, .38), amb: C(.30, .15, .23), gnd: C(.62, .17, .035), zen: C(.030, .010, .050), mid: C(.11, .028, .055), hor: C(.42, .095, .030), night: .5, glow: 0, exp: 1.10, sat: 1.14, bloom: .30 };
 
 class Valley extends Way {
-  constructor() { super(W, STEP, 74, 46); this.help = .30; }
+  constructor() { super(W, STEP, 90, 54); this.help = .30; }
   // asking about a place far away must not move the mark of where the ride is
   look(x, z, y, wide) { const l = this.last, ok = this.find(x, z, y, this.a, wide); if (Math.abs(this.last - l) > 9) this.last = l; return ok; }
   height(x, z, y = 1e9) { if (!this.look(x, z, y + 1.8, .4)) return -1e5; const s = this.a.i + this.a.t; return river(s) ? -1e5 : this.y + this.a.h + rock(s, this.a.lat); }
@@ -41,7 +42,7 @@ export class Deep {
   ride(dt, playing) {
     const h = this.h, b = h.bike, W = this.way, Q = this.trip.quake; this.t += dt; if (this.t > 1.2) this.prepare(); this.shock *= Math.exp(-dt * 1.3); Q.cover = this.gone ? Q.cover : 0; if (!playing) return; const all = f => [b.vel, b.hip.v, b.chest.v].forEach(f);
     if (this.drop) {        // the fall: the slope under the hole catches you like the landing of a ski jump
-      W.find(b.p.x, b.p.z, 1e9, W.a, 60); const i = 3 * W.a.i, g = W.y + W.a.h, up = b.p.y - g, sl = W.D[i + 1], near = ss(95, 12, up), S = 78 / Math.hypot(1, sl), x = clamp(b.input.steer || 0, -1, 1) * 11 - clamp(b.p.x * .5, -12, 12), f = ease(1.2 + 5 * near, dt); all(o => { o.x += (x - o.x) * f; o.y += (lerp(-88, S * sl - 4, near) - o.y) * f; o.z += (lerp(-30, -S, near) - o.z) * f; }); if (b.grounded) { this.drop = false; h.shake(.8); h.kick(.6); h.snd.play('land', 1, .7); b.refill(1); }
+      W.find(b.p.x, b.p.z, 1e9, W.a, 60); const i = 3 * W.a.i, g = W.y + W.a.h, up = b.p.y - g, sl = W.D[i + 1], near = ss(95, 12, up), S = 92 / Math.hypot(1, sl), x = clamp(b.input.steer || 0, -1, 1) * 11 - clamp(b.p.x * .5, -12, 12), f = ease(1.2 + 5 * near, dt); all(o => { o.x += (x - o.x) * f; o.y += (lerp(-88, S * sl - 4, near) - o.y) * f; o.z += (lerp(-30, -S, near) - o.z) * f; }); if (b.grounded) { this.drop = false; h.shake(.8); h.kick(.6); h.snd.play('land', 1, .7); b.refill(1); }
     }
     if (!this.told && this.t > 1.5) { this.told = true; h.place('lava', 'The Underworld', 'Down into'); }
     // the ground never quite rests down here
@@ -56,11 +57,11 @@ export class Deep {
   }
   burn() { const h = this.h, b = h.bike, at = t1.copy(b.p); at.y = Math.max(at.y, this.way.y + this.way.P[3 * this.way.last + 1] - 14); h.snd.play('splash', .8, .45); h.snd.play('hiss', .8, .6); h.snd.play('ignite', .7, .6); h.flash(.35); h.shake(1); h.slam('Too hot!', 'Boost off the edge', 'bad'); this.again(); }
   again() {
-    const h = this.h, b = h.bike, W = this.way, s = Math.max(0, W.s, W.last), r = RIVERS.find(([a, c]) => s > a - 3 && s < c + 2), i = clamp(Math.floor(r ? r[0] - 17 : s - 2), 2, THROAT - 4), a = 3 * i, n = b.boost; this.drop = false; this.jumped = undefined; W.last = i; W.s = i; W.riding = false; b.reset(W.x + W.P[a], W.z + W.P[a + 2], Math.atan2(-W.D[a], -W.D[a + 2]), 74, W.y + W.P[a + 1] + 1); b.boost = Math.max(n, .7); h.settle(); h.dim(1, .5);
+    const h = this.h, b = h.bike, W = this.way, s = Math.max(0, W.s, W.last), r = RIVERS.find(([a, c]) => s > a - 3 && s < c + 2), i = clamp(Math.floor(r ? r[0] - 17 : s - 2), 2, THROAT - 4), a = 3 * i, n = b.boost; this.drop = false; this.jumped = undefined; W.last = i; W.s = i; W.riding = false; b.reset(W.x + W.P[a], W.z + W.P[a + 2], Math.atan2(-W.D[a], -W.D[a + 2]), 88, W.y + W.P[a + 1] + 1); b.boost = Math.max(n, .7); h.settle(); h.dim(1, .5);
   }
   // out of the top of the volcano, high over the hill
   erupt() {
-    const t = this.trip, h = this.h, b = h.bike, o = this.out, Q = t.quake; this.prepare(true); this.where = ''; t.where = 'earth'; t.fresh = 9; realm.on = null; this.way.off(); ride.on = null; this.land.visible = false; b.top = 58; Q.vent(o); b.reset(o.x, o.z, 0, 40, -1e9); const y = Q.y + 92; this.lift(b, y - b.p.y, 0, 96, -118); b.crashed = false; b.boost = 1; b.burst = 1.6; h.enter(o.x, o.z); h.arrive(false, .9); h.settle(); Q.cover = undefined; Q.uV.value = 1; Q.white = 1;
+    const t = this.trip, h = this.h, b = h.bike, o = this.out, Q = t.quake; this.prepare(true); this.where = ''; t.where = 'earth'; t.fresh = 9; realm.on = null; this.way.off(); ride.on = null; this.land.visible = false; b.top = CRUISE; Q.vent(o); b.reset(o.x, o.z, 0, 40, -1e9); const y = Q.y + 92; this.lift(b, y - b.p.y, 0, 96, -118); b.crashed = false; b.boost = 1; b.burst = 1.6; h.enter(o.x, o.z); h.arrive(false, .9); h.settle(); Q.cover = undefined; Q.uV.value = 1; Q.white = 1;
     h.snd.hush(1, 1, .4); h.snd.play('crash', 1, .55); h.snd.play('boom', 1, .6); h.snd.play('jet', .9, .9); h.snd.play('whoosh', 1, .7); h.shake(1.8); h.kick(1); h.impact(1); h.add(15000, 60, 'Out of the volcano'); h.word('Kaboom!', b.p); h.out(); for (const [r, l, w] of [[40, .9, 0], [26, .6, 2]]) h.ring(t2.copy(b.p), UP, r, l, w); this.told = false;
   }
   end() { this.where = ''; this.warm = null; if (this.way) this.way.off(); if (this.land) this.land.visible = false; ride.on = null; }

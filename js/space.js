@@ -150,7 +150,7 @@ export class Traffic {
 }
 
 // ---- burning rocks with tails of fire, the mark where the next one lands, and the fireballs ----
-const MET = LITE ? 26 : 48, FIRE = LITE ? 30 : 64;
+const MET = LITE ? 26 : 48, FIRE = LITE ? 34 : 80;
 export class Meteors {
   constructor(scene) {
     const G = this.g = new T.Group(); scene.add(G); this.m = []; this.f = []; const inst = (g, n, names) => { const q = new T.InstancedBufferGeometry(); q.index = g.index; for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); const a = names.map(k => { const x = new T.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(T.DynamicDrawUsage); q.setAttribute(k, x); return x; }); q.instanceCount = 0; return [q, a]; }, add = (g, m, o) => { const x = new T.Mesh(g, m); x.frustumCulled = false; x.renderOrder = o; G.add(x); return x; };
@@ -161,7 +161,7 @@ export class Meteors {
   }
   set visible(k) { this.g.visible = k; }
   clear() { this.m = []; this.f = []; this.bu.clear(); }
-  fire(p, s, life = .9, vel = null, wait = 0) { if (this.f.length >= FIRE) this.f.shift(); this.f.push({ p: p.clone(), s, life, t: -wait, r: Math.random() * 9, v: vel }); }
+  fire(p, s, life = .9, vel = null, wait = 0, dark = 0) { if (this.f.length >= FIRE) this.f.shift(); this.f.push({ p: p.clone(), s, life, t: -wait, r: Math.random() * 9, v: vel, d: dark }); }
   // the great ball first, smaller ones thrown out of it, a column of smoke, and a few late ones going off inside
   blast(p, s) { const R = Math.random, up = (k, y) => p.clone().add(v((R() - .5) * s * k, s * y, (R() - .5) * s * k)); this.bu.fire(p, s); this.fire(up(0, .30), s * 1.45, 1.7, v(0, s * .30, 0)); for (let i = 0; i < (LITE ? 3 : 7); i++) { const a = R() * 6.28, o = .5 + .5 * R(); this.fire(up(.5, .2), s * (.45 + .35 * R()), 1.0 + .7 * R(), v(Math.cos(a) * s * o, s * (.35 + .7 * R()), Math.sin(a) * s * o), .02 + .05 * R()); } for (let i = 0; i < (LITE ? 1 : 3); i++) this.fire(up(1.3, .4 + .7 * R()), s * (.35 + .3 * R()), .8, v(0, s * .4, 0), .18 + .4 * R()); }
   // one that will hit the road at a place, t seconds from now
@@ -172,6 +172,6 @@ export class Meteors {
     const hits = [], [A, V] = this.A, [A2, V2] = this.B, [M, N] = this.C, [F, W] = this.D; let n = 0, k = 0; this.m = this.m.filter(m => { m.t -= dt; m.p.addScaledVector(m.v, dt); if (m.t > 0) return true; if (m.to) hits.push(m); return false; });
     for (const m of this.m) { const l = m.v.length(), x = m.p.x - org.x, y = m.p.y - org.y, z = m.p.z - org.z, s = m.s * Math.min(1, (m.T - m.t) * 4, m.to ? 9 : m.t * 3); for (const a of [A, A2]) a.setXYZW(n, x, y, z, s); for (const a of [V, V2]) a.setXYZW(n, m.v.x / l, m.v.y / l, m.v.z / l, (m.T * 7) % 3); n++; if (m.to && m.t < 2.4 && k < 10) { M.setXYZW(k, m.to.x - org.x, m.to.y - org.y + .06, m.to.z - org.z, clamp(1 - m.t / 2.4, 0, 1)); N.setXYZW(k++, m.n.x, m.n.y, m.n.z, 0); } }
     this.rg.instanceCount = this.tg.instanceCount = n; this.mg.instanceCount = k; for (const a of [...this.A, ...this.B, ...this.C]) a.needsUpdate = true;
-    this.f = this.f.filter(f => (f.t += dt) < f.life); this.f.forEach((f, i) => { if (f.v && f.t > 0) f.p.addScaledVector(f.v, dt * (1 - .6 * f.t / f.life)); const q = Math.max(0, f.t / f.life); F.setXYZW(i, f.p.x - org.x, f.p.y - org.y, f.p.z - org.z, f.t < 0 ? 0 : f.s * (.30 + 1.05 * (1 - Math.exp(-q * 3.4)))); W.setXYZW(i, q, f.r, 0, 0); }); this.bu.update(dt, org); this.fg.instanceCount = this.f.length; F.needsUpdate = W.needsUpdate = true; return hits;
+    this.f = this.f.filter(f => (f.t += dt) < f.life); this.f.forEach((f, i) => { if (f.v && f.t > 0) f.p.addScaledVector(f.v, dt * (1 - .6 * f.t / f.life)); const q = Math.max(0, f.t / f.life); F.setXYZW(i, f.p.x - org.x, f.p.y - org.y, f.p.z - org.z, f.t < 0 ? 0 : f.s * (.30 + 1.05 * (1 - Math.exp(-q * 3.4)))); W.setXYZW(i, q, f.r, f.d, 0); }); this.bu.update(dt, org); this.fg.instanceCount = this.f.length; F.needsUpdate = W.needsUpdate = true; return hits;
   }
 }

@@ -40,6 +40,7 @@ export const KITS = {
 
 const t1 = v(), t2 = v(), t3 = v(), t4 = v(), t5 = v(), f_ = v(), r_ = v(), u_ = v(), n_ = v(), q1 = new Q4(), qi = new Q4();
 
+export const CRUISE = 78;            // metres a second without boost: how fast every road and hill is ridden
 export class Bike {
   constructor() {
     this.p = v(); this.q = new Q4(); this.vel = v(); this.w = v();
@@ -47,7 +48,7 @@ export class Bike {
     this.F = v(); this.T = v();
     this.kind = ''; this.sand = 0; this.fit('bike');
     this.input = { gas: 0, brake: 0, steer: 0, lean: 0, side: 0, preload: false, boost: false, trick: null };
-    this.top = 58; this.assist = true; this.events = []; this.eta = 9; this.landN = v(0, 1, 0); this.gn = v(0, 1, 0); this.acc = 0; this.boost = 1;
+    this.top = CRUISE; this.assist = true; this.kicks = 0; this.events = []; this.eta = 9; this.landN = v(0, 1, 0); this.gn = v(0, 1, 0); this.acc = 0; this.boost = 1;
     this.reset(0, 0);
   }
   fit(kind) { if (kind === this.kind) return; const sp = this.wheels ? this.wheels[1].spin * this.wheels[1].d.r : 0; this.kind = kind; this.K = KITS[kind]; this.wheels = this.K.wheels.map(d => ({ d, x: SAG, spin: sp / d.r, ang: 0, N: 0, on: false, contact: v(), n: v(0, 1, 0), slip: 0, dirt: 0, vx: 0 })); }
@@ -107,7 +108,7 @@ export class Bike {
       this.carve=lerp(this.carve||0,aim,1-Math.exp(-dt*8.6));
       helm=.25*helm+.75*this.carve;
     }
-    const turn = this.turn = helm * 54 / (s + 12) * clamp(s / 7, 0, 1) * this.hold * (this.kind === 'board' ? 1.08 : 1) * (1 + .45 * this.slide) * (this.top > 90 ? 1 + .6 * clamp((s - 58) / 60, 0, 1) : 1) + (realm.on ? realm.on.turn(this) : 0); if (near) this.straight(dt, s); if (Math.abs(turn) < 1e-4) return;
+    const turn = this.turn = helm * 54 / (s + 12) * clamp(s / 7, 0, 1) * this.hold * (this.kind === 'board' ? 1.08 : 1) * (1 + .45 * this.slide) * (1 + .6 * clamp((s - 58) / (this.top > 90 ? 60 : 90), 0, 1)) + (realm.on ? realm.on.turn(this) : 0); if (near) this.straight(dt, s); if (Math.abs(turn) < 1e-4) return;
     q1.setFromAxisAngle(near ? this.gn : t1.set(0, 1, 0), -turn * dt); for (const o of [this.vel, this.hip.v, this.chest.v]) o.applyQuaternion(q1); if (!near) return;
     this.q.premultiply(q1).normalize(); this.w.applyQuaternion(q1); for (const o of [this.hip, this.chest]) o.p.sub(this.p).applyQuaternion(q1).add(this.p);
   }
@@ -135,7 +136,7 @@ export class Bike {
     this.steer = lerp(this.steer, easy ? clamp(this.steerIn * (.05 + 1.6 / (vv + 4)), -.5, .5) - this.steerIn * .55 * sl : clamp(Math.atan(K0.L * kTurn), -.62, .62), 1 - Math.exp(-dt * 22));
     // ---- wheels ----
     let on = 0, drive = 0; const NG = car ? v() : null;
-    const gas = this.crashed ? 0 : I.gas * (this.aboard && !this.pad ? clamp((ROOF - speed) / 6, 0, 1) : 1), brk = this.crashed ? .15 : I.brake * (1 - .85 * sl), nitro = this.wantBoost(I) && !this.crashed, gift = !nitro && this.burst > 0 && !this.crashed, boosting = nitro || gift; this.burst = Math.max(0, this.burst - dt); if (this.grounded) this.plunge = false;
+    const gas = this.crashed ? 0 : I.gas * (this.aboard && !this.pad ? clamp((ROOF - speed) / 6, 0, 1) : 1), brk = this.crashed ? .15 : I.brake * (1 - .85 * sl), nitro = this.wantBoost(I) && !this.crashed, gift = !nitro && this.burst > 0 && !this.crashed, boosting = nitro || gift; this.burst = Math.max(0, this.burst - dt); if (this.grounded) { this.plunge = false; this.kicks = 0; }
     if (nitro) this.boost = Math.max(0, this.boost - dt / 1.25); else if (this.grounded) { this.boost = Math.min(1, this.boost + dt * .10 + (this.bank || 0)); this.bank = 0; } this.nitroT = Math.max(0, (this.nitroT || 0) - dt); if (nitro && !this.wasOn && !this.nitroT && this.vel.length() < this.top + 54) { this.nitroT = 1.1; F0.set(0, 0, -1).applyQuaternion(this.q); if (!this.grounded) F0.setY(0).normalize(); for (const o of [this.vel, this.hip.v, this.chest.v]) o.addScaledVector(F0, (this.grounded ? 20 : 8.5) * Math.min(1, .35 + this.boost)); F0.set(fx, fy, fz); this.events.push({ t: 'nitro' }); } this.wasOn = nitro; this.clear();
     const afloat=this.kind==='board'&&!this.aboard&&!ride.on;
     const waterTime=seaClock.uT.value-this.acc;
@@ -197,7 +198,7 @@ export class Bike {
     // rocket boost pushes in the air too; ramps with painted arrows throw you up to launch speed
     if (!(this.tick % 12)) { this.pad = on ? boostAt(this.p.x, this.p.z) : 0; this.wet = seaAt(this.p.x, this.p.z); this.sand = sandAt(this.p.x, this.p.z); this.ground = height(this.p.x, this.p.z); this.inside = towerAt(this.p.x, this.p.z) && plat(this.p.x, this.p.z, this.p.y) > this.ground ? 1 : 0; if (ride.on) { this.pad = on ? ride.on.boost(this.p.x, this.p.z) : 0; this.wet = this.sand = this.inside = 0; this.ground = ride.on.y + ride.on.q.h; } if (this.aboard) { this.pad = on ? deckPad(this.p.x, this.p.z) : 0; this.wet = this.inside = this.sand = 0; } if (on && this.inside && !this.pad) this.pad = floorRamp(this.p.x, this.p.z, this.p.y); if (this.pad) this.lift(speed, fx, fy, fz); else this.padWas = 0; if (!(this.tick % 24)) this.suits(); }
     if (on) { const g = this.gn; g.set(0, 0, 0); for (const W of this.wheels) if (W.on) g.add(W.n); g.normalize(); }
-    if (!this.crashed) { let push = gift ? (on || realm.on ? 0 : speed < this.most() + 10 ? 2600 : 0) : boosting ? (on ? 10400 : 3000) : on && !this.pad && !this.inside && !ride.on && speed > this.top ? -2600 * Math.min(1, (speed - this.top) / 18) : 0; if (this.aboard && on && !this.pad) push = speed > ROOF ? -3000 * Math.min(1, (speed - ROOF) / 6) : gas > .1 ? 4300 * gas * Math.min(1, (ROOF - speed) / 8) : 0; else if (on && gas > .1 && speed < this.top - 12) push += (easy ? 3000 * Math.min(1, (this.top - 12 - speed) / 10) : 1500) * gas * (1 + Math.max(0, this.top - 58) / 28); if (easy && on && brk > .1 && speed > 2) push -= 2800 * brk * Math.min(1, speed / 6); if (this.pad && speed > 4 && speed < this.most()) push += this.pad === 2 ? 9000 : 7000; if (this.inside && on && gas > .1 && speed < 78) push += 3600; if (push) { const D0 = on ? F0 : t2.set(fx, 0, fz).normalize(); for (const o of [this.vel, this.hip.v, this.chest.v]) o.addScaledVector(D0, push / M * dt); } }
+    if (!this.crashed) { let push = gift ? (on || realm.on ? 0 : speed < this.most() + 10 ? 2600 : 0) : boosting ? (on ? 13000 : 3800) : on && !this.pad && !this.inside && !ride.on && speed > this.top ? -2600 * Math.min(1, (speed - this.top) / 18) : 0; if (this.aboard && on && !this.pad) push = speed > ROOF ? -3000 * Math.min(1, (speed - ROOF) / 6) : gas > .1 ? 4300 * gas * Math.min(1, (ROOF - speed) / 8) : 0; else if (on && gas > .1 && speed < this.top - 12) push += (easy ? 3000 * Math.min(1, (this.top - 12 - speed) / 10) : 1500) * gas * (1 + Math.max(0, this.top - 58) / 28); if (easy && on && brk > .1 && speed > 2) push -= 2800 * brk * Math.min(1, speed / 6); if (this.pad && speed > 4 && speed < this.most()) push += this.pad === 2 ? 9000 : 7000; if (this.inside && on && gas > .1 && speed < 92) push += 3600; if (push) { const D0 = on ? F0 : t2.set(fx, 0, fz).normalize(); for (const o of [this.vel, this.hip.v, this.chest.v]) o.addScaledVector(D0, push / M * dt); } }
     for (const b of this.K.belly) { const P = this.world(b, v()), h = surf(P.x, P.z, P.y) + (afloat?swell(P.x,P.z,waterTime,water):0) - P.y; if (h > 0) { const vc = this.velAt(P, v()); surfNormal(P.x, P.z, P.y, .3, n_); const N = clamp(38000 * h - 900 * vc.dot(n_), 0, 16000); this.force(t3.copy(n_).multiplyScalar(N).addScaledVector(vc, -.25 * N / (vc.length() + 1)), P); } }
     for (const b of this.K.hull) {
       const P = this.world(b, v()), h = surf(P.x, P.z, P.y) - P.y; if (h <= 0) continue;
@@ -329,7 +330,7 @@ export class Bike {
     for (const o of B) o.y += V - 62; this.plunge = false; this.events.push({ t: 'plunge', v: V });
   }
   // Every ramp throws you: a kick the moment the wheels are on it, and a push that lasts until you are well off its end
-  most() { return this.pad === 2 ? Math.max(92, this.top + 14) : Math.max(80, this.top + 10); }
+  most() { return this.pad === 2 ? Math.max(96, this.top + 16) : Math.max(84, this.top + 10); }
   lift(speed, x, y, z) {
     if (!this.padWas && speed > 8 && !this.crashed) { const k = clamp(this.most() + 4 - speed, 3, realm.on ? 9 : 11); for (const o of [this.vel, this.hip.v, this.chest.v]) { o.x += x * k; o.y += y * k; o.z += z * k; } this.events.push({ t: 'nitro', ramp: true }); }
     this.padWas = 1; if (speed > 8) this.burst = .55;
@@ -352,17 +353,19 @@ export class Bike {
   // ---- wingsuit: in the air the bike folds into your wings; touch the ground and it unfolds under you again ----
   high() { return this.p.y - surf(this.p.x, this.p.z, this.p.y); }
   eject() {
-    if (this.suit || this.crashed || this.grounded || this.high() < 4) return false; const V = this.vel, s = Math.max(V.length(), 26); this.suit = { t: 0, yaw: Math.atan2(-V.x, -V.z), pitch: Math.asin(clamp(V.y / s, -.9, .9)), bank: 0, sp: s, air0: this.air, from: this.p.clone() };
-    this.vel.y += 9; this.p.y += .5; this.trick = null; this.trickT = 0; this.aim = null; this.boosting = false; this.events.push({ t: 'eject' }); return true;
+    if (this.suit || this.crashed || this.grounded || this.high() < 4) return false; const V = this.vel, s = Math.max(V.length(), 26), left = { t: 'eject', kind: this.kind, p: this.p.clone(), q: this.q.clone(), v: V.clone(), w: this.w.clone() }; this.suit = { t: 0, yaw: Math.atan2(-V.x, -V.z), pitch: Math.asin(clamp(V.y / s, -.9, .9)), bank: 0, sp: s, air0: this.air, from: this.p.clone() };
+    this.vel.y += 9 * .4 ** this.kicks++; this.p.y += .5; this.trick = null; this.trickT = 0; this.aim = null; this.boosting = false; this.events.push(left); return true;      /* pushing off lifts him, but only once per jump: nobody climbs by changing over and over */
   }
+  // head first, wings away: a plain skydive. On and off as often as you like
+  dive(on = !this.suit?.dive) { const S = this.suit; if (!S || S.t < .15 || !!S.dive === on) return false; S.dive = on; this.events.push({ t: on ? 'dive' : 'wings' }); return true; }
   fly(dt) {
-    const S = this.suit, I = this.input; S.t += dt; this.tick = (this.tick | 0) + 1; this.air += dt; this.grounded = false; this.pre = 0;
+    const S = this.suit, I = this.input; if (S.done) return; S.t += dt; const dk = S.dk = (S.dk || 0) + ((S.dive ? 1 : 0) - (S.dk || 0)) * (1 - Math.exp(-dt * (S.dive ? 5 : 4))); this.tick = (this.tick | 0) + 1; this.air += dt; this.grounded = false; this.pre = 0;
     // The fixed physics clock also drives the joint springs. A bank
     // changes the heading first, then the flight path catches up.
     const turn=clamp(I.steer,-1,1),lean=clamp(I.lean,-1,1);
     const lift=clamp((S.sp-19)/19,0,1),fast=clamp((S.sp-38)/63,0,1);
     const bankGoal=turn*(1.09-.11*fast);
-    const pitchGoal=-.15-1.03*Math.max(0,lean)+Math.max(0,-lean)*.99*lift-.31*(1-lift)-.105*S.bank*S.bank;
+    const glideTo=-.15-1.03*Math.max(0,lean)+Math.max(0,-lean)*.99*lift-.31*(1-lift)-.105*S.bank*S.bank,pitchGoal=glideTo+(-1.17-.10*Math.max(0,lean)+.52*Math.max(0,-lean)-glideTo)*dk;
     const steps=Math.ceil(dt*120)||1,h=dt/steps;
     if(!S.pose){
       S.pose=new Float32Array(32);
@@ -387,15 +390,17 @@ export class Bike {
       }
     }
     const curve=clamp(26*Math.tan(S.bank)/Math.max(22,S.sp),-1.55,1.55);
-    S.yaw-=curve*dt;
-    const drag=.00152*S.sp*S.sp+1.9*S.bank*S.bank;
-    S.sp=clamp(S.sp+(-25.8*Math.sin(S.pitch)-drag+36*S.burn)*dt,18,125);
+    S.yaw-=curve*(1+1.5*dk)*dt;
+    const drag=(.00152-.00130*dk)*S.sp*S.sp+1.9*S.bank*S.bank*(1-dk);
+    S.sp=clamp(S.sp+(-(25.8+7*dk)*Math.sin(S.pitch)-drag+36*S.burn)*dt,18,S.dive?330:Math.max(125,S.sp-95*dt));
     q1.setFromAxisAngle(t1.set(0, 1, 0), S.yaw); this.q.copy(q1).multiply(qi.setFromAxisAngle(t1.set(1, 0, 0), S.pitch)).multiply(qi.setFromAxisAngle(t1.set(0, 0, 1), -S.bank)); f_.set(0, 0, -1).applyQuaternion(this.q); u_.set(0, 1, 0).applyQuaternion(this.q);
     t2.copy(f_).multiplyScalar(S.sp); t2.y -= 1.2 + 2.7*S.bank*S.bank + 2*(1-lift); this.vel.lerp(t2, 1 - Math.exp(-dt * (6.1-2.2*fast))); /* it carries you for as long as you like */ this.p.addScaledVector(this.vel, dt); this.w.set(0, 0, 0); this.roll = S.bank; this.hip.p.copy(this.p); this.hip.v.copy(this.vel); this.chest.p.copy(this.p).addScaledVector(f_, SPINE * .97).addScaledVector(u_, SPINE * .16); this.chest.v.copy(this.vel); this.airTop = Math.max(this.airTop, this.p.y);
-    if (!(this.tick % 12)) { this.wet = seaAt(this.p.x, this.p.z); this.spot(); } if (this.high() < 1.5 + Math.max(0, -this.vel.y) * .012) this.mount(true);
+    if (!(this.tick % 12)) { this.wet = seaAt(this.p.x, this.p.z); this.spot(); }
+    /* he falls several metres between two pictures, so what lies between the last place and this one counts too: no roof is fallen through */
+    const top = surf(this.p.x, this.p.z, Math.max(this.p.y, Math.min(S.py ?? -1e9, this.p.y + 14))); S.py = this.p.y; if (this.p.y - top < 1.5 + Math.max(0, -this.vel.y) * .012) { const up = top + .4 - this.p.y; if (up > 0) for (const p of [this.p, this.hip.p, this.chest.p]) p.y += up; if (S.dive && S.dk > .2 && S.t > .35) { S.done = true; this.events.push({ t: 'hero', v: this.vel.length() }); } else this.mount(true); }
   }
   mount(ground) {                       // back on the bike, on the ground or in mid air
-    const S = this.suit; if (!S) return; const keep = { boost: this.boost, air: this.air, takeP: this.takeP, airTop: this.airTop, takeoffY: this.takeoffY }, V = this.vel.clone(), P = this.p.clone(), dist = Math.hypot(P.x - S.from.x, P.z - S.from.z);
+    const S = this.suit; if (!S) return; if (ground) this.kicks = 0; const keep = { boost: this.boost, air: this.air, takeP: this.takeP, airTop: this.airTop, takeoffY: this.takeoffY }, V = this.vel.clone(), P = this.p.clone(), dist = Math.hypot(P.x - S.from.x, P.z - S.from.z);
     const J = ground && deck.on && deckTop(P.x, P.z, P.y) > -1e8; if (J) V.addScaledVector(deck.v, -1); if (ground) { surfNormal(P.x, P.z, P.y, 1.2, n_); const vn = -V.dot(n_), sp = V.addScaledVector(n_, vn).length(); this.reset(P.x, P.z, Math.atan2(-V.x, -V.z), clamp(sp * .96 + 4, J ? 4 : 20, 110), P.y + 1); if (J) for (const o of [this.vel, this.hip.v, this.chest.v]) o.addScaledVector(deck.v, 1); this.boost = keep.boost; this.events.push({ t: 'mount', v: vn, time: S.t, dist, drop: keep.airTop - P.y }); }
     else { this.reset(P.x, P.z, S.yaw, 0); const d = P.sub(this.p); this.p.add(d); this.hip.p.add(d); this.chest.p.add(d); q1.setFromAxisAngle(t1.set(0, 1, 0), S.yaw); this.q.copy(q1); for (const o of [this.vel, this.hip.v, this.chest.v]) o.copy(V); this.world(t1.copy(this.K.stand.h).sub(COM), this.hip.p); this.world(t1.set(0, this.K.stand.h.y + .34, 0).sub(COM), this.chest.p); Object.assign(this, keep); this.grounded = false; this.support = 0; for (const w of this.wheels) { w.on = false; w.N = 0; w.x = 0; w.spin = V.length() / w.d.r; } this.events.push({ t: 'remount', time: S.t, dist }); }
   }

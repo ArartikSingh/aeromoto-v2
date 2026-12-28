@@ -1,6 +1,6 @@
 // Sound: the songs of the worlds (SONGS) and real recordings only (sfx/, see CREDITS.md). Nothing is synthesised.
-const ONCE = ['land', 'smash', 'tinkle', 'whoosh', 'jet', 'bird', 'wing', 'wood', 'wreck', 'splash', 'bounce', 'chute', 'ignite', 'rev', 'hiss', 'cheer', 'boom', 'crash'];
-const GAP = { land: .3, splash: .4, wreck: 1, smash: .15, bird: .07, wing: .3, wood: .09, whoosh: .12, tinkle: .1, ignite: .5, rev: 1, hiss: .5, cheer: 2, crash: .4, boom: 3 };
+const ONCE = ['land', 'smash', 'tinkle', 'whoosh', 'jet', 'bird', 'wing', 'wood', 'wreck', 'splash', 'bounce', 'chute', 'ignite', 'rev', 'hiss', 'cheer', 'boom', 'crash', 'blow'];
+const GAP = { land: .3, splash: .4, wreck: 1, smash: .15, bird: .07, wing: .3, wood: .09, whoosh: .12, tinkle: .1, ignite: .5, rev: 1, hiss: .5, cheer: 2, crash: .4, blow: .25, boom: 3 };
 // Loops: length in seconds of one seamless turn (the files run on a little so any decoder delay is harmless); engines also carry the note they were recorded at.
 const LOOP = { eng1: [1.89456, 22], eng2: [.66422, 48], eng3: [.88277, 97], eng4: [.95671, 150], wind: [5.5], flap: [3.4], burn: [4.6], roll: [2.8], water: [4.2], squeal: [2.75], traffic: [12] };
 // Which song belongs to which world: file, loudness (they are mastered differently), how softly it comes in, where in the song it starts.

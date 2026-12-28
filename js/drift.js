@@ -5,7 +5,7 @@ import * as T from '../vendor/three.module.min.js';
 import { LITE, keepAlpha } from './shared.js';
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x, lerp = (a, b, t) => a + (b - a) * t, ease = (r, dt) => 1 - Math.exp(-r * dt), ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, wrap = x => Math.atan2(Math.sin(x), Math.cos(x));
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), E = new T.Euler(), t1 = v(), t2 = v();
-export const FLY = 5, LAND = 6, TOP = 80, WIDE = 1.10;       // seconds in the air, point of the road where the car comes down, top speed (m/s), the widest angle (radians)
+export const FLY = 5, LAND = 6, TOP = 98, WIDE = 1.10;       // seconds in the air, point of the road where the car comes down, top speed (m/s), the widest angle (radians)
 
 const swing = u => clamp(u / 33, 1.45, 2.45);        // how fast the road turns under a car that hangs out sideways (radians a second at a right angle)
 export class Drift {
@@ -18,7 +18,7 @@ export class Drift {
       // through the air: left and right choose where on the road you come down
       const L = this.aim(), u = clamp(this.t / FLY, 0, 1), z0 = 150, y0 = 34, g = 13, vy = (L.y - y0 + .5 * g * FLY * FLY) / FLY, k = this.t; this.dx = clamp(this.dx - this.str * 7 * dt, -7.5, 4.5); b.p.set(W.x + lerp(-3, L.x, ss(0, 1, u)) + this.dx, W.y + y0 + vy * k - .5 * g * k * k + .55, W.z + lerp(z0, L.z, u)); b.vel.set(0, vy - g * k, (L.z - z0) / FLY);
       this.build = clamp((this.t - .75) / 1.7, 0, 1); this.pitch = clamp(b.vel.y / 90, -.30, .26) * (1 - .6 * ss(FLY - .5, FLY, this.t)); this.roll = lerp(this.roll, this.str * .34 + Math.sin(this.t * 1.5) * .06 * (1 - u), ease(5, dt)); this.spin += 90 * dt; this.rpm = .95; this.load = 1; this.air = true;
-      if (u >= 1) { this.fly = false; this.cry = .6; this.sp = 62; this.vh = -8; this.t2 = 0; this.roll *= .3; b.events.push({ t: 'thud', v: 30 }); }
+      if (u >= 1) { this.fly = false; this.cry = .6; this.sp = 76; this.vh = -8; this.t2 = 0; this.roll *= .3; b.events.push({ t: 'thud', v: 30 }); }
       b.q.setFromEuler(E.set(this.pitch, 0, this.roll, 'YXZ')); return;
     }
     const q = W.q; this.t2 += dt; if (!W.find(b.p.x, b.p.z, b.p.y + 6, q, 6)) { W.last = clamp(Math.floor(this.s), 0, W.n - 2); return this.back(b); } const i = q.i; this.s = i + q.t; this.lat = q.lat;
@@ -43,8 +43,8 @@ export class Drift {
     if (!sl0 && !st && Math.abs(W.K[i]) < .004 && Math.abs(wrap(this.psi - road)) < .16) this.psi += wrap(road - this.psi) * ease(1.1, dt);        // hands off on a straight: it settles along the road
     this.psi = wrap(this.psi + turn * dt);
     // speed. Sideways the engine has to hold the angle too; the brake also goes backwards, slowly
-    const home = this.s > W.out - 26, top = home ? 56 : TOP + (bo ? 36 : 0), sl = this.slide, pull = gas * clamp((top - u) / 14, 0, 1) * (bo ? 52 : 25) * (sl ? .70 : 1); let f = pull + 1.6 * -ly * 8 - u * Math.sin(ang) * (sl ? .30 : .1) - (gas ? 0 : 1.5 + Math.abs(u) * .06) * Math.sign(u) - (u > top ? home ? 46 : 14 : 0) - hand * (u > 0 ? 7 : 0);
-    if (br > .05) f -= u > .5 ? br * 46 : u > -7 ? br * 9 : 0; if (!gas && !br && Math.abs(u) < 1) f = -u * 3; this.sp = clamp(u + f * dt, -8, 128);
+    const home = this.s > W.out - 26, top = home ? 56 : TOP + (bo ? 36 : 0), sl = this.slide, pull = gas * clamp((top - u) / 14, 0, 1) * (bo ? 60 : 32) * (sl ? .70 : 1); let f = pull + 1.6 * -ly * 8 - u * Math.sin(ang) * (sl ? .30 : .1) - (gas ? 0 : 1.5 + Math.abs(u) * .06) * Math.sign(u) - (u > top ? home ? 46 : 14 : 0) - hand * (u > 0 ? 7 : 0);
+    if (br > .05) f -= u > .5 ? br * 46 : u > -7 ? br * 9 : 0; if (!gas && !br && Math.abs(u) < 1) f = -u * 3; this.sp = clamp(u + f * dt, -8, 146);
     const fx = -Math.sin(this.psi), fz = -Math.cos(this.psi), way = Math.cos(wrap(this.psi - road)) < 0 ? -1 : 1; b.p.x += fx * this.sp * dt; b.p.z += fz * this.sp * dt; this.wrong = way < 0 && this.sp > 4 ? this.wrong + dt : 0;
     // the rails. Along them you scrape and lose speed, into them you lose the drift; the tail alone may kiss them
     if (W.find(b.p.x, b.p.z, b.p.y + 6, q, 8)) {

@@ -2,7 +2,7 @@
 // slides off the body, the seat and the ground. It lives next to the rider, so speed is wind and hard braking swings it forward.
 import * as T from '../vendor/three.module.min.js';
 import { U, patch, LITE } from './shared.js';
-import { height } from './terrain.js';
+import { surf } from './terrain.js';
 export const CAPES = ['Long', 'Short', 'Torn', 'None'], CUT = [1.16, .64, 1.16, 0];
 const W = LITE ? 9 : 13, H = LITE ? 11 : 17, N = W * H, v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const LOOK = { uC1: { value: new T.Color() }, uC2: { value: new T.Color() }, uCut: { value: 0 } };
@@ -64,7 +64,7 @@ export class Cape {
     const J = this.J, ends = (n, q, R) => [J[n].x - c.x, J[n].y - c.y, J[n].z - c.z, J[q].x - c.x, J[q].y - c.y, J[q].z - c.z, R * S].map(k => k / S); const caps = [ends('Neck', 'Pelvis', .180), ends('L_UpperArm', 'R_UpperArm', .128), ends('L_UpperArm', 'L_Forearm', .112), ends('R_UpperArm', 'R_Forearm', .112), ends('L_Forearm', 'L_Hand', .10), ends('R_Forearm', 'R_Hand', .10), ends('L_Thigh', 'L_Calf', .108), ends('R_Thigh', 'R_Calf', .108), ends('L_Calf', 'L_Foot', .088), ends('R_Calf', 'R_Foot', .088), ends('Head', 'Head', .185)];
     if (b.kind === 'bike' && !b.free && !b.crashed) { const q = r.now.q, at = (x, y, z) => v(x, y - .55, z).applyQuaternion(q).add(r.now.p).sub(O).sub(c); for (const [A, B, R] of [[at(0, .84, -.15), at(0, .88, .45), .125], [at(0, .88, .45), at(0, .98, .98), .10]]) caps.push([A.x, A.y, A.z, B.x, B.y, B.z, R * S].map(k => k / S)); }
     const armed = r.gear.armed && r.gear.sword.visible ? .042 : 0; if (armed) { const M = r.gear.sword.matrixWorld, [q0, q1] = r.gear.ends.map(e => e.clone().applyMatrix4(M)); caps.push([q0.x - c.x, q0.y - c.y, q0.z - c.z, c.x * 0 + (q0.x + (q1.x - q0.x) * .74) - c.x, (q0.y + (q1.y - q0.y) * .74) - c.y, (q0.z + (q1.z - q0.z) * .74) - c.z, .062 * S].map(k => k / S)); }
-    const X = this.x, B = this.b, UP = this.up, len = this.k, low = b.free || !b.grounded || b.crashed || s < 4 ? [] : null; let floor = -1e9; if (low && (b.grounded || b.free)) floor = (height(c.x + O.x + B.x * .5, c.z + O.z + B.z * .5) - O.y - c.y) / S + .03;
+    const X = this.x, B = this.b, UP = this.up, len = this.k, low = b.free || !b.grounded || b.crashed || s < 4 ? [] : null; let floor = -1e9; if (low && (b.grounded || b.free)) floor = (surf(c.x + O.x + B.x * .5, c.z + O.z + B.z * .5, b.p.y + .5) - O.y - c.y) / S + .03;
     for (let q = 0; q < steps; q++) {
       this.warm = Math.min(1, (this.warm || 0) + h * 4); const t = this.t + q * h, hh = h * h, keep = Math.exp(-h * 1.1);
       for (let j = 1; j < H; j++) for (let i = 0; i < W; i++) {
