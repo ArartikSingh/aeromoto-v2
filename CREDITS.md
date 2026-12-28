@@ -48,6 +48,23 @@ Used from others:
   - `sfx/plates.mp3` (bars and stalls): sdta004-plate-dish-fall-188924
   - `sfx/clang.mp3` (lamps and metal): metal-hit-10-193281
   - `sfx/pane.mp3` (stained glass and windows): glass-breaking-504033
+  - `sfx/slash1.mp3` (sword, light): hit-swing-sword-small-2-95566
+  - `sfx/slash2.mp3` (sword, swing): whoosh-bamboo-389752
+  - `sfx/slash3.mp3` (sword, heavy): epic-swish-346115
+  - `sfx/blade.mp3` (sword hits): sword-blade-slicing-flesh-352708
+  - `sfx/thud.mp3` (blows and arrows): flesh-impact-266316
+  - `sfx/unsheath.mp3` (sword drawn): super-long-unsheathing-sword-scrape-185436
+  - `sfx/twang.mp3` (bow released): leather-belt-snap-37008
+  - `sfx/draw.mp3` (bow drawn): leather_belt_squeak-90547
+  - `sfx/moan1.mp3` (the dead): zombie-groan-95051
+  - `sfx/moan2.mp3` (the dead): tiny-vicious-creature-2-68854
+  - `sfx/moan3.mp3` (the dead): tiny-vicious-creature-2-68854
+  - `sfx/snarl.mp3` (the dead): tiny-vicious-creature-2-68854
+  - `sfx/ouch.mp3` (the rider is hit): grunt1-68324
+  - `sfx/tick.mp3` (letters in the talk box): text-scroll-g4-180-openmpt-agogo-39617
+  - `sfx/chime.mp3` (an errand is done): chime-366446
+  - `sfx/magic.mp3` (colour comes back): healing-magic-2-378663
+  - `sfx/pickup.mp3` (something is taken): ting-sound-197759
   - `sfx/boom.mp3` (the last great blast): daviddumaisaudio-large-underwater-explosion-190270 layered with dragon-studio-large-underwater-explosion-454253
   - `sfx/crash.mp3` (worlds colliding): dragon-studio-underwater-explosion-386175
   - `sfx/traffic.mp3` (traffic between the colliding worlds), mixed from: timvenu-traffic-sound-426901, traffic-in-city-309236, car-horn-153261, car-horn-02-153260, car-honk-386166, double-car-honk-352443, car-crash-382137

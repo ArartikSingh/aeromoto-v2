@@ -1,7 +1,7 @@
 // Everything you ride through: hill mesh, grass, flowers, trees, turbines. All heights come from terrain.js.
 import { climb } from './climb.js';
 import * as T from '../vendor/three.module.min.js';
-import { U, SKY, patch, LITE, PRO, sendStrips, gfx, TEAR } from './shared.js';
+import { U, SKY, patch, WAYS, LITE, PRO, sendStrips, gfx, TEAR } from './shared.js';
 import { UNIVERSES } from './worlds.js';
 import { coast, shoreS, shoreP, shoreM } from './shore.js';
 import { GRADE, solid as height, swallowed, rampPart, wave, grown, lushAt, raw, farHeight, dirtPaint, treeAt, TREE_CELL, houseAt, HOUSE, lane, hash, noise, cityMask, sandAt, peakAt } from './terrain.js';
@@ -29,7 +29,7 @@ class Level {                                       // one scrolling height map;
     const ox = this.cx, oz = this.cz; this.cx = cx; this.cz = cz; if (ox === null || !sendStrips(this.t, N, 4, ox, oz, cx, cz)) this.t.needsUpdate = true;
   }
 }
-const HF = `uniform highp sampler2D uH; uniform vec4 uL; uniform vec2 uCell;   // uL: spacing, morph start, origin y
+const HF = WAYS + `uniform highp sampler2D uH; uniform vec4 uL; uniform vec2 uCell;   // uL: spacing, morph start, origin y
 float rK=1.;   // ramps rise out of the ground while the world grows back
 vec2 hf(ivec2 c){ vec4 t=texelFetch(uH,c&255,0); return vec2(t.r-(1.-rK)*t.b,t.g); }
 vec2 hb(vec2 p){ vec2 f=floor(p); ivec2 i=ivec2(f); p-=f; return mix(mix(hf(i),hf(i+ivec2(1,0)),p.x),mix(hf(i+ivec2(0,1)),hf(i+ivec2(1,1)),p.x),p.y); }`;
@@ -48,7 +48,7 @@ const SPOT = `vec2 rq=(fract(aR.xy-uOff)-.5)*uTile; float be=uTile*.5-max(abs(rq
 const TALL = `vec4 cl=texture2D(uNoise,vW/64.); float own=fract(aR.x*91.7+aR.y*37.3),gone=uGeo.w*clamp(.30+.68*own-.16*(cl.g-.5),.2,.98),born=uGeo.z*(.30+.70*fract(own*13.7)); float fade=(1.-smoothstep(gone*.86,gone,di))*smoothstep(born*.8,born+.01,di)*smoothstep(0.,uTile*.11,be);          /* every blade ends at a distance of its own, so the grass thins out and never stops at a line */
          
           vec4 bio=bioAt(uCW+rel); float ht=uGeo.y*(1.-smoothstep(.41,.47,edgeOf(max(bio.g,max(bio.b,0.)),edgeJ(vW))+(aR.w-.5)*.03))*(1.-rockAt(hd.x-uL.z-uGY-.19*rel.y-bio.a-asleep(uCW+rel),1.-gn.y+.004,vW))*(.45+.75*aR.z)*(.55+.95*cl.r)*(1.-smoothstep(.12,.46,abs(hd.y)+(aR.w-.5)*.2))*step(abs(hf(ivec2(floor(gp+.5))).y)*gw,.6)*fade; if(cM>.5) ht*=smoothstep(-128.,-152.,cS)*(1.+.7*smoothstep(-240.,-160.,cS));
-          if(uQ.w>0.) ht*=(1.-gulp(rel))*(1.-.86*scorch(rel))*(1.-.92*fissure(rel)); vec2 place=uCW+rel; if(gw<1.) ht*=(1.-smoothstep(.10,.55,blissPath(place)*(1.-gw)))*mix(1.,mix(.40,1.,smoothstep(90.,900.,distance(place,uGW.xy))),uGW.z*(1.-gw));
+          if(uQ.w>0.) ht*=(1.-gulp(rel))*(1.-.86*scorch(rel))*(1.-.92*fissure(rel)); vec2 place=uCW+rel; if(gw<1.) ht*=(1.-smoothstep(.10,.55,blissPath(place)*(1.-gw)))*mix(1.,mix(.40,1.,smoothstep(90.,900.,distance(place,uGW.xy))),uGW.z*(1.-gw)); if(gw<.5){ vec4 wa=wildAt(rel); if(wa.w>-.5) ht*=smoothstep(-.10,.75,wa.x+(cl.b-.5)*.9)*smoothstep(-.4,.2,wa.y)*smoothstep(-.4,.3,wa.z)*mix(wa.w>2.5?1.15:.46,1.,smoothstep(2.,6.,min(wa.x,wa.y))*.35); }
           if(gw>.5 && abs(place.x)<75. && place.y<160. && place.y>-2010.) ht*=smoothstep(5.4,5.68,abs(place.x-summitX(place.y)));
           `;
 const GUST = `float gust=smoothstep(.35,.75,texture2D(uNoise,vW/128.-uBlow*.055).r); `;
@@ -101,7 +101,7 @@ export class Ground {
           vec2 seaRel=transformed.xz+modelMatrix[3].xz-uCam.xz;
           if(vDirt<-.19&&dot(seaRel,seaRel)<422500.)transformed.y+=seaMotion(uCW+seaRel,-vDirt,length(seaRel)).x;
           vAlt=transformed.y-uGY-.19*(transformed.z+modelMatrix[3].z-uCam.z);`,
-        fhead: 'uniform vec4 uBike; varying vec2 vW,vPt; varying float vDirt,vSl,vAlt; uniform sampler2D uLights;' + GRASSCOL + TEAR,
+        fhead: 'uniform vec4 uBike; varying vec2 vW,vPt; varying float vDirt,vSl,vAlt; uniform sampler2D uLights;' + WAYS + GRASSCOL + TEAR,
         color: `float rd=length(vRel.xz); ${LITE ? '' : 'if(rd>6000.) discard;'} vec4 bio=bioAt(uCW+vRel.xz); float ej=edgeJ(vW),sand=smoothstep(.44,.54,edgeOf(bio.g,ej)),snow=smoothstep(.44,.54,edgeOf(max(bio.b,0.),ej)),bare=max(sand,snow); float pv0=vPt.x/max(vPt.y,.01),rmp=step(.7,vPt.y)*step(abs(pv0-2.5),.45)*(uWave<1e6?step(.5,grown(uCW+vRel.xz)):1.),sea=smoothstep(.05,.30,-vDirt)*(1.-rmp),rod=smoothstep(.75,1.05,vDirt)*(1.-rmp);
           vec4 n1=texture2D(uNoise,vW/8.),n2=texture2D(uNoise,vW/32.); vec3 gr=grassTone(vW)*mix(.66,1.05,smoothstep(10.,150.,rd))*(.71+.46*n1.b+.15*n2.r); vec3 di=mix(vec3(.215,.104,.044),vec3(.330,.176,.080),smoothstep(.45,.55,n1.r*.6+n2.g*.5));
           float fd=smoothstep(28.,70.,rd)*smoothstep(1500.,500.,rd); vec2 tq=vW/vec2(9.,21.),ti=floor(tq),tf=(fract(tq)-.5)*vec2(1.,-1.); vec2 th=fract(sin(vec2(dot(mod(ti,512.),vec2(12.98,78.2)),dot(mod(ti,512.),vec2(39.3,11.1))))*43758.5); tf-=(th-.5)*.45; float tk=min(abs(tf.x),min(abs(tf.x-tf.y*.62-.05),abs(tf.x+tf.y*.62+.05))); float tuft=step(tk,.030)*step(-.16,tf.y)*step(tf.y,.20)*step(.42,th.x); gr=mix(gr,gr*.42,tuft*fd*(1.-bare));
@@ -160,6 +160,17 @@ export class Ground {
           diffuseColor.rgb=mix(diffuseColor.rgb,pt*.54,rmp);
           float shore=smoothstep(.02,.10,-vDirt)*(1.-sea)*(1.-rmp); diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.37,.205,.095),gr,ck),shore);
           float gw=1.; if(uWave<1e6){ gw=grown(place); float gl=max(gw,fields(place)); vec3 bt=blissTone(place,rd)*mix(.66,1.05,smoothstep(10.,150.,rd))*mix(vec3(1.),CLOUDY,cloudShade(place,rd)); gr=mix(bt,gr,gl); diffuseColor.rgb=mix(bt,diffuseColor.rgb,gl); sea*=gl; rmp*=gw; rod*=gl*(1.-ck); dm*=gw; sand*=gw; snow*=gw; bare*=gw; }
+          // streets, squares, trodden yards and water in the villages and ruins of the green world
+          if(uWilN>.5){ vec4 wa=wildAt(vRel.xz); if(wa.w>-.5&&uWave<1e6){ float awk=1.-grown(uCW+vRel.xz),jg=(n1.g-.5)*1.1+(n2.r-.5)*.9,aa=clamp(rd*.004,.10,3.),fn=smoothstep(150.,40.,rd); vec3 bs=diffuseColor.rgb;
+            float yard=(1.-smoothstep(.2,2.6,wa.y+jg*1.6))*(1.-.45*step(2.5,wa.w)); vec3 er=mix(vec3(.205,.128,.066),vec3(.33,.225,.120),n1.r*.6+n2.g*.4); bs=mix(bs,er,yard*.80*awk);
+            float st=smoothstep(.12+aa,.12-aa,wa.x+jg*(wa.w<.5||wa.w>1.5&&wa.w<2.5?.42:1.)); vec2 cq=wa.w<.5?vW/vec2(.62,.50):wa.w<2.5?vW/vec2(1.5,1.1):vW/vec2(3.4,2.6); cq.x+=.5*mod(floor(cq.y),2.); vec2 ci=floor(cq),cf=abs(fract(cq)-.5); float ch=fract(sin(dot(mod(ci,512.),vec2(12.98,78.2)))*43758.5),gp=max(smoothstep(.36,.47,cf.x),smoothstep(.34,.46,cf.y)); vec3 pvm;
+            if(wa.w<.5) pvm=mix(vec3(.40,.31,.21),mix(vec3(.29,.215,.145),vec3(.53,.42,.29),ch),fn)*(.78+.42*n2.g)*(1.-.62*gp*fn);
+            else if(wa.w<1.5) pvm=er*1.42*(.86+.3*n1.b)*(1.-.20*smoothstep(.42,.30,abs(abs(wa.x+2.6)-.9)));
+            else if(wa.w<2.5) pvm=mix(vec3(.55,.51,.44),mix(vec3(.44,.40,.35),vec3(.68,.63,.54),ch),fn)*(.80+.36*n2.g)*(1.-.66*gp*fn);
+            else { pvm=mix(vec3(.30,.31,.28),mix(vec3(.22,.235,.215),vec3(.38,.385,.35),ch),fn)*(.76+.44*n2.g)*(1.-.75*gp*fn); pvm=mix(pvm,gr*.72,smoothstep(.46,.60,n1.g*.5+n2.r*.5+.12*gp)*.85); }
+            pvm=mix(pvm,pvm*1.16+.02,smoothstep(.25,.0,abs(wa.x+.55))*fn*(wa.w>1.5?1.:.4)); bs=mix(bs,pvm,st*awk);
+            float wt=smoothstep(.1+aa,.1-aa,wa.z+jg*.5),bank=smoothstep(2.2,.2,wa.z+jg)*(1.-wt); bs=mix(bs,er*vec3(.62,.66,.60),bank*.7*awk); vec3 wc=mix(vec3(.035,.200,.190),vec3(.055,.33,.33),smoothstep(-5.5,-.5,wa.z)); float gl0=texture2D(uNoise,vW/13.+uT*vec2(.021,.035)).g*.5+texture2D(uNoise,vW/5.1-uT*vec2(.043,.026)).g*.5; wc+=vec3(.30,.44,.44)*smoothstep(.50,.78,gl0)*.26+vec3(.35,.42,.40)*smoothstep(.55,.05,abs(wa.z+.5))*smoothstep(.36,.66,gl0)*.55; bs=mix(bs,wc,wt*awk);
+            diffuseColor.rgb=bs; rod=max(rod,awk*max(max(st,wt),max(yard*.85,bank*.7))); } }
           vec4 qk=uQ.w>0.?tear(vRel.xz):vec4(0.); if(qk.z+qk.w+qk.x>.001){ float in0=step(.0005,qk.x),dark=max(max(in0,qk.w),qk.z*.86); vec3 ash=mix(vec3(.030,.022,.034),vec3(.115,.082,.092),n1.b*.6+n2.r*.4)*(.7+.6*n1.r); float ly2=vAlt/7.+n2.g*1.6,lh2=fract(sin(floor(ly2)*12.98)*43758.5); vec3 wall=mix(vec3(.10,.050,.045),vec3(.24,.12,.085),lh2)*(.66+.6*n1.b); wall*=1.-.6*step(fract(ly2),.09); ash=mix(ash,wall,in0*step(vSl,.93)); rmp*=1.-max(max(in0,qk.w),smoothstep(.12,.5,qk.z)); diffuseColor.rgb=mix(diffuseColor.rgb,ash,dark); gr=mix(gr,ash,dark); bare=max(bare,dark); sea*=1.-dark; rod*=1.-dark; }`,
         light: `float sh=dot(reflectedLight.directDiffuse,vec3(.333))/max(dot(diffuseColor.rgb,vec3(.333)),1e-3); vec3 vd=normalize(vRel); outgoingLight+=diffuseColor.rgb*vec3(.35,1.05,.40)*sh*(1.-dm)*(1.-sea)*(1.-bare)*pow(max(dot(vd,uSun),0.),3.)*.30; outgoingLight=trueHue(outgoingLight,gr,(.58-.34*bare)*(1.-dm)*(1.-rmp)*(1.-rod)*(1.-sea)); outgoingLight+=rmp*pt*(.14+.45*uNight);
           // Roof and street detail below the aerial approach. A filtered
@@ -229,7 +240,7 @@ export class Ground {
     const u = { ...this.levelUniforms(0), uTile: { value: 2 * R }, uOff: { value: new T.Vector2() }, uGeo: { value: new T.Vector4(0, 0, 0, R) }, uF: { value: tex } };
     const m = patch(new T.MeshLambertMaterial({ side: T.DoubleSide }), { key: 'flower', uniforms: u, vhead: HF + 'attribute vec4 aR; uniform float uTile; uniform vec2 uOff,uWind; uniform vec4 uGeo; varying vec2 vUv2; varying float vK;',
       normal: `vec3 objectNormal=vec3(0.,1.,0.); vec2 rel=(fract(aR.xy-uOff)-.5)*uTile; vec2 wp=uCam.xz+rel; float gw=1.; if(uWave<1e6) rK=gw=grown(uCW+rel); vec2 hd=hb(wp/uL.x+uCell); hd.y*=gw; float cS=coS(uCW+rel),cM=cS>-uCo2.y?coM(cS)*(1.-gw):0.; if(cM>0.) hd.x=mix(hd.x,.19*(uCW.y+rel.y)+coP(cS),cM); vec2 w2=wp+uOrg.xz; vec4 cl=texture2D(uNoise,w2/128.); vec4 cg=texture2D(uNoise,w2/70.-uBlow*.055);`,
-      begin: `vec2 fp=wp/uL.x+uCell; float fu=1.-normalize(vec3(hb(fp-vec2(1.,0.)).x-hb(fp+vec2(1.,0.)).x,2.*uL.x,hb(fp-vec2(0.,1.)).x-hb(fp+vec2(0.,1.)).x)).y; float on=step(rockAt(hd.x-uL.z-uGY-.19*rel.y-bioAt(uCW+rel).a-asleep(uCW+rel),fu+.006,w2),.2)*step(mix(.40,.56,gw),cl.r+aR.z*.12)*step(abs(hd.y),.02)*step(abs(hf(ivec2(floor(fp+.5))).y)*gw,.1)*step(max(bioAt(uCW+rel).g,bioAt(uCW+rel).b),.34)*(1.-smoothstep(uGeo.w*.75,uGeo.w,length(rel)))*(gw<1.?step(blissPath(uCW+rel),.04)*(cM>.5?step(cS,-172.):1.):1.); vK=step(.5,texture2D(uNoise,w2/256.).g+aR.w*.2-.1); if(uQ.w>0.) on*=(1.-gulp(rel))*step(scorch(rel),.35); float sz=(.036+.030*aR.z)*on*(1.+length(rel)*.018); vUv2=vec2((uv.x+vK)*.5,uv.y);
+      begin: `vec2 fp=wp/uL.x+uCell; float fu=1.-normalize(vec3(hb(fp-vec2(1.,0.)).x-hb(fp+vec2(1.,0.)).x,2.*uL.x,hb(fp-vec2(0.,1.)).x-hb(fp+vec2(0.,1.)).x)).y; float on=step(rockAt(hd.x-uL.z-uGY-.19*rel.y-bioAt(uCW+rel).a-asleep(uCW+rel),fu+.006,w2),.2)*step(mix(.40,.56,gw),cl.r+aR.z*.12)*step(abs(hd.y),.02)*step(abs(hf(ivec2(floor(fp+.5))).y)*gw,.1)*step(max(bioAt(uCW+rel).g,bioAt(uCW+rel).b),.34)*(1.-smoothstep(uGeo.w*.75,uGeo.w,length(rel)))*(gw<1.?step(blissPath(uCW+rel),.04)*(cM>.5?step(cS,-172.):1.):1.); if(gw<.5){ vec4 wa=wildAt(rel); if(wa.w>-.5) on*=step(.8,wa.x)*step(.3,wa.y)*step(.6,wa.z); } vK=step(.5,texture2D(uNoise,w2/256.).g+aR.w*.2-.1); if(uQ.w>0.) on*=(1.-gulp(rel))*step(scorch(rel),.35); float sz=(.036+.030*aR.z)*on*(1.+length(rel)*.018); vUv2=vec2((uv.x+vK)*.5,uv.y);
         vec3 tc=normalize(vec3(-rel.x,1.6*length(rel)+.6,-rel.y)); vec3 rx=normalize(cross(vec3(0.,1.,0.),tc)),uy=cross(tc,rx); vec3 transformed=vec3(uCam.x+rel.x,hd.x-uL.z+.26+.30*aR.w,uCam.z+rel.y)+(rx*position.x+uy*position.y)*sz; transformed.xz+=uWind*(.04+.24*cg.r+.03*sin(uT*4.+aR.x*30.));`,
       fhead: 'varying vec2 vUv2; varying float vK; uniform sampler2D uF; uniform vec3 uBloom;', color: 'vec4 ft=texture2D(uF,vUv2); if(ft.a<.45) discard; diffuseColor.rgb=mix(ft.rgb,uBloom*(.55+.6*ft.g),clamp((ft.r-ft.g)*2.2,0.,1.)*smoothstep(.10,.20,ft.b));' });
     const me = new T.Mesh(g, m); me.frustumCulled = false; me.receiveShadow = true; me.u = u; me.lvl = 0; me.R = R; me.max = n; this.scene.add(me); this.grass.push(me);

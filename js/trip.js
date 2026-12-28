@@ -2,7 +2,7 @@
 // a black hole, and down out of the sky of a green world. Every place runs on into the next: nothing is ever cut.
 import * as T from '../vendor/three.module.min.js';
 import { U, LITE, sendCoast } from './shared.js';
-import { realm, wave, grown, height, surf, solid, seaAt, citiesNear, cityMask, raw, setHill, knoll, peakAt, biome, towerAt, dreamsNear, layCoast, inland } from './terrain.js';
+import { realm, wave, grown, height, surf, solid, seaAt, citiesNear, cityMask, raw, setHill, knoll, peakAt, biome, towerAt, dreamsNear, layCoast, inland, townAhead } from './terrain.js';
 import { noCoast, coast, shoreS } from './shore.js';
 import { fireNoise } from './boom.js';
 import { CRUISE } from './bike.js';
@@ -94,11 +94,14 @@ class Down {
     }
   }
 }
-class Walk {
+export class Walk {
+  static walls = null; static at = v();          // what he cannot walk through: set by the story (saga.js)
   constructor(b, x, z, yaw) { this.kind = 'foot'; Object.assign(this, { yaw, sp: 0, ph: 0, turn: 0, push: 0, vy: 0, airK: 0, jump: false, was: 0, t: 0, cy: yaw, cp: -.13, lt: 9, seen: false, fp: false, look: v(-Math.sin(yaw), 0, -Math.cos(yaw)) }); b.p.set(x, surf(x, z, b.p.y) + .55, z); b.vel.set(0, 0, 0); b.q.setFromAxisAngle(UP, yaw); still(b); }
   move(dt, b) {
     this.t += dt; const I = b.input, fy = clamp(I.fy || 0, -1, 1), fx = clamp(I.fx || 0, -1, 1), run = I.boost ? 1 : 0, s0 = this.sp;
-    if (this.fp) {          // through his own eyes: forward is where he faces, left and right turn him
+    const V = this.mv; if (V) {          // a blow, a duck or an aimed bow leads his feet (fight.js)
+      this.yaw += wrap(V.yaw - this.yaw) * ease(V.k || 20, dt); this.sp = lerp(this.sp, V.sp, ease(16, dt)); this.turn = lerp(this.turn, 0, ease(8, dt)); this.spin = 0; this.lt = 0; if (this.fp) this.cy = this.yaw;
+    } else if (this.fp) {          // through his own eyes: forward is where he faces, left and right turn him
       const want = fy > 0 ? fy * (run ? 7 : 1.9) : fy * 1.1; this.sp = lerp(this.sp, want, ease(want > this.sp ? 3.2 : 6, dt)); this.turn = lerp(this.turn, fx, ease(7, dt)); this.yaw -= this.turn * (2.5 - .10 * Math.abs(this.sp)) * dt; this.cy = this.yaw;
     } else {                // seen from behind: he goes where the stick points, as seen on the screen. The stick alone is always a walk, however far you push it; only nitro makes him sprint
       const m = Math.min(1, Math.hypot(fx, fy)), on = m > .08, d = on ? wrap(this.cy - Math.atan2(fx, fy) - this.yaw) : 0, a = Math.abs(d), face = 1 - .8 * ss(.7, 2.2, a), want = !on ? 0 : (run && m > .4 ? 7 : Math.min(1, m / .8) * 1.85) * face;
@@ -107,7 +110,7 @@ class Walk {
       this.lt += dt; if (this.lt > 1.1 && this.sp > .6) { const e = wrap(this.yaw - this.cy); if (Math.abs(e) < 2.3) this.cy += clamp(e * .8, -.40, .40) * clamp(this.lt - 1.1, 0, 1) * (1 - ss(1.5, 2.3, Math.abs(e))) * dt; this.cp = lerp(this.cp, -.13, ease(.6 * clamp(this.lt - 2, 0, 1), dt)); }
     }
     this.look.set(-Math.sin(this.cy), 0, -Math.cos(this.cy)); this.push = lerp(this.push, clamp((this.sp - s0) / Math.max(dt, .001) * .08, -.8, 1), ease(9, dt));
-    const fX = -Math.sin(this.yaw), fZ = -Math.cos(this.yaw); let nx = b.p.x + fX * this.sp * dt, nz = b.p.z + fZ * this.sp * dt; const wall = (x, z) => { const T1 = towerAt(x + fX * .5 * Math.sign(this.sp), z + fZ * .5 * Math.sign(this.sp), b.p.y); return T1 && b.p.y < T1.roof || wave.spire && wave.r < 0 && !(climb.on && climb.top(x, z, b.p.y) > -1e8) && Math.hypot(x - wave.spire.x, z - wave.spire.z) < REACH - 200 || seaAt(x + fX * 1.2 * Math.sign(this.sp), z + fZ * 1.2 * Math.sign(this.sp)) > .3; }; if (wall(nx, nz)) { if (!wall(nx, b.p.z)) nz = b.p.z; else if (!wall(b.p.x, nz)) nx = b.p.x; else { nx = b.p.x; nz = b.p.z; this.sp *= .5; } }
+    const fX = -Math.sin(this.yaw), fZ = -Math.cos(this.yaw); let nx = b.p.x + (V ? V.x : fX * this.sp) * dt, nz = b.p.z + (V ? V.z : fZ * this.sp) * dt; if (Walk.walls) { const q = Walk.at; q.set(nx, b.p.y - .55, nz); if (Walk.walls(q, .36, 1.75)) { nx = q.x; nz = q.z; } } const wall = (x, z) => { const T1 = towerAt(x + fX * .5 * Math.sign(this.sp), z + fZ * .5 * Math.sign(this.sp), b.p.y); return T1 && b.p.y < T1.roof || wave.spire && wave.r < 0 && !(climb.on && climb.top(x, z, b.p.y) > -1e8) && Math.hypot(x - wave.spire.x, z - wave.spire.z) < REACH - 200 || seaAt(x + fX * 1.2 * Math.sign(this.sp), z + fZ * 1.2 * Math.sign(this.sp)) > .3; }; if (wall(nx, nz)) { if (!wall(nx, b.p.z)) nz = b.p.z; else if (!wall(b.p.x, nz)) nx = b.p.x; else { nx = b.p.x; nz = b.p.z; this.sp *= .5; } }
     b.p.x = nx; b.p.z = nz; const g = surf(nx, nz, b.p.y) + .55; if (I.preload && !this.jump && !this.was) { this.jump = true; this.vy = 6.4; b.events.push({ t: 'hop' }); } this.was = I.preload;
     if (this.jump) { this.vy -= 13 * dt; b.p.y += this.vy * dt; if (b.p.y <= g) { b.p.y = g; this.jump = false; b.events.push({ t: 'step', k: 1.6 }); } } else b.p.y = lerp(b.p.y, g, ease(26, dt)); this.airK = lerp(this.airK, this.jump ? 1 : 0, ease(10, dt));
     const p0 = this.ph, a = Math.abs(this.sp); this.ph += dt * (a > .05 ? 6.28318 * a / b.moves.stride(a) : 0) * Math.sign(this.sp || 1); if (!this.jump && Math.floor(this.ph / Math.PI) !== Math.floor(p0 / Math.PI)) b.events.push({ t: 'step', k: .4 + a * .08 });
@@ -274,7 +277,7 @@ export class Trip {
   seek(ms) {
     if (!this.hunt) { setHill(null); this.hunt = { i: 0, best: null }; } const H = this.hunt, f = this.from || { x: 0, z: -20 }, T1 = performance.now(); return raw(() => { let best = H.best; for (; H.i < 260 && performance.now() - T1 < ms; H.i++) { const i = H.i; const a = i * 2.39996, d = 900 + 38 * i, x = f.x + Math.sin(a) * d, z = f.z - 5200 + Math.cos(a) * d * .8, B = biome(x, z); if (z > f.z + 2000 || seaAt(x, z) > .02 || cityMask(x, z) > .001 || B.sand > .1 || B.snow > .1 || peakAt(x, z).h > 30) continue;
       const h = (X, Z) => solid(x + X, z + Z) - .19 * Z - solid(x, z) + knoll(X, -Z) - knoll(0, 0); let s = 0; s += clamp(h(38, -6), 0, 9) * .5 - clamp(Math.abs(h(38, -6) - 5) - 3, 0, 20) * .4; s -= Math.max(0, h(-14, -40) + 1) * .7 + Math.max(0, h(6, -110) + 3) * .35 + Math.max(0, h(-50, -260) + 6) * .16; s -= Math.max(0, Math.abs(h(-8, 14)) - 2) * .5; let crest = -9; for (const d of [30, 60, 100, 160, 260, 400, 620, 900, 1300]) for (const e of [-.42, -.24, 0]) crest = Math.max(crest, (h(d * e, -d) - .19 * d - 3) / d); s -= Math.max(0, crest + .17) * 60; { const X = x - Math.sin(.235) * 6900, Z = z - Math.cos(.235) * 6900; let wet = 0; for (let k = 0; k < 13; k++) { const q = k * 2.39996, r = k ? 700 + 125 * k : 0; wet += seaAt(X + Math.sin(q) * r, Z + Math.cos(q) * r) > .05; } s -= wet * .7 + peakAt(X, Z).h / 60; }      // rising gently to the right, falling away in front
-      if (s < (best?.s ?? -1e9) - 3) continue; let sea = 0, wood = 0, n = 0; for (let k = 2; k < 8; k++) for (let j = -3; j <= 3; j++) { const X = x + j * 700 - 160 * k, Z = z - k * 850, q = biome(X, Z); sea += seaAt(X, Z) > .3; wood += q.wood > .4; s -= (q.sand > .4 || q.snow > .4) * .12; n++; } s += 2.2 * Math.min(1, sea / n / .14) - 7 * Math.max(0, sea / n - .30) + 1.8 * Math.min(1, wood / n / .20) - Math.hypot(x - f.x, z - f.z) / 9000; if (!best || s > best.s) best = { s, x, z, c: null, yaw: 0 }; } H.best = best; return H.i >= 260; });
+      if (s < (best?.s ?? -1e9) - 9) continue; let sea = 0, wood = 0, n = 0; for (let k = 2; k < 8; k++) for (let j = -3; j <= 3; j++) { const X = x + j * 700 - 160 * k, Z = z - k * 850, q = biome(X, Z); sea += seaAt(X, Z) > .3; wood += q.wood > .4; s -= (q.sand > .4 || q.snow > .4) * .12; n++; } s += 2.2 * Math.min(1, sea / n / .14) - 7 * Math.max(0, sea / n - .30) + 1.8 * Math.min(1, wood / n / .20) + 7 * townAhead(x, z) - Math.hypot(x - f.x, z - f.z) / 9000; if (!best || s > best.s) best = { s, x, z, c: null, yaw: 0 }; } H.best = best; return H.i >= 260; });
   }
   choose() {
     while (!this.seek(1e9)); const f = this.from || { x: 0, z: -20 }, S = this.spot = this.hunt.best || { x: f.x, z: f.z - 200, c: null, yaw: 0 }; this.hunt = null; setHill({ x: S.x, z: S.z }); const a = .235, D = 6900; S.tower = { x: S.x - Math.sin(a) * D, z: S.z - Math.cos(a) * D }; { let q = 5; const R = () => (q = q * 16807 % 2147483647) / 2147483647; this.h.earth().far.foot = S.tower; this.h.earth().far.bank = CLOUD.map(([l, u, b, w]) => ({ x: S.tower.x - l * Math.cos(a) - b * Math.sin(a), z: S.tower.z + l * Math.sin(a) - b * Math.cos(a), y: u, w, t: [1, 3, 5, 7][R() * 4 | 0], f: R() < .5 ? -1 : 1 })); }

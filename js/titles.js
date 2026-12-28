@@ -1,5 +1,28 @@
 // One timeline per letter. The last letter settles by 650 ms.
 const motions = {
+  haunt: ['#a8e66a',`
+    0%{transform:translateY(1.2em) rotate(calc(var(--dir)*24deg));clip-path:inset(0 0 100% 0)}
+    14%{transform:translateY(.36em) rotate(calc(var(--dir)*-11deg));clip-path:inset(-30% -30% 34% -30%)}
+    20%{transform:translateY(.42em) rotate(calc(var(--dir)*7deg));clip-path:inset(-30% -30% 40% -30%)}
+    30%,72%{transform:rotate(calc(var(--dir)*2.4deg));clip-path:inset(-30%)}
+    51%{transform:translateY(.03em) rotate(calc(var(--dir)*-2.4deg));clip-path:inset(-30%)}
+    100%{transform:translateY(1.3em) rotate(calc(var(--dir)*-18deg));clip-path:inset(0 0 100% 0)}`],
+  home: ['#ffd84a',`
+    0%{transform:translateY(-1.4em) scale(.4);opacity:0}
+    12%{transform:translateY(.10em) scale(1.12,.86);opacity:1}
+    18%{transform:translateY(-.12em) scale(.96,1.07)}
+    25%,78%{transform:none;opacity:1}
+    86%{transform:translateY(.05em) scale(1.06,.92);opacity:1}
+    100%{transform:translateY(-1.5em) scale(.6);opacity:0}`],
+  old: ['#8fe8a4',`
+    0%{transform:scaleY(0) skewX(-18deg);transform-origin:50% 100%;opacity:0}
+    16%{transform:scaleY(1.16) skewX(9deg);transform-origin:50% 100%;opacity:1}
+    26%,76%{transform:none;transform-origin:50% 100%;opacity:1}
+    100%{transform:scaleY(.1) skewX(22deg);transform-origin:50% 100%;opacity:0}`],
+  grey: ['#f2f4f8',`
+    0%{filter:blur(.24em);opacity:0;transform:scale(1.24)}
+    26%,72%{filter:blur(0);opacity:1;transform:none}
+    100%{filter:blur(.30em);opacity:0;transform:scale(.90)}`],
   desert: ['#ffcc61',`
     0%{transform:translate(-5em,var(--drift)) skewX(-55deg) scaleX(2);opacity:0}
     12%{transform:translate(.17em,-.06em) skewX(18deg);opacity:1}

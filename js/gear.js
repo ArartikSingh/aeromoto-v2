@@ -305,10 +305,10 @@ vec3 textile(vec3 col,vec3 p,float arm,float al){
 }
 `;
 export const GEAR = {
-  vhead: 'attribute float aAO; varying float vGearAO; attribute vec3 aS,aP0; varying vec3 vP0,vS;', begin: 'vec3 transformed=position; vP0=aP0; vS=aS; vGearAO=aAO;',
-  fhead: 'varying float vGearAO; varying vec3 vP0,vS; float gR=.35,gM=0.,gG=1.,gE=0.;' + JERSEY,
+  vhead: 'attribute float aAO; varying float vGearAO; attribute vec3 aS,aP0; varying vec3 vP0,vS; varying float vHeld;', begin: 'vec3 transformed=position; vP0=aP0; vS=aS; vGearAO=aAO;\n#ifdef USE_SKINNING\nvHeld=0.;\n#else\nvHeld=1.;\n#endif\n',
+  fhead: 'varying float vGearAO,vHeld; varying vec3 vP0,vS; float gR=.35,gM=0.,gG=1.,gE=0.;' + JERSEY,
   color: `
-  if(uMe>.5&&(length((vP0-vec3(0.,1.66,.02))*vec3(1.,.9,1.))<.26||(vP0.y>(uMe>1.5?-1.:1.02)&&abs(vP0.x)<(uMe>1.5?.30:.42)))) discard;
+  if(uMe>.5&&vHeld<.5&&(length((vP0-vec3(0.,1.66,.02))*vec3(1.,.9,1.))<.26||(vP0.y>(uMe>1.5?-1.:1.02)&&abs(vP0.x)<(uMe>1.5?.30:.42)))) discard;
   float sl=floor(vS.x+.5); vec2 q=vS.yz; vec3 p=vP0,h=p-vec3(0.,1.668,.028),k1=vec3(.028,.027,.040),wh=vec3(.88),c=k1; float a=abs(h.x),e=max(abs(q.x),abs(q.y));
   if(sl>23.5){
     vec2 metalUV=vec2(p.x+.51*p.z,p.y-.36*p.z);

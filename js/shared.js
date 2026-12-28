@@ -14,7 +14,7 @@ export const U = {
   uCloudy: { value: 0 }, uShade: { value: 1 }, uFo: { value: Array.from({ length: 4 }, () => new T.Vector4(1e6, 1e6, 1, 0)) }, uFoR: { value: new T.Vector4(1, 1, 1, 1) }, uGiant: { value: new T.Vector4(0, 0, 0, 0) }, uWet: { value: 0 }, uRainK: { value: 0 }, uDustK: { value: 0 }, uBolt: { value: 0 }, uBoltD: { value: new T.Vector3(0, 0, -1) }, uBow: { value: 0 }, uBlow: { value: new T.Vector2() }, uQ: { value: new T.Vector4(0, 0, 1, 0) }, uQ2: { value: new T.Vector4(0, 0, 1, 1) }, uQf: { value: 0 }, uQs: { value: [...Array(8)].map(() => new T.Vector4()) }, uQh: { value: [...Array(8)].map(() => new T.Vector2()) },
   uSee: { value: new T.Vector4(0, 0, 0, 0) },       // far camera: from the lens to the rider, and how far that view has set in (trees in between open up)
   uA: { value: new T.Color(0, .7, 1) }, uB: { value: new T.Color(1, 0, .4) }, uC: { value: new T.Color(1, .8, 0) }, uGl1: { value: new T.Color() }, uGl2: { value: new T.Color() }, uW1: { value: new T.Color() }, uW2: { value: new T.Color() }, uW3: { value: new T.Color() }, uRoof: { value: new T.Color() }, uRock: { value: new T.Color() }, uBloom: { value: new T.Color() }, uDeck: { value: 0 }, uStyle: { value: 0 }, uWave: { value: 1e9 }, uGW: { value: new T.Vector3() }, uWC: { value: new T.Vector2() },
-  uCo: { value: new T.Vector4(0, 0, 1, 0) }, uCo2: { value: new T.Vector2(0, 850) }, uLev: { value: new T.Vector4() }, uLevP: { value: new T.Vector3() }, uKr: { value: new T.Vector4(0, 0, 200, 0) },
+  uWilA: { value: Array.from({ length: 4 }, () => new T.Vector4(0, 0, 0, 0)) }, uWilB: { value: Array.from({ length: 4 }, () => new T.Vector4(1, 0, 0, 0)) }, uGreA: { value: Array.from({ length: 3 }, () => new T.Vector4(0, 0, 0, 0)) }, uWilN: { value: 0 }, uGreN: { value: 0 }, uGloom: { value: 0 }, uWilM: { value: null }, uCo: { value: new T.Vector4(0, 0, 1, 0) }, uCo2: { value: new T.Vector2(0, 850) }, uLev: { value: new T.Vector4() }, uLevP: { value: new T.Vector3() }, uKr: { value: new T.Vector4(0, 0, 200, 0) },
 };
 export const sendCoast = () => { U.uCo.value.set(coast.x, coast.z, coast.nx, coast.nz); U.uCo2.value.set(coast.on ? 1 : 0, coast.w); };
 // maps that scroll with you: send only the newly uncovered rows and columns to the graphics chip, not the whole map again.
@@ -37,8 +37,11 @@ float growK(vec2 w){ float d=distance(w,uWC); return clamp((uWave-d)/(40.+d*.22)
 float grown(vec2 w){ if(uWave>1e6) return 1.; float k=growK(w); return k*k*(3.-2.*k); }
 float spring(vec2 w){ if(uWave>1e6) return 1.; float k=growK(w); return max(0.,1.-exp(-4.6*k)*cos(9.4*k)*(1.-k)); }
 ${SHORE}
-float lush(vec2 w){ return uWave<1e6?max(uGW.z*smoothstep(1100.,2100.,distance(w,uGW.xy)),coSand(coS(w))):0.; }
-float fields(vec2 w){ if(uWave>1e6) return 0.; float s=coS(w); return max(uGW.z*smoothstep(1100.,2100.,distance(w,uGW.xy))*(1.-smoothstep(-uCo2.y-60.,-uCo2.y+260.,s)),coSand(s)); }          // where the painted fields and villages show: not on the meadows above the beach      // the green world begins on a bare hill (uGW: where); further out the woods, lakes, lanes and villages stand
+/* villages, ruins and colourless lands (wilds.js). uWilA: place from the camera, how far its flat ground reaches, which corner of the plan picture; uWilB: the way it faces, how overrun it is, its paving. uGreA: place, reach of the grey, how far the colour has come back */
+uniform vec4 uWilA[4],uWilB[4],uGreA[3]; uniform float uWilN,uGreN,uGloom; vec3 gloomy(vec3 c,float k){ float l=dot(c,vec3(.30,.56,.14)); return mix(c,vec3(l)*vec3(.50,.54,.64)*(.62+.2*l),k); }
+float clearing(vec2 w){ float k=1.; if(uWilN>.5){ vec2 d=w-uCW; for(int i=0;i<4;i++){ float R=uWilA[i].z; if(R>0.) k*=smoothstep(R+10.,R+60.,distance(d,uWilA[i].xy)); } } return k; }
+float lush(vec2 w){ return uWave<1e6?max(uGW.z*smoothstep(1100.,2100.,distance(w,uGW.xy))*clearing(w),coSand(coS(w))):0.; }
+float fields(vec2 w){ if(uWave>1e6) return 0.; float s=coS(w); return max(uGW.z*smoothstep(1100.,2100.,distance(w,uGW.xy))*clearing(w)*(1.-smoothstep(-uCo2.y-60.,-uCo2.y+260.,s)),coSand(s)); }          // where the painted fields and villages show: not on the meadows above the beach      // the green world begins on a bare hill (uGW: where); further out the woods, lakes, lanes and villages stand
 vec4 bioAt(vec2 w){ vec4 b=texture2D(uMap,(w/130.+.5)/512.); if(uWave<1e6){ float g=grown(w),l=max(g,lush(w)); b.g*=g; b.b*=b.b<0.?l:g; b.r=mix(max(b.r,8.),b.r,l); if(uCo2.x>.5){ float s=coS(w); if(s>-uCo2.y){ float A=1.-g,m=coM(s)*A,o=coSand(s)*A; b.r=mix(b.r,coP(s)-46.*clamp((s+16.)/60.,0.,1.),m); b.g=mix(b.g*(1.-m),1.,o); b.b*=1.-m; b.a*=1.-m; } } } return b; }
 /* pale beach sand, damp and darker towards the water */
 vec3 beach(vec2 w,float s,vec3 g){ vec4 a=texture2D(uNoise,w/210.),b=texture2D(uNoise,w/19.); vec3 c=mix(vec3(.60,.445,.255),vec3(.80,.655,.43),smoothstep(.30,.70,a.r*.55+b.r*.45))*(.90+.20*b.b); c=mix(c,vec3(.34,.255,.150),smoothstep(-19.,-5.,s+7.*(a.g-.5))*.85); return mix(g,c,smoothstep(.35,.65,coSand(s)+(b.g-.5)*.5)); }
@@ -82,7 +85,16 @@ vec3 skyBase(vec3 d){ float h=max(d.y,0.)*(1.25+uLift*.00194); vec3 c=mix(uHor,u
 /* a sandstorm: thick, warm and never even */
 vec3 dusty(vec3 c,vec3 rel){ if(uDustK<.004) return c; float D=length(rel); vec2 w=(uCW+rel.xz)/420.; float n=texture2D(uNoise,w-uBlow*.055).r*.6+texture2D(uNoise,w*3.1-uBlow*.13).g*.4; float k=1.-exp(-max(D-9.,0.)*uDustK*(.0030+.0080*n)); return mix(c,vec3(.66,.36,.145)*(uAmb*.85+uSunC*.52)*(.50+.86*n),k); }
 /* the air between you and a place: mist lying in the low ground, then ridge after ridge paler until land and sky are one */
+/* where the colour has gone out of the world, and the gloom that hangs over a place full of the dead */
+vec3 faded(vec3 c,vec3 rel){
+#ifndef HERO
+  if(uGreN>.5){ float n=(texture2D(uNoise,(uCW+rel.xz)/260.).r-.5)*90.+(texture2D(uNoise,(uCW+rel.xz)/47.).g-.5)*16.; for(int i=0;i<3;i++){ vec4 g=uGreA[i]; if(g.z<=0.) continue; float r=distance(rel.xz,g.xy),q=r+n*.45; float k=smoothstep(g.z+26.,g.z-26.,r+n)*smoothstep(g.w-3.,g.w+3.,q); if(k>0.){ float l=dot(c,vec3(.30,.56,.14)); c=mix(c,vec3(l)*vec3(.54,.58,.68)*(.60+.30*l)+.010,k); }
+    if(g.w>1.){ float e=(q-g.w)/7.; c+=(.55+.45*cos(vec3(0.,2.1,4.2)+q*.16-uT*3.))*exp(-e*e)*.75*smoothstep(g.z+20.,g.z-40.,g.w)*step(r,g.z+30.); } } }
+  if(uWilN>.5) for(int i=0;i<4;i++){ float s=uWilB[i].z,R=uWilA[i].z; if(R<=0.||s<.01) continue; vec2 q=rel.xz-uWilA[i].xy; float r=length(q); if(r>R+70.) continue; float in_=smoothstep(R+66.,R-30.,r)*s; float n=texture2D(uNoise,(uCW+rel.xz)/170.+uT*vec2(.006,.002)).g*.6+texture2D(uNoise,(uCW+rel.xz)/39.-uT*vec2(.011,.008)).r*.4; float l=dot(c,vec3(.3,.56,.14)); c=mix(c,mix(vec3(l),c,.52)*vec3(.62,.70,.66),in_*.86); c=mix(c,vec3(.125,.165,.120)*(uAmb*1.1+uSunC*.30),in_*smoothstep(.36,.70,n)*.42*smoothstep(5.,46.,length(rel))); }
+#endif
+  return c; }
 vec3 hazed(vec3 c,vec3 rel,float k){
+  if(uGreN+uWilN>.5) c=faded(c,rel);
   float D=length(rel), H=length(rel.xz);
   if(H<65.) return dusty(c,rel);
   vec3 d=rel/max(D,.001); if(uLev.x>0.) d=normalize(vec3(rel.x,rel.y-uLev.y*rel.z,rel.z));
@@ -122,7 +134,7 @@ vec3 hazed(vec3 c,vec3 rel,float k){
   air=mix(air,skyBase(d),smoothstep(.79,1.,haze));
   air+=uSunC*uGlow*(.10*scatter+.067*mist)*(1.-smoothstep(.55,1.,haze));
   air=mix(air,vec3(.79,.62,.43)*(.15+uSunC*.31),dust*(1.-smoothstep(.74,1.,haze)));
-  return dusty(mix(c,air,haze),rel);
+  c=mix(c,air,haze); if(uGloom>.01) c=gloomy(c,uGloom*smoothstep(90.,600.,H)); return dusty(c,rel);
 }
 #if !defined(VERT) || defined(PHONE)
 vec3 blissTone(vec2 w,float D){ float a=texture2D(uNoise,w/900.).r*.6+texture2D(uNoise,w/210.).r*.4,b=texture2D(uNoise,w/31.).b; vec3 g=mix(vec3(.030,.175,.004),vec3(.175,.50,.018),smoothstep(.30,.68,a)); float d=distance(w,uGW.xy),k=uGW.z*(1.-smoothstep(900.,2300.,d)); if(k>0.){ float s=texture2D(uNoise,vec2(w.x/420.+w.y/900.,w.y/95.)).g*.55+texture2D(uNoise,vec2(w.x/70.,w.y/26.)).r*.45; g=mix(g,mix(vec3(.036,.165,.008),vec3(.190,.365,.026),smoothstep(.36,.68,s)),k*.88); if(D<900.){ float p=blissPath(w); if(p>0.){ vec2 q=w-uGW.xy; float n=texture2D(uNoise,w/7.).r,rut=smoothstep(.55,.20,abs(abs(q.y-laneC(q.x))/1.06-.86)); g=mix(g,mix(vec3(.50,.37,.21),vec3(.98,.80,.54),n*.6+.4*texture2D(uNoise,w/1.7).g)*(1.-.26*rut)*mix(1.,.62,smoothstep(.60,.70,texture2D(uNoise,w/2.3).b)),smoothstep(.22,.62,p+(n-.5)*.7)); } } } return g*(.80+.40*b); }
@@ -210,6 +222,10 @@ vec3 seaCol(vec2 w,vec3 vd,float D,float sh,float sl,float wet){
 }
 #endif
 `;
+// the painted ground of those places. x: metres to the street (below 0: on it), y: to the nearest wall, z: to water, w: which paving (below 0: no such place here)
+export const WAYS = /* glsl */`uniform sampler2D uWilM;
+vec4 wildAt(vec2 d){ if(uWilN>.5) for(int i=0;i<4;i++){ vec4 a=uWilA[i]; vec2 q=d-a.xy; if(a.z<=0.||dot(q,q)>a.z*a.z) continue; vec4 j=uWilB[i]; vec2 uv=vec2(q.x*j.x-q.y*j.y,-q.x*j.y-q.y*j.x)/(2.*a.z)+.5; vec4 m=texture2D(uWilM,(vec2(mod(a.w,2.),floor(a.w*.5))+clamp(uv,.003,.997))*.5); return vec4((.5-m.xyz)*12.,j.w); } return vec4(9.,9.,9.,-1.); }
+`;
 // patch a stock three.js lit material so it bends with the world and fades into the sky
 export function patch(m, o = {}) {
   m.onBeforeCompile = s => {
@@ -238,7 +254,7 @@ export function patch(m, o = {}) {
 `}
  wp0.y+=dropY(wp0.xz-uCam.xz); vRel=wp0.xyz-uCam; vec4 mvPosition=viewMatrix*wp0; gl_Position=projectionMatrix*mvPosition;`);
     for (const k of ['lights_lambert_pars_fragment', 'lights_physical_pars_fragment']) s.fragmentShader = s.fragmentShader.replace(`#include <${k}>`, T.ShaderChunk[k].replace('saturate( dot( geometryNormal, directLight.direction ) )', (o.mask ? 'toonC' : o.land ? 'toonG' : 'toonN') + '( dot( geometryNormal, directLight.direction ) )'));
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${SKY}\nvarying vec3 vRel;\n${o.fhead || ''}`).replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${o.mask ? '#define HERO\n' : ''}${SKY}\nvarying vec3 vRel;\n${o.fhead || ''}`).replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
       .replace('#include <opaque_fragment>', `${o.light || ''}\n${o.land || o.soft ? '' : 'outgoingLight*=mix(vec3(1.),CLOUDY*1.12,cloudShade(uCW+vRel.xz,length(vRel)));'}\n#include <opaque_fragment>\n gl_FragColor.rgb=hazed(gl_FragColor.rgb,vRel,uHaze);${o.mask ? '\n gl_FragColor.a=0.;' : o.soft ? '\n gl_FragColor.a=.75;' : o.ink ? `\n gl_FragColor.a=${o.near ? `length(vRel)<${o.near}?.75:.5` : '.5'};` : ''}`);
     if (o.frag) s.fragmentShader = o.frag(s.fragmentShader);
   };

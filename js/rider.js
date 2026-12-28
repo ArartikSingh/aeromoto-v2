@@ -31,6 +31,7 @@ const LOOK = { uR1: { value: new T.Color() }, uR2: { value: new T.Color() }, uR3
 // the race number, drawn once whenever it changes
 function digits(n) { let c = digits.c; if (!c) { c = digits.c = document.createElement('canvas'); c.width = 256; c.height = 192; digits.t = new T.CanvasTexture(c); digits.t.anisotropy = 4; LOOK.uNumT.value = digits.t; } const g = c.getContext('2d'); g.fillStyle = '#000'; g.setTransform(2, 0, 0, 2, 0, 0); g.fillRect(0, 0, 128, 96); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 92px "Arial Black", Impact, sans-serif`; const w = g.measureText(n).width; g.save(); g.translate(64, 52); g.scale(Math.min(1.15, 108 / w), 1); g.fillText(n, 0, 0); g.restore(); digits.t.needsUpdate = true; }
 import { Cape } from './cape.js';
+import { stance, TWIST } from './stance.js';
 // how much of a look each part of the body takes on
 const TURN = { Spine1: .10, Spine2: .16, Neck: .32, Head: .42 };
 // The rider is a tall man, so the bike is drawn a size larger too: it grows from the ground up, wheels stay on the grass, and
@@ -149,7 +150,7 @@ export class RiderView {
     // ---- machines ----
     const eO = 1 - clamp(u / .78, 0, 1), eI = M ? clamp((u - .22) / .78, 0, 1) : 1, e = { bike: 0, board: 0, buggy: 0, boat: 0, wing: 0 }, into = { bike: '', board: '', buggy: '', boat: '', wing: '' }; if (mode in e) e[mode] = eI; if (S) e.wing *= 1 - ss(.15, .8, S.dk || 0); if (M && mode !== 'fall') { if (M.from in e && M.to !== 'wing') e[M.from] = eO; into[M.from] = M.to; into[M.to] = M.from; } this.on = []; if (this.keep) { e.bike = mode === 'bike' ? 1 : 0; into.bike = ''; }          /* a parked bike stays a bike */
     for (const n in e) { const F = this.folds[n], x = e[n], a = INTO[n][into[n]]; F.uMf.value = x; if (a) { F.uMs.value.set(a[0], a[1], a[2]); F.uMo.value.set(a[3], a[4], a[5]); } const G = this.obj[n]; if (!G) continue; G.visible = x > .002; if (!G.visible) continue; this.on.push(G); G.scale.setScalar(n === 'bike' ? 1 + (SIZE - 1) * x : 1); G.quaternion.copy(N.q); G.position.copy(COM).negate().applyQuaternion(N.q).add(N.p).sub(O); }
-    RD.pack.visible = e.wing > .002; if (this.gear.sword) this.gear.sword.visible = this.gear.armed && !RD.pack.visible;
+    RD.pack.visible = e.wing > .002; if (this.gear.sword) this.gear.sword.visible = this.gear.armed && !RD.pack.visible && (!this.me || !!this.gear.out);
     if (RD.board.visible) { const t = SU.uT.value, f = b.grounded ? clamp(b.vel.length() / 40, 0, 1) : 0; RD.board.position.y += .02 + Math.sin(t * 5.3) * .025 * f; RD.board.rotateX(.05 * f + Math.sin(t * 4.1) * .018 * f); }
     if (mode === 'bike') { this.xf = (b.wheels[0].x - SAG) / SIZE; this.xr = (b.wheels[1].x - SAG) / SIZE; this.wf.rotation.x = -b.wheels[0].ang; this.wr.rotation.x = -b.wheels[1].ang; } else if (M) for (const w of [this.wf, this.wr]) w.rotation.x -= Math.min(b.vel.length(), 60) / .34 * dt;
     this.steerG.quaternion.setFromAxisAngle(FORK, -b.steer); this.fork.position.copy(this.f0).addScaledVector(FORK, this.xf); this.wf.position.copy(this.fork.position); this.wr.position.copy(this.r0); this.swing.rotation.x = -clamp(this.xr * .985 / .585, -.3, .5);
@@ -160,7 +161,7 @@ export class RiderView {
     this.tail.emissiveIntensity = (b.input.brake > .1 ? 9 : 2.2) * (.6 + .8 * night); this.head.emissiveIntensity = 1.2 + night * 9;
     for (const o of this.face) o.visible = o.material.name !== 'rider_hair';
     if (b.crashed) { this.wing.visible = false; this.hold.matrix.identity(); this.hold.matrixWorldNeedsUpdate = true; this.ragdoll(b, O, dt); return; } this.rag = null; (this.O0 ||= v()).copy(O);   /* the pose below is measured from here; the world may move its centre before a crash */
-    this.hands(lerp(this.loose || 0, b.free ? 1 : 0, 1 - Math.exp(-dt * 9))); this.hold.matrix.identity(); this.hold.matrixWorldNeedsUpdate = true;
+    { const A = b.free?.kind === 'foot' ? b.free.arms : null; this.hands(lerp(this.loose || 0, b.free ? 1 : 0, 1 - Math.exp(-dt * 9)), A ? Math.max(A.sword > .5 ? 1 : 0, A.pull || 0) : 0, A ? Math.max(A.bow, (A.two || 0) * A.k) : 0); if (!A && this.gear.sword && this.gear.out) { this.gear.out = false; this.blade = null; this.gear.sword.matrix.copy(this.gear.home); this.gear.sword.matrixWorldNeedsUpdate = true; } } this.hold.matrix.identity(); this.hold.matrixWorldNeedsUpdate = true;
     if (b.free && !car) this[b.free.kind](b, O, dt); else if (S) this.fly(b, O); else if (b.kind === 'board') this.surf(b, O, dt); else if (b.kind === 'buggy') this.drive(b, O, dt); else if (b.kind === 'boat') this.pilot(b, O, dt); else this.ride(b, O, dt);
     if (M) this.blend(b, O, M, k, hop); this.kp = N.p.clone().sub(O); this.kq = N.q.clone();
     // wings and pack hang on the finished pose
@@ -332,13 +333,13 @@ export class RiderView {
   // ---- on foot: walk, run, jump, or stand and breathe. The feet follow the ground they are over ----
   foot(b, O, dt) {
     const M = this.moves, w = b.free, B = this.B, air = w.airK || 0, sp = Math.abs(w.sp), back = w.sp < 0, F = v(-Math.sin(w.yaw), 0, -Math.cos(w.yaw)), R = v(Math.cos(w.yaw), 0, -Math.sin(w.yaw)), U = v(0, 1, 0), G = b.p.clone().sub(O).addScaledVector(U, -.55), go = clamp(sp / 1.4, 0, 1), run = ss(2.4, 6, sp);
-    const q = M.pose(sp, w.ph / 6.28318, SU.uT.value, air), face = new T.Quaternion().setFromAxisAngle(U, w.yaw + Math.PI), tip = new T.Quaternion().setFromAxisAngle(R, -(w.push * .09 + (back ? -.05 : 0))).premultiply(new T.Quaternion().setFromAxisAngle(F, w.turn * lerp(.03, .15, run) * go));
+    const q = M.pose(sp, w.ph / 6.28318, SU.uT.value, air), face = new T.Quaternion().setFromAxisAngle(U, w.yaw + (w.whirl || 0) + Math.PI), tip = new T.Quaternion().setFromAxisAngle(R, -(w.push * .09 + (back ? -.05 : 0))).premultiply(new T.Quaternion().setFromAxisAngle(F, w.turn * lerp(.03, .15, run) * go));
     // how the ground lies under each foot, compared with the ground under the middle
     const gy = P => clamp(land(P.x + O.x, P.z + O.z, b.p.y) - O.y - G.y, -.45, .45) * (1 - air), hip = M.pos.clone().multiplyScalar(this.build.hip); hip.applyQuaternion(face);
     // head and shoulders turn to what you look at
     { let a = w.fp ? 0 : Math.atan2(Math.sin(w.cy - w.yaw), Math.cos(w.cy - w.yaw)); if (Math.abs(a) > 2.1) a = 0; const e = 1 - Math.exp(-dt * 4.5); this.hx = lerp(this.hx || 0, clamp(a, -1.15, 1.15) * (1 - .45 * run), e); this.hy = lerp(this.hy || 0, w.fp ? 0 : clamp((w.cp + .13) * .8, -.45, .45), e); } const tq = new T.Quaternion();
-    const set = drop => { this.wq.Pelvis = face.clone().multiply(q[0]).premultiply(tip); this.wp.Pelvis = v().copy(hip).applyQuaternion(tip).add(G).addScaledVector(U, drop); const P = B.Pelvis; P.position.copy(P.parent.worldToLocal(this.wp.Pelvis.clone())); P.quaternion.copy(P.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(this.wq.Pelvis)); for (let i = 1; i < M.bones.length; i++) { const n = M.bones[i], b = B[n]; if (!b) continue; b.quaternion.copy(q[i]); this.at(n); this.wq[n] = this.wq[b.parent.name].clone().multiply(q[i]); const tw = TURN[n]; if (tw) { this.wq[n].premultiply(tq.setFromAxisAngle(R, this.hy * tw)).premultiply(tq.setFromAxisAngle(U, this.hx * tw)); b.quaternion.copy(tq.copy(this.wq[b.parent.name]).invert().multiply(this.wq[n])); } } };
-    set(0); const lo = Math.min(gy(this.wp.L_Foot), gy(this.wp.R_Foot), 0); w.drop = lerp(w.drop || 0, lo * .85, 1 - Math.exp(-dt * 14)); set(w.drop);
+    const set = drop => { this.wq.Pelvis = face.clone().multiply(q[0]).premultiply(tip); this.wp.Pelvis = v().copy(hip).applyQuaternion(tip).add(G).addScaledVector(U, drop); const P = B.Pelvis; P.position.copy(P.parent.worldToLocal(this.wp.Pelvis.clone())); P.quaternion.copy(P.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(this.wq.Pelvis)); for (let i = 1; i < M.bones.length; i++) { const n = M.bones[i], b = B[n]; if (!b) continue; b.quaternion.copy(q[i]); this.at(n); this.wq[n] = this.wq[b.parent.name].clone().multiply(q[i]); const tw = TURN[n] || 0, tb = TWIST[n]; if (tw || tb) { if (tb && (w.tw || w.tp)) this.wq[n].premultiply(tq.setFromAxisAngle(R, -(w.tp || 0) * tb[1])).premultiply(tq.setFromAxisAngle(U, (w.tw || 0) * tb[0])); this.wq[n].premultiply(tq.setFromAxisAngle(R, this.hy * tw)).premultiply(tq.setFromAxisAngle(U, this.hx * tw)); b.quaternion.copy(tq.copy(this.wq[b.parent.name]).invert().multiply(this.wq[n])); } } };
+    set(0); const lo = Math.min(gy(this.wp.L_Foot), gy(this.wp.R_Foot), 0); w.drop = lerp(w.drop || 0, lo * .85, 1 - Math.exp(-dt * 14)); w.drop -= w.low || 0; set(w.drop);
     for (const s of ['L', 'R']) {
       const an = this.wp[s + '_Foot'], up = Math.max(0, an.y - w.drop - G.y - this.build.ankle - .008), g = gy(an), want = v().copy(an).addScaledVector(U, g - w.drop + Math.max(0, -up)), kn = this.wp[s + '_Calf'], foot = this.wq[s + '_Foot'].clone(), toe = this.wq[s + '_Toe0'].clone(), pole = v().subVectors(kn, v().lerpVectors(this.wp[s + '_Thigh'], an, .5)); if (pole.lengthSq() < 1e-5) pole.copy(F); pole.addScaledVector(F, .05);
       // a foot on the ground lies along the slope
@@ -351,9 +352,10 @@ export class RiderView {
       this.wq[s + '_Foot'] = qf; B[s + '_Foot'].quaternion.copy(this.wq[s + '_Calf'].clone().invert().multiply(qf)); if (B[s + '_Toe0']) { this.at(s + '_Toe0'); this.wq[s + '_Toe0'] = new T.Quaternion().slerp(tilt, on).multiply(toe); B[s + '_Toe0'].quaternion.copy(qf.clone().invert().multiply(this.wq[s + '_Toe0'])); }
       this.J['kn' + s] = r.mid; this.J['an' + s] = r.end; this.J['el' + s] = this.wp[s + '_Forearm']; this.J['ha' + s] = this.wp[s + '_Hand'];
     }
+    w.drop += w.low || 0; stance(this, w, b, O);
   }
-  // hands hold a grip on a machine and hang loose on foot
-  hands(k) { if (!this.moves || Math.abs(k - (this.loose || 0)) < .002) return; this.loose = k; this.moves.fingers.forEach((n, i) => { const b = this.B[n]; if (!b) return; this.fist ||= {}; this.fist[n] ||= b.quaternion.clone(); b.quaternion.copy(this.fist[n]).slerp(this.moves.ease[i], k); }); }
+  // hands hold a grip on a machine and hang loose on foot. gr, gl: the right or left one is closed round a hilt or a bow
+  hands(k, gr = 0, gl = 0) { const g0 = this.grips ||= [0, 0]; if (!this.moves || Math.abs(k - (this.loose || 0)) < .002 && Math.abs(gr - g0[0]) < .002 && Math.abs(gl - g0[1]) < .002) return; this.loose = k; g0[0] = gr; g0[1] = gl; this.moves.fingers.forEach((n, i) => { const b = this.B[n]; if (!b) return; this.fist ||= {}; this.fist[n] ||= b.quaternion.clone(); b.quaternion.copy(this.fist[n]).slerp(this.moves.ease[i], k * (1 - (n[0] === 'R' ? gr : gl))); }); }
   // ---- wingsuit: chest down, arms and legs out, cloth stretched between them ----
   wings() {
     const g=new T.BufferGeometry(),ix=[],uv=[],n=this.wn=16;

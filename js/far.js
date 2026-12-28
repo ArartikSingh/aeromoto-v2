@@ -52,7 +52,7 @@ export class Far {
         float sd=acos(clamp(s,-1.,1.)); if(uMoon<.5){ c+=uSunC*((1.-smoothstep(.014,.019,sd))*16.*(1.-shut)*(1.-uDustK)+.045/(sd*14.+.05)*uGlow*.26); }
         else { float k=1.-smoothstep(.026,.028,sd); vec3 sx=normalize(cross(vec3(0.,1.,0.),uSun)),sy=cross(uSun,sx); vec2 mp=vec2(dot(d,sx),dot(d,sy))/.022; float cr=texture2D(uNoise,mp*.11+.2).r; c=mix(c,vec3(2.1,2.15,2.0)*(.62+.62*smoothstep(.35,.62,cr)),k*(1.-shut)); c+=uSunC*(.056/(sd*9.+.06))*.48; }
         if(uDustK>.004){ float dn=texture2D(uNoise,vec2(atan(d.x,-d.z)*.5,d.y*1.3)-uBlow*.03).r; c=mix(c,vec3(.66,.36,.145)*(uAmb*.85+uSunC*.52)*(.62+.62*dn),uDustK*(1.-.42*smoothstep(.15,.9,d.y))); }
-        gl_FragColor=vec4(c,1.); }`, { side: T.BackSide, depthWrite: false, depthTest: LITE });
+        gl_FragColor=vec4(gloomy(c,uGloom*.92),1.); }`, { side: T.BackSide, depthWrite: false, depthTest: LITE });
     const s = new T.Mesh(g, m); s.frustumCulled = false; s.renderOrder = LITE ? 10 : -10;   /* phones: last, so only where no land is in front */ this.scene.add(s); this.dome = s;
   }
   land() {

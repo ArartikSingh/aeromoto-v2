@@ -81,5 +81,12 @@ export function castleHit(c, p, o, f) {
   for (const w of P.walls) { const ex = w.u1 - w.u0, ey = w.v1 - w.v0, nx = -ey / w.L, ny = ex / w.L, da = (a.u - w.u0) * nx + (a.v - w.v0) * ny, db = (b.u - w.u0) * nx + (b.v - w.v0) * ny; if (da * db > 0 || da === db) continue; const t = da / (da - db), u = a.u + (b.u - a.u) * t, v = a.v + (b.v - a.v) * t, s = ((u - w.u0) * ex + (v - w.v0) * ey) / w.L, y = y0 + (y1 - y0) * t; if (s < 0 || s > w.L || y < w.y - 1 || y > w.y + w.h) continue; const g = w.gates.find(g => Math.abs(s - g[0]) < g[1] / 2 && y - w.y < g[2]); f(g ? g[3] ? 'glass' : 'gate' : 'wall', u, v, y + c.y); }
   for (const r of P.rounds) { const A = Math.hypot(a.u - r.u, a.v - r.v) < r.r, B = Math.hypot(b.u - r.u, b.v - r.v) < r.r; if (A !== B && y1 > r.y - 1 && y1 < r.y + r.h) f('wall', b.u, b.v, p.y); }
 }
+// the same walls for somebody on foot: p is moved out of them. Open gates let him through
+export function castlePush(c, p, r, tall) {
+  inCastle(c, p.x, p.z, a); const P = PLANS[c.k]; if (Math.hypot(a.u, a.v) > P.R + 30) return false; const y = p.y - c.y; let u = a.u, v = a.v, hit = false;
+  for (const w of P.walls) { if (y > w.y + w.h - .4 || y + tall < w.y + .2) continue; const ex = (w.u1 - w.u0) / w.L, ey = (w.v1 - w.v0) / w.L, s = (u - w.u0) * ex + (v - w.v0) * ey, d = -(u - w.u0) * ey + (v - w.v0) * ex, m = r + .75; if (Math.abs(d) >= m || s < -m || s > w.L + m || w.gates.some(g => Math.abs(s - g[0]) < g[1] / 2 - .3 && y - w.y < g[2])) continue; const k = (m - Math.abs(d)) * (d < 0 ? -1 : 1); u -= ey * k; v += ex * k; hit = true; }
+  for (const o of P.rounds) { if (y > o.y + o.h - .4 || y + tall < o.y) continue; const du = u - o.u, dv = v - o.v, d = Math.hypot(du, dv), m = o.r + r; if (d >= m || d < .01) continue; u = o.u + du / d * m; v = o.v + dv / d * m; hit = true; }
+  if (hit) { const w = outCastle(c, u, v); p.x = w.x; p.z = w.z; } return hit;
+}
 const PRE = ['Raven', 'Golden', 'Thorn', 'Silver', 'Storm', 'Briar', 'Lark', 'Ember', 'Frost', 'Hollow', 'Sun', 'Wolf', 'Star', 'Iron', 'Willow', 'Fal'], SUF = ['mere', 'crest', 'wick', 'hallow', 'crown', 'spire', 'watch', 'mantle', 'gard', 'moor', 'reach', 'hold'];
 export const castleName = (a, b) => PRE[a * PRE.length | 0] + SUF[b * SUF.length | 0];

@@ -3,6 +3,7 @@
 import { climb } from './climb.js';
 import { RULES, cityName, peakName } from './worlds.js';
 import { PLANS, byId, castleTop, top as castlePad, castleName, yard } from './castlemap.js';
+import { WILD, wildId, wildTop, wtop, wildName } from './wildmap.js';
 import { coast, setCoast, shoreS, shoreP, shoreM, shoreWet, shoreSand, afloat, OPEN, isleAt, pierTop, pierSlope, pierUp } from './shore.js';
 export { coast };
 export function layCoast(x, z, yaw) { setCoast(x, z, yaw); lastDK = NaN; }
@@ -30,8 +31,8 @@ const sm = (a, b, x) => { x = (x - a) / (b - a); x = x < 0 ? 0 : x > 1 ? 1 : x; 
 // keep: the cities that stand there all the same (a Set); dream: the green world also has cities of its own, which sink away as the hill returns.
 export const realm = { on: null }, wave = { r: 1e9, x: 0, z: 0, keep: null, dream: false, start: null, spire: null };
 // the green world begins on a bare hill (wave.start); from about a mile on its woods, lakes, lanes and villages stand. The same formula as lush() in the drawing
-export const lushAt = (x, z) => wave.start ? sm(1100, 2100, Math.hypot(x - wave.start.x, z - wave.start.z)) : 0;
-const apart = c => (!wave.start || Math.hypot(c.x - wave.start.x, c.z - wave.start.z) > 4300 + c.hw) && (!wave.spire || Math.hypot(c.x - wave.spire.x, c.z - wave.spire.z) > 2700 + Math.max(c.hw, c.hl)) && inland(c.x, c.z, Math.max(c.hw, c.hl));
+export const lushAt = (x, z) => { if (!wave.start) return 0; const l = sm(1100, 2100, Math.hypot(x - wave.start.x, z - wave.start.z)); if (l <= 0) return 0; const c = wildHere(x, z, 70); return c ? l * sm(c.R + 10, c.R + 60, WQ.d) : l; };
+const apart = c => (!wave.start || Math.hypot(c.x - wave.start.x, c.z - wave.start.z) > 4300 + c.hw) && (!wave.spire || Math.hypot(c.x - wave.spire.x, c.z - wave.spire.z) > 2700 + Math.max(c.hw, c.hl)) && inland(c.x, c.z, Math.max(c.hw, c.hl)) && (c.cu > 100 || !wildsNear(c.x, c.z, 700).some(w => Math.abs(w.x - c.x) < c.hw + w.R + 90 && Math.abs(w.z - c.z) < c.hl + w.R + 90));
 export function grown(x, z) { if (wave.r > 1e6) return 1; const d = Math.hypot(x - wave.x, z - wave.z); let k = (wave.r - d) / (40 + d * .22); k = k < 0 ? 0 : k > 1 ? 1 : k; return k * k * (3 - 2 * k); }
 
 // the finished hill, asked for while parts of it are still under the grass: maps are always drawn from this
@@ -40,7 +41,7 @@ export function raw(f) { const r = wave.r, o = realm.on; wave.r = 1e9; realm.on 
 // ---- a new world: throw away everything remembered and draw a fresh map tile ----
 export const CN = 512, map = { forest: new Float32Array(CN * CN), town: new Float32Array(CN * CN), roads: [] };
 export function setWorld(seed) {
-  SEED = seed | 0; MIX = imul(SEED, 40503) & 0xffffff; chunks.clear(); cells.clear(); cities.clear(); plans.clear(); peaks.clear(); dreams.clear(); castles.clear(); lastAK = NaN; lastDK = NaN; hill = null; coast.on = false; layout(); lastJ = lastC = null; lastK = lastCK = NaN;
+  SEED = seed | 0; MIX = imul(SEED, 40503) & 0xffffff; chunks.clear(); cells.clear(); cities.clear(); plans.clear(); peaks.clear(); dreams.clear(); castles.clear(); wilds.clear(); lastWK = NaN; lastAK = NaN; lastDK = NaN; hill = null; coast.on = false; layout(); lastJ = lastC = null; lastK = lastCK = NaN;
   for (let j = 0; j < CN; j++) for (let i = 0; i < CN; i++) { const x = i / CN, z = j / CN, k = j * CN + i; map.forest[k] = sm(.10, .30, noise(x * 9, z * 9, 401, 9) * .75 + noise(x * 23, z * 23, 402, 23) * .38 + noise(x * 70, z * 70, 403, 70) * .16); map.town[k] = 0; }
   for (let t = 0; t < 12; t++) { const cx = hash(t, 1, 410) * CN, cz = hash(t, 2, 410) * CN, R = 15 + 18 * hash(t, 3, 410); for (let j = Math.floor(cz - R); j <= cz + R; j++) for (let i = Math.floor(cx - R); i <= cx + R; i++) { const d = Math.hypot(i - cx, j - cz) / R; if (d > 1) continue; const k = ((j % CN + CN) % CN) * CN + (i % CN + CN) % CN, w = 1 - sm(.55, 1, d + .3 * noise(i / 7, j / 7, 411)); if (w > map.town[k]) map.town[k] = w; } }
   for (let k = 0; k < CN * CN; k++) map.forest[k] *= 1 - map.town[k];
@@ -128,7 +129,7 @@ export function plat(x, z, y) { if (realm.on) return -1e9;
   let t = towerAt(x, z), best = -1e9; while (t) { const u = rise(t, z), r = t.roof + RR * u; if (r > y + 1.8) return Math.max(best, t.roof - Math.max(1, Math.ceil((t.roof + RH * u - y - 1.8) / FH)) * FH + RH * u); best = r; t = t.up && inT(t.up, x, z) ? t.up : null; } return best;
 }
 const sleeps = (x, z) => coast.on && wave.r < 1e6 && grown(x, z) < .5, pierAt = (x, z, y) => sleeps(x, z) ? pierTop(x, z, y) : -1e9;
-export function surf(x, z, y) { if (realm.on) return realm.on.height(x, z, y); const h = height(x, z), p = plat(x, z, y); let s = p > h ? p : h; if (coast.on) { const c = pierAt(x, z, y); if (c > s) s = c; } if (climb.on) { const c = climb.top(x, z, y); if (c > s) s = c; } { const c = stoneTop(x, z, y); if (c > s) s = c; } if (!deck.on) return s; const d = deckTop(x, z, y); return d > s ? d : s; }
+export function surf(x, z, y) { if (realm.on) return realm.on.height(x, z, y); const h = height(x, z), p = plat(x, z, y); let s = p > h ? p : h; if (coast.on) { const c = pierAt(x, z, y); if (c > s) s = c; } if (climb.on) { const c = climb.top(x, z, y); if (c > s) s = c; } { const c = stoneTop(x, z, y); if (c > s) s = c; } if (wave.r < 1e6) { const c = woodTop(x, z, y); if (c > s) s = c; } if (!deck.on) return s; const d = deckTop(x, z, y); return d > s ? d : s; }
 
 // ---- the airliner's roof and wings: a surface that moves. p is its middle, f the way it flies, v its speed ----
 const vec = () => ({ x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }, copy(q) { return this.set(q.x, q.y, q.z); }, addScaledVector(q, k) { this.x += q.x * k; this.y += q.y * k; this.z += q.z * k; return this; } });
@@ -194,6 +195,30 @@ export function castleCell(i, j) {
 export function castleAt(x, z) {
   if (bare) { FORT.k = 0; return null; } const i = Math.floor(x / AX), j = Math.floor(z / AZ), k = i * 100003 + j; if (k !== lastAK) { lastA = castleCell(i, j); lastAK = k; } const c = lastA; FORT.k = 0; if (!c) return null; const d = FORT.d = Math.hypot(x - c.x, z - c.z); if (d >= c.R + c.W) return null; FORT.k = 1 - sm(c.R, c.R + c.W, d); return c;
 }
+// ---- villages, ruins and colourless lands of the green world (wildmap.js). They sleep under the hill all the time: their flat ground is part of what rampPart() gives, so maps never have to be drawn again ----
+const wilds = new Map(), WX = 1500, WZ = 1600, WW = 230, WQ = { k: 0, d: 0 }; let lastW = null, lastWK = NaN, seeking = false;
+export function wildCell(i, j) {
+  const key = i * 100003 + j; let c = wilds.get(key); if (c !== undefined) return c; const h = n => hash(i * 7 + 3, j * 7 + 2, n); c = null; seeking = true;
+  if (h(701) < .94) for (let t = 0; t < 7 && !c; t++) {
+    const x = (i + .5 + (h(710 + t) - .5) * .48) * WX, z = (j + .5 + (h(720 + t) - .5) * .48) * WZ; let bad = cityMask(x, z) > 0 || Math.abs(z - wallZ(x, wallBefore(z))) < 260, lo = 1e9, hi = -1e9, sum = 0;
+    for (let n = 0; n < 9 && !bad; n++) { const a = n * .7854, r = n < 8 ? 150 : 0, X = x + Math.sin(a) * r, Z = z + Math.cos(a) * r, N = node(X, Z), e = N[0]; if (cityMask(X, Z) > 0 || summit(X, Z).h > 40 || castleAt(X, Z)) bad = true; lo = Math.min(lo, e); hi = Math.max(hi, e); sum += e; } if (bad || hi - lo > 38) continue;          // a lake is fine: then it stands on an island
+    const f = h(702), g = h(703), id = f < .54 ? ['market', 'pond', 'stone', 'hamlet'][g * 4 | 0] : f < .78 ? ['blocks', 'halls'][g * 2 | 0] : 'grey', P = WILD[wildId[id]], yaw = (h(704) - .5) * 1.5;
+    c = { id: 'w' + key, i, j, x, z, y: GRADE * z + Math.max(sum / 9, lo + (hi - lo) * .4) + 2, k: wildId[id], kind: P.kind, R: P.R + 8, yaw, c: Math.cos(yaw), s: Math.sin(yaw), seed: h(705), far: P.far || 0, name: wildName(P.kind, h(706), h(707)) };
+  }
+  seeking = false; if (wilds.size > 3000) wilds.clear(); wilds.set(key, c); return c;
+}
+// the one whose ground this is: WQ.k is 1 on the flat, falling to 0 where the hill goes on. pad: that much further out still counts
+function wildLand(x, z, pad = WW) { if (seeking) return null; const i = Math.floor(x / WX), j = Math.floor(z / WZ), k = i * 100003 + j; if (k !== lastWK) { lastW = wildCell(i, j); lastWK = k; } const c = lastW; if (!c || hill && Math.hypot(c.x - hill.x, c.z - hill.z) < 1400 + c.R + WW) return null; const d = WQ.d = Math.hypot(x - c.x, z - c.z); if (d >= c.R + pad) return null; WQ.k = 1 - sm(c.R, c.R + WW, d); return c; }
+// is it there right now? Only while the green world lies over the hill, away from its start, the shore, the giant and the great cities
+// the road up the giant begins on the grass: its first 1.4 km stay clear of villages and ruins
+const byRoad = (c, s) => { const P = climb.src; if (!P) return false; for (let i = 0; i <= 140; i += 4) if (Math.hypot(c.x - s.x - P[3 * i], c.z - s.z - P[3 * i + 2]) < c.R + 60) return true; return false; };
+const offRoad = c => { const s = wave.spire; if (!s || !climb.src) return true; if (c.sp !== s) { c.sp = s; c.road = byRoad(c, s); } return !c.road; };
+const awake = c => wave.r < 1e6 && wave.start && grown(c.x, c.z) < .5 && Math.hypot(c.x - wave.start.x, c.z - wave.start.z) > 330 + c.R && !(hill && Math.hypot(c.x - hill.x, c.z - hill.z) < 1400 + c.R + WW) && (!wave.spire || Math.hypot(c.x - wave.spire.x, c.z - wave.spire.z) > 2350 + c.R) && offRoad(c) && inland(c.x, c.z, c.R + 60);
+export function wildHere(x, z, pad = 0) { if (wave.r > 1e6 || realm.on) return null; const c = wildLand(x, z, pad); return c && awake(c) ? c : null; }
+export function wildsNear(x, z, r) { const o = []; if (wave.r > 1e6) return o; for (let i = Math.floor((x - r) / WX); i <= Math.floor((x + r) / WX); i++) for (let j = Math.floor((z - r) / WZ); j <= Math.floor((z + r) / WZ); j++) { const c = wildCell(i, j); if (c && Math.hypot(c.x - x, c.z - z) < r && awake(c)) { if (c.big === undefined) { c.big = false; for (const b of dreamsNear(c.x, c.z, 3000, BIG)) if (Math.abs(b.x - c.x) < b.hw + c.R + 60 && Math.abs(b.z - c.z) < b.hl + c.R + 60) c.big = b; } if (!c.big || Math.hypot(c.big.x - wave.start.x, c.big.z - wave.start.z) <= 4300 + c.big.hw) o.push(c); } } return o; }
+const woodTop = (x, z, y) => { const c = wildHere(x, z); return c ? wildTop(c, x, z, y) : -1e9; };
+// is there a village about 2 km down the way from (x, z), left of the road, where the first ride of the green world leads? 1 when it lies well in view, 0 when there is none
+export function townAhead(x, z, a = .50, D = 2050) { const tw = { x: x - Math.sin(.235) * 6900, z: z - Math.cos(.235) * 6900 }; const X = x - Math.sin(a) * D, Z = z - Math.cos(a) * D, r = 900; let n = 0; for (let i = Math.floor((X - r) / WX); i <= Math.floor((X + r) / WX); i++) for (let j = Math.floor((Z - r) / WZ); j <= Math.floor((Z + r) / WZ); j++) { const c = wildCell(i, j); if (!c || c.kind !== 'village' || Math.hypot(c.x - x, c.z - z) < 1400 + c.R + WW + 30 || byRoad(c, tw)) continue; const d = Math.hypot(c.x - X, c.z - Z); if (d >= r || dreamsNear(c.x, c.z, 3000, BIG).some(b => Math.abs(b.x - c.x) < b.hw + c.R + 60 && Math.abs(b.z - c.z) < b.hl + c.R + 60)) continue; n = Math.max(n, 1 - .5 * d / r); } return n; }
 export const standing = c => wave.r > 1e6 || grown(c.x, c.z) > .5;
 const stoneTop = (x, z, y) => { const c = castleAt(x, z); return c && FORT.d < c.R + 6 && standing(c) ? castleTop(c, x, z, y) : -1e9; };
 export function castlesNear(x, z, r) { const o = []; for (let i = Math.floor((x - r) / AX); i <= Math.floor((x + r) / AX); i++) for (let j = Math.floor((z - r) / AZ); j <= Math.floor((z + r) / AZ); j++) { const c = castleCell(i, j); if (c && Math.hypot(c.x - x, c.z - z) < r) o.push(c); } return o; }
@@ -282,7 +307,7 @@ function rampAt(x, z) {
   }
   return ramp;
 }
-export function boostAt(x, z, y) { if (realm.on) return realm.on.boost(x, z); if (y !== undefined) { const t = stoneTop(x, z, y); if (t > height(x, z)) return castlePad.pad; } if (sleeps(x, z)) { const s = shoreS(x, z); return s > 100 && (pierUp(x, z) || s > 200 && afloat(x, z, s) > .5 && !(isleAt(x, z, s) > 0)) ? 2 : 0; } if (slabAt(x, z)) return 2; rampAt(x, z); return ramp.mat && grown(x, z) > .5 ? (ramp.mega ? 2 : 1) : 0; }
+export function boostAt(x, z, y) { if (realm.on) return realm.on.boost(x, z); if (y !== undefined) { const t = stoneTop(x, z, y); if (t > height(x, z)) return castlePad.pad; if (wave.r < 1e6) { const w = woodTop(x, z, y); if (w > height(x, z)) return wtop.pad ? 2 : 0; } } if (sleeps(x, z)) { const s = shoreS(x, z); return s > 100 && (pierUp(x, z) || s > 200 && afloat(x, z, s) > .5 && !(isleAt(x, z, s) > 0)) ? 2 : 0; } if (slabAt(x, z)) return 2; rampAt(x, z); return ramp.mat && grown(x, z) > .5 ? (ramp.mega ? 2 : 1) : 0; }
 // the end of a floor or a roof, where it sweeps up
 export function floorRamp(x, z, y) { let t = towerAt(x, z); if (!t) return 0; while (t.up && inT(t.up, x, z) && y > t.roof) t = t.up; return rise(t, z) > .02 ? 3 : 0; }
 export function rampUnder(x, z) { if (realm.on || grown(x, z) < .5) return null; rampAt(x, z); return ramp.mat ? ramp.J : null; }
@@ -320,9 +345,9 @@ const mound = (x, z) => hill ? knoll(x - hill.x, hill.z - z) : 0;
 export function solid(x, z) {             // the finished hill, whatever has grown back so far
   castleAt(x, z); const fk = FORT.k, m = macro(x, z), h = m.h, wild = (1 - m.sea) * (1 - .92 * m.city) * (1 - fk), J = rampAt(x, z), q = (1 - .9 * J.flat) * wild;
   let s = 0; if (q > .02) { const rough = .35 + .9 * sm(-.1, .5, noise(x / 700, z / 700, 8)); s = (1.7 * noise(x / 118, z / 126, 4) * rough + .12 * noise(x / 15, z / 15, 6) + .025 * noise(x / 4.2, z / 4.2, 7)) * q; }
-  soft = .86 * s; if (m.sea > .02) s += m.sea * .10 * noise(x / 13, z / 9, 9); return GRADE * z + h + s + J.h + J.bowl + mound(x, z);
+  soft = .86 * s; const wl = wildLand(x, z); if (wl) soft += (GRADE * z + h + s + mound(x, z) - soft - wl.y) * WQ.k; if (m.sea > .02) s += m.sea * .10 * noise(x / 13, z / 9, 9); return GRADE * z + h + s + J.h + J.bowl + mound(x, z);
 }
-export function farHeight(x, z) { const o = node(x, z), h = o[0], w = (1 - o[1]) * (1 - .92 * o[2]), J = rampAt(x, z), s = 1.2 * noise(x / 118, z / 126, 4) * w * (1 - .9 * J.flat); soft = .86 * s; return GRADE * z + h + s + J.h + J.bowl + mound(x, z); }
+export function farHeight(x, z) { const o = node(x, z), h = o[0], w = (1 - o[1]) * (1 - .92 * o[2]), J = rampAt(x, z), s = 1.2 * noise(x / 118, z / 126, 4) * w * (1 - .9 * J.flat); soft = .86 * s; const wl = wildLand(x, z); if (wl) soft += (GRADE * z + h + s + mound(x, z) - soft - wl.y) * WQ.k; return GRADE * z + h + s + J.h + J.bowl + mound(x, z); }
 // y: how high you are there, if it matters: on a pier you are not in the water
 export const seaAt = (x, z, y) => { if (realm.on) return 0; if (wave.r < 1e6 && grown(x, z) < .5) { const s = shoreS(x, z); if (s > -170) return s > 700 && isleAt(x, z, s) > .4 || y !== undefined && pierTop(x, z, y) > -1e8 ? 0 : shoreWet(s); if (lushAt(x, z) < .5) return 0; } return macro(x, z).sea; };
 export const cityAmt = (x, z) => macro(x, z).city;
