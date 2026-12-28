@@ -60,25 +60,34 @@ export function moment(K, t, o) {
 // how much of the turn and the bend each part of the back takes; neck and head give it back, so he keeps looking ahead
 export const TWIST = { Spine: [.30, .34], Spine1: [.35, .36], Spine2: [.35, .30], Neck: [-.42, -.36], Head: [-.46, -.40] };
 
+const CANT = .32, REST = .013;           // how far the bow is tipped to the right, how high the arrow lies over the grip
 const X = v(), Y = v(), Z = v(), UP = v(0, 1, 0), M0 = new T.Matrix4(), M1 = new T.Matrix4(), M2 = new T.Matrix4(), P1 = v(), P2 = v(), Q1 = new T.Quaternion(), Q2 = new T.Quaternion(), S1 = v();
 const handOf = (r, s) => { const q = r.wq[s + '_Hand'].clone().multiply(r.S[s + '_Hand'].clone().invert()); return { h: v(0, 1, 0).applyQuaternion(q), k: v(0, 0, 1).applyQuaternion(q) }; };
 const palm = (h, k, s) => v().crossVectors(h, k).multiplyScalar(s === 'L' ? 1 : -1);
 // a hand put to a grip that lies along `along`. w: how much of it, the rest stays with the walk
-function hold(r, s, grip, along, pole, w, tilt = .78) {
-  const now = handOf(r, s), at = r.wp[s + '_Hand'], sh = r.wp[s + '_UpperArm'], h = v().subVectors(grip, sh).normalize(); h.addScaledVector(along, -h.dot(along) * tilt).normalize(); const kn = along.clone().addScaledVector(h, -along.dot(h)).normalize(); let pm = palm(h, kn, s);
+function hold(r, s, grip, along, pole, w, tilt = .78, to = null) {
+  const now = handOf(r, s), at = r.wp[s + '_Hand'], sh = r.wp[s + '_UpperArm'], h = to ? v().copy(to) : v().subVectors(grip, sh).normalize(); h.addScaledVector(along, -h.dot(along) * tilt).normalize(); const kn = along.clone().addScaledVector(h, -along.dot(h)).normalize(); let pm = palm(h, kn, s);
   const wrist = v().copy(grip).addScaledVector(h, -.088).addScaledVector(pm, -.022); if (w < 1) { const el = v().subVectors(r.wp[s + '_Forearm'], v().lerpVectors(sh, at, .5)).normalize(); wrist.lerpVectors(at, wrist, w); h.lerpVectors(now.h, h, w).normalize(); kn.lerpVectors(now.k, kn, w).normalize(); pole.lerpVectors(el, pole.normalize(), w); }
   r.arm(s, wrist, pole, h, kn); const g = v().copy(r.wp[s + '_Hand']).addScaledVector(h, .088).addScaledVector(palm(h, v().copy(kn).addScaledVector(h, -kn.dot(h)).normalize(), s), .022); return { g, h, kn };
 }
+// where the elbow has to point so that it comes to lie at height h (along u): of the two such places the one that lies more along `to`
+function level(sh, wr, [ua, fa], u, to, h) {
+  const n = v().subVectors(wr, sh), L = Math.min(n.length(), ua + fa - .002); n.normalize(); const x = (ua * ua - fa * fa + L * L) / (2 * L), rr = Math.sqrt(Math.max(1e-4, ua * ua - x * x)), e1 = v().copy(u).addScaledVector(n, -u.dot(n)), m = Math.max(.05, e1.length()); e1.normalize(); const e2 = v().crossVectors(n, e1), c = cl((h - sh.dot(u) - x * n.dot(u)) / (rr * m), -1, 1), s = Math.sqrt(1 - c * c); return e1.multiplyScalar(c).addScaledVector(e2, e2.dot(to) > 0 ? s : -s).normalize();
+}
 // ---- after the legs and the back are done ----
 export function stance(r, w, b, O) {
-  const A = w.arms, gear = r.gear, sword = gear.sword; gear.out = false; if (!A) return; const F = v(-Math.sin(w.yaw + (w.whirl || 0)), 0, -Math.cos(w.yaw + (w.whirl || 0))), R = v(-F.z, 0, F.x), N = r.wp.Neck, D = v(), g = v(); let right = null; if (A.body && (A.bl > .002 || A.bt > .002)) { right = perform(r, w, b, O, A.body, A.bl, A.bt); if (right) D.copy(right.D); }
+  const A = w.arms, gear = r.gear, sword = gear.sword; gear.out = false; if (!A) return; const F = v(-Math.sin(w.yaw + (w.whirl || 0)), 0, -Math.cos(w.yaw + (w.whirl || 0))), R = v(-F.z, 0, F.x), N = r.wp.Neck, D = v(), g = v(); let right = null; if (A.body && (A.bl > .002 || A.bt > .002)) { right = perform(r, w, b, O, A.body, A.bl, A.bt, (A.hip || 0) * A.bt); if (right) D.copy(right.D); }
   if (A.k > .002 && A.key) { const q = A.key; g.copy(N).addScaledVector(R, q[0] * A.s).addScaledVector(F, q[1] * A.s).addScaledVector(UP, q[2] * A.s); D.set(0, 0, 0).addScaledVector(R, q[3]).addScaledVector(F, q[4]).addScaledVector(UP, q[5]).normalize(); right = hold(r, 'R', g, D, v().copy(R).multiplyScalar(.85).addScaledVector(UP, -.55).addScaledVector(F, -.35), A.k);
     if (A.two > .01) hold(r, 'L', v().copy(right.g).addScaledVector(D, -.12), D, v().copy(R).multiplyScalar(-.85).addScaledVector(UP, -.6).addScaledVector(F, -.2), A.two * A.k); }
-  // the bow: left arm out, right hand at the string
+  // the bow. Elbow, hand, arrow and bow hand lie in one straight line with what he aims at; the string comes to his chin, the bow arm is
+  // stretched. While he draws he pushes the bow away and pulls the string back; after the shot the hand goes on past his ear
   A.bowAt = null; if (A.bow > .002) {
-    const a = v().copy(A.aim).normalize(), up = v().copy(UP).addScaledVector(a, -a.y).normalize().addScaledVector(R, .22).normalize(), side = v().crossVectors(a, up).normalize(), lift = r.wp.L_UpperArm.clone().addScaledVector(a, .545 * A.s).addScaledVector(side, .03), L = hold(r, 'L', lift, up, v().copy(R).multiplyScalar(-.7).addScaledVector(UP, -.75), A.bow, 1);
-    const rest = v().copy(L.g).addScaledVector(a, -.17), full = v().copy(N).addScaledVector(R, .09).addScaledVector(UP, .055).addScaledVector(a, .13); full.addScaledVector(side, side.dot(v().subVectors(L.g, full)) * .55); const st = v().lerpVectors(rest, full, A.draw);
-    if (A.pull > .002) hold(r, 'R', v().copy(st).addScaledVector(a, -.03), up, v().copy(R).multiplyScalar(.9).addScaledVector(UP, .15).addScaledVector(a, -.4), A.pull * A.bow, 1);
+    const a = v().copy(A.aim).normalize(), sd = v().crossVectors(a, UP).normalize(), u0 = v().crossVectors(sd, a), up = v().copy(u0).multiplyScalar(Math.cos(CANT)).addScaledVector(sd, Math.sin(CANT)), side = v().crossVectors(a, up), dr = A.draw, fl = A.after || 0, chin = v().copy(r.wp.Head).addScaledVector(sd, .096).addScaledVector(u0, -.072);
+    // how deep he draws follows from his own arm: so far that the forearm lies level behind the arrow, the elbow a finger above it
+    { const sh = r.wp.R_UpperArm, [ua, fa] = r.len.R, up1 = .030, q = v().subVectors(chin, sh), x = q.dot(sd) + .022, y = q.dot(u0) + up1, back = Math.sqrt(Math.max(.02, ua * ua - x * x - y * y)), deep = sh.dot(a) - back + Math.sqrt(fa * fa - up1 * up1) + .114 - r.wp.Head.dot(a); chin.addScaledVector(a, cl(deep, -.085, .05)); }
+    const w0 = v().copy(chin).addScaledVector(up, -REST).addScaledVector(a, -.088).addScaledVector(side, -.022).sub(r.wp.L_UpperArm), full = (r.len.L[0] + r.len.L[1]) * .988, wa = w0.dot(a), D = -wa + Math.sqrt(Math.max(.01, wa * wa - w0.lengthSq() + full * full)), far = lerp(Math.min(.47, D), D, Math.max(dr, fl));
+    const L = hold(r, 'L', v().copy(chin).addScaledVector(up, -REST).addScaledVector(a, far), up, v().copy(sd).multiplyScalar(-.75).addScaledVector(UP, -.6), A.bow, 1, a), nock = v().copy(L.g).addScaledVector(up, REST).addScaledVector(a, -.17), st = nock.lerp(chin, dr);
+    if (A.pull > .002) { const k = Math.max(dr, fl), hp = v().copy(st).lerp(chin, fl).addScaledVector(a, -.026 - .17 * fl).addScaledVector(u0, .035 * fl).addScaledVector(sd, .05 * fl), wr = v().copy(hp).addScaledVector(a, -.088), sh = r.wp.R_UpperArm, pole = level(sh, wr, r.len.R, u0, v().copy(sd).multiplyScalar(.5).addScaledVector(a, -.87), wr.dot(u0) + .030), to = v().subVectors(hp, sh).normalize().lerp(a, ss(0, .7, k)).normalize(); hold(r, 'R', hp, up, pole, A.pull * A.bow, 1, to); }
     A.bowAt = { p: L.g, a, up, side, st };
   }
   // the sword: on his back, or in his fist

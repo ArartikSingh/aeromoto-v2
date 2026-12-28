@@ -3,12 +3,18 @@
 import * as T from '../vendor/three.module.min.js';
 import { height, surf } from './terrain.js';
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), ss = (a, b, x) => { x = cl((x - a) / (b - a)); return x * x * (3 - 2 * x); }, UP = v(0, 1, 0), Q = () => new T.Quaternion();
-const HIP = 0, PEL = 3, CHE = 7, HEAD = 11, ANK = [15, 18], KNE = [21, 24], TOE = [27, 30], HAND = { R: 33, L: 45 };
+const AX = v(1, 0, 0), AY = v(0, 1, 0), AZ = v(0, 0, 1), q1 = Q(), q2 = Q(), HIP = 0, PEL = 3, CHE = 7, HEAD = 11, ANK = [15, 18], KNE = [21, 24], TOE = [27, 30], HAND = { R: 33, L: 45 };
 export class Deeds {
   constructor(d) {
     const raw = atob(d.d), b = new Uint8Array(raw.length); for (let i = 0; i < b.length; i++) b[i] = raw.charCodeAt(i); const q = new Int16Array(b.buffer), W = this.w = d.w; let o = 0; this.c = {}; for (const c of d.clips) { const f = new Float32Array(c.N * W); for (let i = 0; i < f.length; i++) f[i] = q[o++] / 8192; this.c[c.n] = { T: c.T, N: c.N, f }; }
     // the archer stands sideways to what he aims at, feet apart
     const g = this.c.guard.f.slice(0, W), a = Math.sin(-.46), c = Math.cos(-.46); g.set([0, 0, .925], HIP); g.set([0, 0, a, c], PEL); g.set([0, 0, a, c], CHE); g.set([-.12, .36, 0, .12, -.36, 0], ANK[0]); g.set([.35, .93, .1, .85, .52, .1], KNE[0]); g.set([.50, .72, -.48, .86, .16, -.48], TOE[0]); this.c.archer = { T: 1, N: 1, f: g };
+  }
+  // k: how far the string is drawn, up: how steeply he aims. Hips and chest open to the side while he draws, the head stays on the target
+  archer(k, up, t, out) {
+    this.at('archer', 0, out); const s = Math.sin(t * 1.7), set = (o, a) => { out[o] = a.x; out[o + 1] = a.y; out[o + 2] = a.z; out[o + 3] = a.w; }, turn = z => q2.setFromAxisAngle(AZ, z), bend = x => q1.setFromAxisAngle(AX, x);
+    out[2] = .950 + .003 * s; bend(up * .10); set(PEL, q1.multiply(turn(lerp(-.60, -1.02, k)))); bend(up * .84 + .012 * s); set(CHE, q1.multiply(turn(lerp(-.52, -1.10, k)))); bend(up * .92); q1.multiply(q2.setFromAxisAngle(AY, .11 * k)); set(HEAD, q1.multiply(turn(-.05 * k)));
+    out.set([-.085, .315, 0, .085, -.315, 0], ANK[0]); return out;
   }
   at(n, t, out, loop = false) { const c = this.c[n], W = this.w, x = (loop ? ((t / c.T) % 1 + 1) % 1 : cl(t / c.T)) * (c.N - 1), i = Math.min(Math.floor(x), Math.max(0, c.N - 2)), k = c.N > 1 ? x - i : 0, a = i * W, b = a + (c.N > 1 ? W : 0); for (let j = 0; j < W; j++) out[j] = c.f[a + j] + (c.f[b + j] - c.f[a + j]) * k; return out; }
   // a move is a chain of pieces: [clip, from, to, how fast]. t: time in the move. The way walked so far is added up over the pieces
@@ -20,14 +26,14 @@ export function blend(a, b, k, out) { for (const o of [PEL, CHE, HEAD]) { let d 
 
 const palm = (h, k, s) => v().crossVectors(h, k).multiplyScalar(s === 'L' ? 1 : -1);
 // r: the rider, d: the pose, kl: how much of hips and legs, kt: of back, head and arms. The rest stays with the walk that was drawn before
-export function perform(r, w, b, O, d, kl, kt) {
+export function perform(r, w, b, O, d, kl, kt, kp = kl) {
   const B = r.B, yaw = w.yaw + (w.whirl || 0), F = v(-Math.sin(yaw), 0, -Math.cos(yaw)), R = v(-F.z, 0, F.x), turn = Q().setFromAxisAngle(UP, yaw + Math.PI), G = v().copy(b.p).sub(O).addScaledVector(UP, -.55), leg = (r.len.L[2] + r.len.L[3] + r.len.R[2] + r.len.R[3]) / 2 * 1.0, arm = r.len.R[0] + r.len.R[1], ankle = r.build.ankle, air = w.airK || 0;
   const dir = i => v().addScaledVector(R, d[i]).addScaledVector(F, d[i + 1]).addScaledVector(UP, d[i + 2]), turnAt = i => { const a = dir(i); return new T.Quaternion(a.x, a.y, a.z, d[i + 3]).normalize(); }, gy = p => cl(surf(p.x + O.x, p.z + O.z, b.p.y) - O.y - G.y, -.45, .45) * (1 - air);
   const put = (n, q, k) => { const c = r.wq[n]; let W = c; if (q && k > 0) { W = q.clone().multiply(turn).multiply(r.rq[n]); if (k < 1) W = c.clone().slerp(W, k); } r.wq[n] = W.clone(); B[n].quaternion.copy(r.wq[B[n].parent.name].clone().invert().multiply(W)); };
   // hips
   const qp = turnAt(PEL), qc = turnAt(CHE), qh = turnAt(HEAD), feet = [0, 1].map(i => { const a = v().copy(G).addScaledVector(R, d[ANK[i]] * leg).addScaledVector(F, d[ANK[i] + 1] * leg); a.g = gy(a); return a; }), lo = Math.min(feet[0].g, feet[1].g), hi = Math.max(feet[0].g, feet[1].g), was = [0, 1].map(i => { const s = i ? 'R' : 'L'; return { an: r.wp[s + '_Foot'].clone(), pole: v().subVectors(r.wp[s + '_Calf'], v().lerpVectors(r.wp[s + '_Thigh'], r.wp[s + '_Foot'], .5)).normalize(), q: r.wq[s + '_Foot'].clone(), toe: r.wq[s + '_Toe0']?.clone() }; });
   const off = v().addVectors(r.rp.L_Thigh, r.rp.R_Thigh).multiplyScalar(.5).sub(r.rp.Pelvis).applyQuaternion(turn).applyQuaternion(qp), hip = v().copy(G).addScaledVector(UP, ankle + d[2] * leg + lerp(lo, hi, .25)).sub(off), pel = r.wp.Pelvis.clone().lerp(hip, kl);
-  r.wp.Pelvis = pel; { const P = B.Pelvis, W = r.wq.Pelvis.clone().slerp(qp.clone().multiply(turn).multiply(r.rq.Pelvis), kl); P.position.copy(P.parent.worldToLocal(pel.clone())); P.quaternion.copy(P.parent.getWorldQuaternion(Q()).invert().multiply(W)); r.wq.Pelvis = W; }
+  r.wp.Pelvis = pel; { const P = B.Pelvis, W = r.wq.Pelvis.clone().slerp(qp.clone().multiply(turn).multiply(r.rq.Pelvis), Math.max(kl, kp)); P.position.copy(P.parent.worldToLocal(pel.clone())); P.quaternion.copy(P.parent.getWorldQuaternion(Q()).invert().multiply(W)); r.wq.Pelvis = W; }
   // back, neck and head
   for (const [n, k] of [['Spine', .34], ['Spine1', .68], ['Spine2', 1]]) { r.at(n); put(n, Q().slerpQuaternions(qp, qc, k), kt); } r.at('Neck'); put('Neck', Q().slerpQuaternions(qc, qh, .5), kt); r.at('Head'); put('Head', qh, kt);
   // legs

@@ -155,7 +155,7 @@ export class Arms {
     this.nock.visible=!!o&&o.draw>.012;
     if(!o)return;
     const draw=this.u.uDraw.value=sat(o.draw),heat=this.u.uHeat.value=sat(o.charge);
-    m.position.copy(o.at);m.quaternion.setFromRotationMatrix(this.basis.makeBasis(o.side,o.up,o.aim));
+    m.position.copy(o.at);m.quaternion.setFromRotationMatrix(this.basis.makeBasis(this.tmp.crossVectors(o.up,o.aim),o.up,o.aim));
     if(this.nock.visible){
       const aim=this.vec.subVectors(o.at,o.string).addScaledVector(o.up,.013);
       if(aim.lengthSq()<.0001)aim.copy(o.aim);

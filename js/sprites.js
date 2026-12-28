@@ -24,7 +24,7 @@ export class Sprites {
         vec2 lim=clamp(s/iM.x,-iM.y,iM.y); gl_Position=vec4(iP.xy+lim*vec2(${(2 / W).toFixed(8)},${(2 / H).toFixed(8)}),clamp(-vD*.3,-.98,.98),1.); }`,
       fragmentShader: `precision highp float; varying vec3 vCol,vN,vP; varying float vSh,vSl,vD; ${px ? '' : 'uniform vec3 uHP;'}
       void main(){ vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n; float l=dot(n,normalize(vec3(-.45,.72,.55)));
-        ${px ? `vec3 c=vCol*(vSh>.7?1.30:vSh>.4?1.:.56); c*=l<.02?.55:n.y>.75?1.22:1.; c=sqrt(clamp(c,0.,1.)); c=floor(c*7.+.5)/7.; if(vSl>5.5&&vSl<6.5) c=vec3(1.,.95,.25);`
+        ${px ? `vec3 c=vCol*(vSh>.7?1.30:vSh>.4?1.:.56); c*=l<.02?.55:n.y>.75?1.22:1.; c=sqrt(clamp(c,0.,1.)); { float top=max(c.r,max(c.g,c.b)),s=floor(top*7.+.5)/7.; c=floor(c*s/max(top,.01)*22.+.5)/22.; } if(vSl>5.5&&vSl<6.5) c=vec3(1.,.95,.25);`
         : `float t=l*.5+.5,ck=mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y),2.)-.5; t=floor(t*4.6+ck*.42)/4.; vec3 c=vCol*(.60+.55*vSh); c=c*mix(vec3(.34,.30,.52),vec3(1.28,1.20,1.04),clamp(t,0.,1.)); c=sqrt(clamp(c,0.,1.)); c=floor(c*15.+.5)/15.; if(vSl>8.5&&vSl<9.5) c=vec3(.75,.98,1.);`}
         gl_FragColor=vec4(c,.12+.86*clamp(vD*.36+.5,0.,1.)); }` });
     this.m8 = mat(true); this.m16 = mat(false); this.sets = [];
@@ -42,7 +42,7 @@ export class Sprites {
         vec4 l=texture2D(uSheet,(o+vec2(max(c.x-1.,0.),c.y)+.5)/S),r=texture2D(uSheet,(o+vec2(min(c.x+1.,hi),c.y)+.5)/S),u=texture2D(uSheet,(o+vec2(c.x,min(c.y+1.,hi))+.5)/S),d=texture2D(uSheet,(o+vec2(c.x,max(c.y-1.,0.))+.5)/S); float near=max(max(l.a,r.a),max(u.a,d.a));
         if(vM.z<-.5&&a.a>.05) discard; if(a.a<.05){ if(near<.05) discard; return vec4(vM.w<.5?vec3(.055,.030,.095):mix(vec3(.07,.035,.10),(l.a>.05?l.rgb:r.a>.05?r.rgb:u.a>.05?u.rgb:d.rgb)*.42,.55),.5); }
         if(near>a.a+(vM.w<.5?.085:.075)) return vec4(vM.w<.5?a.rgb*.30:a.rgb*.52,1.); return vec4(a.rgb,1.); }`,
-      color: `vec4 cc=cardC(); if(vM.z>.001&&vM.z<=1.){ vec2 gp=floor(vQ*vU.z*.5); if(fract(sin(dot(gp,vec2(12.9898,78.233)))*43758.5453)<vM.z*1.04) discard; } diffuseColor.rgb=cc.rgb*cc.rgb; { float lc=dot(diffuseColor.rgb,vec3(.3,.56,.14)); diffuseColor.rgb=max(vec3(0.),mix(vec3(lc),diffuseColor.rgb,vM.w<.5?1.42:1.22))*(vM.w<.5?.80:.86); } diffuseColor.rgb*=1.+min(vU.w,0.); if(vU.w>.5) diffuseColor.rgb=vec3(dot(diffuseColor.rgb,vec3(.3,.56,.14)))*vec3(.62,.66,.75);`,
+      color: `vec4 cc=cardC(); if(vM.z>.001&&vM.z<=1.){ vec2 gp=floor(vQ*vU.z*.5); if(fract(sin(dot(gp,vec2(12.9898,78.233)))*43758.5453)<vM.z*1.04) discard; } diffuseColor.rgb=cc.rgb*cc.rgb; { float lc=dot(diffuseColor.rgb,vec3(.3,.56,.14)); diffuseColor.rgb=max(vec3(0.),mix(vec3(lc),diffuseColor.rgb,vM.w<.5?.92:1.22))*(vM.w<.5?.70:.86); } diffuseColor.rgb*=1.+min(vU.w,0.); if(vU.w>.5) diffuseColor.rgb=vec3(dot(diffuseColor.rgb,vec3(.3,.56,.14)))*vec3(.62,.66,.75);`,
       light: `outgoingLight=outgoingLight*.86+diffuseColor.rgb*(uAmb*.42+uNight*.12+.03); { bool eye=vM.w<.5&&cc.r>.97&&cc.g>.86&&cc.b<.45||vM.w>.5&&cc.b>.99&&cc.g>.95&&cc.r<.8; if(eye) outgoingLight=vM.w<.5?vec3(1.55,.78,.02):vec3(.5,1.5,1.9); } if(vM.z>1.5&&dot(cc.rgb,vec3(1.))>.62) outgoingLight=mix(outgoingLight,vec3(1.12,1.04,.88),vM.z-1.5);`,
       frag: s => s.replace(/}\s*$/, ' if(length(vRel)<90.) gl_FragColor.a=.315; }') });          // near ones stay sharp however fast he goes
     const o = this.card = new T.Mesh(g, m); o.frustumCulled = false; o.layers.set(1); o.castShadow = true; o.receiveShadow = true; o.visible = false; near.add(o);

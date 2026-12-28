@@ -4,7 +4,8 @@ import * as T from '../vendor/three.module.min.js';
 import { LITE, patch } from './shared.js';
 export const PX = .066;                  // how big one of their pixels is before they are scaled up, in metres
 // colours 0 to 3 are their own (skin, hair, cloth, cloth), the rest is the same for all of them
-const PALETTE = ['', '', '', '', '#15101f', '#f2ead0', '#ffe838', '#c3152f', '#ff7fa8', '#6b3f22', '#e0a01e', '#8a5a2c', '#e8740c', '#3f7f2a', '#8d97ad', '#7a3fb0'];
+// all of them dusty: ash, moss, plum and old wood, as in the haunted villages they stand in. Only the eyes glow, like the lanterns
+const PALETTE = ['', '', '', '', '#17121d', '#cfc4ab', '#ffe838', '#6e333b', '#a27a83', '#57453b', '#9c875a', '#6d5642', '#7c5744', '#59603f', '#7d7f8d', '#5d4c69'];
 const DARK = 4, BONE = 5, EYE = 6, RED = 7, PINK = 8, HIDE = 9, STRAW = 10, WOOD = 11, PUMP = 12, STEM = 13, IRON = 14, PLUM = 15, S0 = 0, H1 = 1, C2 = 2, C3 = 3;
 const lin = h => { const c = new T.Color(h); return `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`; };
 export const pal = i => new T.Color(PALETTE[i]);
@@ -78,9 +79,9 @@ export function pixelBody(poses, kind, low) {
   }
   return V;
 }
-// what they look like: always the same for the same dice throw. Greens, blues and greys from an old machine
-const SKIN = ['5fb84a', '4f9e58', '7fc24a', '46a08a', '8fae5a', '6a9ad0', '9a86c8'], WIG = ['2a1f3a', '5a2c1c', '1f3a4a', 'c94f2a', 'd8d0b8'], RAG = ['7a4fb0', '3a5fc0', 'c0622a', '2f8f8a', 'a03a5a', '8a8a9a', 'b08a3a', '46508a'], hex = s => parseInt(s, 16);
-export function pixelLooks(kind, r) { const f = n => { const x = Math.sin(r * 917.3 + n * 78.233) * 43758.5453; return x - Math.floor(x); }, p = (L, n) => hex(L[Math.floor(f(n) * L.length) % L.length]); const a = p(RAG, 3); let b = p(RAG, 4); if (a === b) b = hex('4a5570'); return { col: [p(SKIN, 1), p(WIG, 2), a, b], tall: { dead: 1.28, deadw: 1.24, husk: 1.22, gaunt: 1.72, brute: 2.05, crawl: 1.25 }[kind] * (.96 + .1 * f(5)), wide: { dead: 1.28, deadw: 1.24, husk: 1.3, gaunt: 1.45, brute: 2.0, crawl: 1.28 }[kind] * (.97 + .06 * f(6)), dead: true, pix: true }; }
+// what they look like: always the same for the same dice throw. Faded moss, ash and plum
+const SKIN = ['7c8768', '8a8f74', '717d6a', '94907a', '7d8480', '8a7f8c', '86866a'], WIG = ['2c2430', '46342c', '363640', '6e4636', 'a59c8a'], RAG = ['544a58', '4b4f5c', '665247', '555c55', '62484c', '69666b', '6f644c', '454250'], hex = s => parseInt(s, 16);
+export function pixelLooks(kind, r) { const f = n => { const x = Math.sin(r * 917.3 + n * 78.233) * 43758.5453; return x - Math.floor(x); }, p = (L, n) => hex(L[Math.floor(f(n) * L.length) % L.length]); const a = p(RAG, 3); let b = p(RAG, 4); if (a === b) b = hex('3f3c4a'); return { col: [p(SKIN, 1), p(WIG, 2), a, b], tall: { dead: 1.28, deadw: 1.24, husk: 1.22, gaunt: 1.72, brute: 2.05, crawl: 1.25 }[kind] * (.96 + .1 * f(5)), wide: { dead: 1.28, deadw: 1.24, husk: 1.3, gaunt: 1.45, brute: 2.0, crawl: 1.28 }[kind] * (.97 + .06 * f(6)), dead: true, pix: true }; }
 // the colours, for the material in folk.js
 export const PIXGLSL = `vec3 pixC(float s,vec3 a,vec3 b,vec3 c,vec3 d){ if(s<.5) return a; if(s<1.5) return b; if(s<2.5) return c; if(s<3.5) return d; ${PALETTE.map((h, i) => h ? `if(s<${i + .5}) return ${lin(h)};` : '').join(' ')} return vec3(1.); }`;
 
@@ -97,7 +98,7 @@ export class Pixels {
   mark(x, y, z, k = 1, c = [2.2, 1.5, .1]) { this.dot(x, y + .30 * k, z, .30 * k, .56 * k, INK); this.dot(x, y - .14 * k, z, .30 * k, .28 * k, INK); this.dot(x, y + .30 * k, z, .17 * k, .43 * k, c); this.dot(x, y - .14 * k, z, .17 * k, .15 * k, c); }
   bar(x, y, z, w, part) { this.dot(x, y, z, w + .10, .24, INK); this.dot(x, y, z, Math.max(.06, w * part), .13, part > .5 ? [.3, 1.5, .15] : part > .25 ? [1.9, 1.1, .05] : [1.9, .12, .1]); }
   // stray pixels that rise out of haunted ground and wink out
-  motes(dt, x, y, z, k) { this.mt = (this.mt || 0) + dt * k * (LITE ? 9 : 26); while (this.mt > 1) { this.mt--; if (this.L.length > this.cap * .5) continue; const R = Math.random, a = R() * 6.283, d = 4 + 34 * Math.sqrt(R()), c = [[.05, 1.3, .16], [1.2, .06, .9], [.08, .9, 1.3], [.45, .06, .95]][R() * 4 | 0]; this.L.push({ x: x + Math.sin(a) * d, y: y - .4 + 2 * R(), z: z + Math.cos(a) * d, vx: 0, vy: .5 + 1.2 * R(), vz: 0, s: .05 + .07 * R(), t: 0, end: 1.6 + 2.4 * R(), f: -1e9, c, up: 1 }); } }
+  motes(dt, x, y, z, k) { this.mt = (this.mt || 0) + dt * k * (LITE ? 9 : 26); while (this.mt > 1) { this.mt--; if (this.L.length > this.cap * .5) continue; const R = Math.random, a = R() * 6.283, d = 4 + 34 * Math.sqrt(R()), c = [[.34, .42, .20], [.46, .24, .44], [.80, .50, .18], [.30, .27, .42]][R() * 4 | 0]; this.L.push({ x: x + Math.sin(a) * d, y: y - .4 + 2 * R(), z: z + Math.cos(a) * d, vx: 0, vy: .5 + 1.2 * R(), vz: 0, s: .05 + .07 * R(), t: 0, end: 1.6 + 2.4 * R(), f: -1e9, c, up: 1 }); } }
   update(dt, org) {
     const P = this.A.sP.array, C = this.A.sC.array; let n = 0; for (let i = this.L.length - 1; i >= 0; i--) { const e = this.L[i]; e.t += dt; if (e.t > e.end) { this.L.splice(i, 1); continue; } if (!e.up) e.vy -= 17 * dt; e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt; const g = e.f + e.s * .5; if (e.y < g) { e.y = g; e.vy = e.vy < -1.6 ? -e.vy * .42 : 0; e.vx *= .55; e.vz *= .55; } }
     for (const e of this.L) { if (e.end - e.t < .55 && (e.t * 14 | 0) & 1) continue; const i = n++ * 4; P[i] = e.x - org.x; P[i + 1] = e.y - org.y; P[i + 2] = e.z - org.z; P[i + 3] = e.s; C[i] = e.c[0]; C[i + 1] = e.c[1]; C[i + 2] = e.c[2]; C[i + 3] = e.up ? -e.s : e.s; }
@@ -105,4 +106,4 @@ export class Pixels {
     this.g.instanceCount = n; this.m.visible = n > 0; if (n) for (const k in this.A) { this.A[k].clearUpdateRanges(); this.A[k].addUpdateRange(0, n * 4); this.A[k].needsUpdate = true; }
   }
 }
-export const pixelCols = e => [e.col[0], e.col[0], e.col[1], e.col[2], e.col[3], 0x15101f, 0xf2ead0, 0xc3152f];
+export const pixelCols = e => [e.col[0], e.col[0], e.col[1], e.col[2], e.col[3], 0x17121d, 0xcfc4ab, 0x5c343a];
