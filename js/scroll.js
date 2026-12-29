@@ -4,6 +4,11 @@ import {patch,U} from './shared.js';
 // A single reusable 96 x 80 cel. Coordinates grow down from the crown.
 const palette=[0,0x150e23,0x392046,0x732243,0xc3223f,0xff5340,0xbf642b,0xffbc39,0xffef8e,0x436349,0x8db451,0xd0df73,0xa46a53,0xffcb87,0xfff2c6,0xffffff,0x565373,0x29283e];
 const W=96,H=80;
+// Which of the eight sides is seen. The last one stays until the next is clearly nearer: he must not flicker between two.
+export function turned(q,was){
+  const v=Math.round(q);if(was===undefined)return v;
+  const d=q-was;return Math.abs(d-8*Math.round(d/8))<.66?was:v;
+}
 export class Scroll{
   constructor(near){
     this.data=new Uint8Array(W*H*4);
@@ -16,7 +21,9 @@ export class Scroll{
       begin:`vec3 transformed=position;
         transformed.x+=position.y*tilt;
         transformed=transformed*mat3(viewMatrix);`,
-      light:'outgoingLight=mix(outgoingLight*(1.08-.20*uNight),vec3(1.,.66,.33),hit);'
+      light:'outgoingLight=mix(outgoingLight*(1.08-.20*uNight),vec3(1.,.66,.33),hit);',
+      // near ones stay sharp however fast he goes
+      frag:s=>s.replace(/}\s*$/,' if(length(vRel)<140.) gl_FragColor.a=.315; }')
     });
     this.g=new T.Mesh(new T.PlaneGeometry(6,5).translate(0,2.5,0),m);
     near.add(this.g);this.hide();this.dist=this.time=0;
@@ -129,7 +136,7 @@ export class Scroll{
     this.time+=dt;this.dist+=dt*(s.speed||0);
     const f=Math.floor((s.t??this.time)*18),cam=U.uCam.value;
     const a=Math.atan2(s.p.x-cam.x,s.p.z-cam.z)-(s.yaw||0);
-    const v=Math.round(Math.atan2(Math.sin(a),Math.cos(a))*4/Math.PI);
+    const v=turned(Math.atan2(Math.sin(a),Math.cos(a))*4/Math.PI,this.view);
     this.u.tilt.value=(s.lean||0)*-.46+(s.pitch||0)*Math.sin(a);
     if(f===this.beat&&v===this.view&&s.mood===this.mood)return;
     this.beat=f;this.view=v;this.mood=s.mood;this.flip=v>0;

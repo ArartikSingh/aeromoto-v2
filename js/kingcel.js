@@ -1,5 +1,6 @@
 import * as T from '../vendor/three.module.min.js';
 import {patch,U} from './shared.js';
+import {turned} from './scroll.js';
 
 // A single reusable 112 x 112 cel. Coordinates grow down from the crown.
 const palette=[0,0x150e23,0x392046,0x732243,0xc3223f,0xff5340,0xbf642b,0xffbc39,0xffef8e,0x436349,0x8db451,0xd0df73,0xa46a53,0xffcb87,0xfff2c6,0xffffff,0x565373,0x29283e];
@@ -16,7 +17,9 @@ export class KingCel{
       begin:`vec3 transformed=position;
         transformed.x+=position.y*tilt;
         transformed=transformed*mat3(viewMatrix);`,
-      light:'outgoingLight=mix(outgoingLight*(1.08-.20*uNight),vec3(1.6),hit);'
+      light:'outgoingLight=mix(outgoingLight*(1.08-.20*uNight),vec3(1.6),hit);',
+      // near ones stay sharp however fast he goes
+      frag:s=>s.replace(/}\s*$/,' if(length(vRel)<140.) gl_FragColor.a=.315; }')
     });
     this.g=new T.Mesh(new T.PlaneGeometry(9,9).translate(0,4.5,0),m);
     near.add(this.g);this.hide();
@@ -41,7 +44,7 @@ export class KingCel{
   draw(dt,s){
     if(!s)return this.hide();
     const cam=U.uCam.value,a=Math.atan2(s.p.x-cam.x,s.p.z-cam.z)-s.yaw;
-    const v=Math.round(Math.atan2(Math.sin(a),Math.cos(a))*4/Math.PI),f=Math.floor(s.t*18);
+    const v=turned(Math.atan2(Math.sin(a),Math.cos(a))*4/Math.PI,this.view),f=Math.floor(s.t*18);
     this.g.visible=true;this.g.position.copy(s.p);
     this.g.scale.setScalar((s.size??1)*(s.mood==='beaten'?.58:1));
     this.u.hit.value=s.hit||0;

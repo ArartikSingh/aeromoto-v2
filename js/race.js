@@ -208,7 +208,7 @@ export class Race{
     this.active=true;this.root.visible=true;this.badges.mesh.count=0;
     this.screen.visible=true;this.burst.value=0;this.clock=0;this.count=4;this.cleared=false;
     this.progress=this.speed=this.taunt=this.hurt=this.penalty=this.jumped=0;
-    this.pass=0;this.cool=1.2;this.pattern=0;this.offset=7*this.side;
+    this.pass=0;this.cool=1.2;this.pattern=0;this.offset=7*this.side;this.drift=this.wing=this.room=0;
     this.pose.yaw=0;this.pose.mood='taunt';this.pose.speed=0;
     return true;
   }
@@ -252,6 +252,8 @@ export class Race{
     }
     return x;
   }
+  // The same line with its corners at gates and ramps rounded off.
+  way(d){return (this.line(d-18)+2*this.line(d-9)+2*this.line(d)+2*this.line(d+9)+this.line(d+18))/8;}
   rival(dt,bike,d){
     const p=bike.p,prior=this.progress,gap=prior-d;
     this.taunt-=dt;this.hurt-=dt;
@@ -270,16 +272,21 @@ export class Race{
     }
     this.progress+=step;
     if(dt>0)this.pose.speed=step/dt;
-    const z=this.startZ-this.progress,center=this.line(this.progress);
+    const z=this.startZ-this.progress,center=this.way(this.progress);
     let offset=this.side*7;
     if(Math.abs(z-p.z)<32){
       const dx=p.x-center;
       if(Math.abs(z-p.z)>10&&Math.abs(offset-dx)<5)this.side=dx>0?-1:1;
       offset=7*this.side;
     }
-    this.offset=mix(this.offset,offset,1-Math.exp(-dt*6));
+    // He changes sides like somebody who steers: speeding up, then slowing down again.
+    this.drift+=((offset-this.offset)*14-this.drift*7.5)*dt;this.offset+=this.drift*dt;
     let x=center+this.offset;
-    if(Math.abs(z-p.z)<6&&Math.abs(x-p.x)<4)x=p.x+(this.king.x>=this.prev.x?4:-4);
+    // Next to you he keeps a bike's width away. That grows while he draws near, so he never jumps aside.
+    const beside=1-smooth(clamp((Math.abs(z-p.z)-5)/13,0,1)),dx=x-p.x;
+    const right=beside>0?(this.wing||=dx>=0?1:-1):(this.wing=0);
+    const room=right&&dx*right<4?(4-dx*right)*right*beside:0;
+    this.room=mix(this.room,room,1-Math.exp(-dt*9));x+=this.room;
     if(step>.001)this.pose.yaw=mix(this.pose.yaw,Math.atan2(this.king.x-x,step),1-Math.exp(-dt*8));
     let y=height(x,z);
     for(let i=1;i<this.path.length;i++){

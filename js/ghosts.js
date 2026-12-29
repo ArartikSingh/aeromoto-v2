@@ -24,14 +24,19 @@ export class Ghosts {
   finish(score) { this.save(score); if (this.kept) this.runs = this.kept; this.rec = null; this.now = []; }
   update(dt, b, O, playing, zen) {
     const n = [0, 0]; this.now = []; let passed = 0; if (playing && this.rec) {
-      this.t += dt; if (zen) this.bot += dt; const d = this.rec.d; if (d.length < MAXS * W && this.t * HZ >= d.length / W) { const q = b.suit ? this.sq(b) : b.q; d.push(Math.round(b.p.x * 50), Math.round(b.p.y * 50), Math.round(b.p.z * 50), Math.round(q.x * 200), Math.round(q.y * 200), Math.round(q.z * 200), Math.round(q.w * 200), b.crashed ? 2 : b.suit ? 1 : 0); }
+      this.t += dt; if (zen) this.bot += dt; const d = this.rec.d; if (d.length < MAXS * W && this.t * HZ >= d.length / W) { const q = b.suit ? this.sq(b) : b.q, late = Math.min(.05, this.t - d.length / W / HZ), V = b.vel; /* where he was at the very moment, not a picture later: else his ghost would go fast and slow by turns */ d.push(Math.round((b.p.x - V.x * late) * 50), Math.round((b.p.y - V.y * late) * 50), Math.round((b.p.z - V.z * late) * 50), Math.round(q.x * 200), Math.round(q.y * 200), Math.round(q.z * 200), Math.round(q.w * 200), b.crashed ? 2 : b.suit ? 1 : 0); }
       this.cool -= dt; if (this.on) this.runs.forEach((r, i) => {
-        const f = this.t * HZ, a = Math.floor(f) * W, D = r.d; if (r.id === this.rec.id || a + W * 2 > D.length) return; const k = f % 1, st = D[a + 7], P = v(D[a], D[a + 1], D[a + 2]).multiplyScalar(.02), Q = v(D[a + W], D[a + W + 1], D[a + W + 2]).multiplyScalar(.02); if (P.distanceTo(Q) < 45) P.lerp(Q, k); const q = new T.Quaternion(D[a + 3], D[a + 4], D[a + 5], D[a + 6]).normalize().slerp(new T.Quaternion(D[a + W + 3], D[a + W + 4], D[a + W + 5], D[a + W + 6]).normalize(), k);
+        const f = this.t * HZ, a = Math.floor(f) * W, D = r.d; if (r.id === this.rec.id || a + W * 2 > D.length) return; const k = f % 1, st = D[a + 7], P = v(D[a], D[a + 1], D[a + 2]).multiplyScalar(.02), Q = v(D[a + W], D[a + W + 1], D[a + W + 2]).multiplyScalar(.02); if (P.distanceTo(Q) < 45) this.glide(D, a, k, P); const q = new T.Quaternion(D[a + 3], D[a + 4], D[a + 5], D[a + 6]).normalize().slerp(new T.Quaternion(D[a + W + 3], D[a + W + 4], D[a + W + 5], D[a + W + 6]).normalize(), k);
         P.x += (i % 2 ? 1 : -1) * (1 + (i >> 1)) * 2.5 * Math.max(0, 1 - this.t / 7);                         // line up side by side at the start
         const far = P.distanceTo(b.p), h = height(P.x, P.z) + .5; if (P.y < h && !st) P.y = h; this.now.push({ i, z: P.z, d: far, st }); const lead = Math.sign(P.z - b.p.z); if (this.lead[i] && lead > this.lead[i] && far < 70 && this.cool < 0) { passed = i + 1; this.cool = 3; } if (Math.abs(P.z - b.p.z) > 3) this.lead[i] = lead;
         if (st === 2 || far > 4500) return; const m = this.m[st], c = Math.min(1, Math.max(0, (far - 2.2) / 4)) * Math.min(1, (D.length - a) / W / 10); m.setMatrixAt(n[st], new T.Matrix4().compose(P.sub(O), q, v(1, 1, 1).multiplyScalar(1 + Math.min(2.2, Math.max(0, far - 60) / 240)))); m.userData.c.setXYZW(n[st]++, ...TINT[i], c); });
     }
     this.m.forEach((m, j) => { m.count = n[j]; m.visible = n[j] > 0; m.instanceMatrix.needsUpdate = m.userData.c.needsUpdate = true; }); return passed;
+  }
+  // a soft line through the kept places, each of them evened out with its two neighbours
+  glide(D, a, k, P) {
+    const n = D.length - W, at = (i, c) => D[Math.min(n, Math.max(0, i)) + c] * .02, far = i => Math.hypot(at(i, 0) - at(i + W, 0), at(i, 1) - at(i + W, 1), at(i, 2) - at(i + W, 2)) > 45; for (let i = a - 2 * W; i <= a + 2 * W; i += W) if (far(i)) { P.lerp(v(at(a + W, 0), at(a + W, 1), at(a + W, 2)), k); return; }
+    const p = [0, 1, 2].map(c => { const e = i => (at(i - W, c) + 2 * at(i, c) + at(i + W, c)) / 4, A = e(a), B = e(a + W), m = (B - e(a - W)) / 2, q = (e(a + 2 * W) - A) / 2; return A + k * (m + k * (3 * (B - A) - 2 * m - q + k * (2 * (A - B) + m + q))); }); P.set(p[0], p[1], p[2]);
   }
   sq(b) { const V = b.vel; return new T.Quaternion().setFromEuler(new T.Euler(Math.atan2(V.y, Math.hypot(V.x, V.z)), Math.atan2(-V.x, -V.z), 0, 'YXZ')); }
 }
