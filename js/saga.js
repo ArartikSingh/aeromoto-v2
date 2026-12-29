@@ -37,7 +37,7 @@ export class Saga {
   // made quietly while the hill is being ridden
   async open(moves, ready) {
     if (this.opening) return this.opening; return this.opening = (async () => {
-      const c = this.crowd = new Crowd(this.near, moves), W = this.wilds; for (const _ of c.parts()) await nap(LITE ? 40 : 12); while (!W.work(LITE ? 4 : 7)) await nap(LITE ? 24 : 8);
+      const c = this.crowd = new Crowd(this.near, moves), W = this.wilds, drawn = W.paint(4, () => nap(LITE ? 24 : 12)); for (const _ of c.parts()) await nap(LITE ? 40 : 24); await drawn;
       try { W.places = new Places(this.near); } catch (e) { console.warn('places', e); } try { W.blight = new (await import('./blight.js')).Blight(this.near); } catch (e) { console.warn('blight', e); }
       try { const R = new (await import('./relics.js')).Relics(this.near); for (const _ of R.parts()) await nap(LITE ? 24 : 6); W.old = R; } catch (e) { console.warn('relics', e); }
       for (const o of [c.sheet.card, W.roots[0], W.things[0]]) { const s = o.visible; o.visible = true; await ready(o, this.near); o.visible = s; } W.crowd = c; this.ready = true;

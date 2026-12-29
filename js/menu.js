@@ -55,6 +55,8 @@ export class Menu {
   // the Story cover: the grass moves. Fetched once the game is up, plays only while the front page is showing, and wherever a
   // phone will not play it by itself (low battery) the still picture under it simply stays
   cover(V, src) {
+    // while he rides nothing of the cover may be left behind the picture: hidden layers that go on moving cost a phone a great deal
+    { const B = this.B, S = this.$('shot'); let t = 0; const clear = () => { if (!B.contains('play')) { clearTimeout(t); t = 0; S.classList.remove('off'); } else t ||= setTimeout(() => S.classList.add('off'), 750); }; new MutationObserver(clear).observe(document.body, { attributes: true, attributeFilter: ['class'] }); clear(); }
     if (matchMedia('(prefers-reduced-motion:reduce)').matches) return; let got = 0, rest = 0; V.muted = true; V.addEventListener('playing', () => V.classList.add('on'));
     const look = async () => { const B = this.B, on = B.contains('ready') && !B.contains('play') && !B.contains('garage'); clearTimeout(rest); if (!on) { if (got === 2) rest = setTimeout(() => V.pause(), 700); return; }
       if (!got) { got = 1; try { const r = await fetch(src); if (!r.ok) throw 0; V.src = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'video/mp4' })); got = 2; } catch { got = 0; return; } if (B.contains('play')) return; } if (got === 2 && V.paused) V.play().catch(() => { }); };

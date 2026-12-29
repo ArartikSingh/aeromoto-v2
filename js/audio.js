@@ -63,7 +63,7 @@ export class Sound {
   // a song that could not be loaded, or that the browser did not let start, is not lost: it is tried again, every second or so and at the next tap or key
   watch(now) {
     const n = performance.now(), s = this.songs?.[this.now]; if (!s || this.held || s.done || s.off || !now && n - (this.seen || 0) < 1500) return; this.seen = n; const e = s.el, from = SONGS[this.now][3]; if (this.c.state !== 'running') this.c.resume();
-    if (e.ended) return; s.still = !e.paused && e.currentTime === s.at ? (s.still || 0) + 1 : 0; s.at = e.currentTime; if (e.error || e.networkState === 3 || s.still > 4) { const at = e.currentTime || from; s.still = 0; e.load(); e.currentTime = at; e.play().catch(() => { }); } else if (e.paused) e.play().catch(() => { });
+    if (e.ended) return; if (!now) { s.still = !e.paused && e.currentTime === s.at ? (s.still || 0) + 1 : 0; s.at = e.currentTime; } const bad = e.error || e.networkState === 3; /* a song that only comes slowly is given its time */ if ((bad || s.still > 13) && n - (s.anew ?? -1e9) > (bad ? 4000 : 25000)) { const at = e.currentTime || from; s.still = 0; s.anew = n; e.load(); e.currentTime = at; e.play().catch(() => { }); } else if (e.paused) e.play().catch(() => { });
   }
   roll(s) { if (this.held) s.held = true; else s.el.play().catch(() => { }); }
   rest(k, ms, sure) { const s = this.songs[k]; clearTimeout(s.off); s.off = setTimeout(() => { s.off = 0; if (sure || this.now !== k) { s.el.pause(); s.held = false; if (!HILL.includes(k)) s.el.currentTime = SONGS[k][3]; } }, ms); }

@@ -4,13 +4,14 @@ import * as T from '../vendor/three.module.min.js';
 import { U, LITE, patch } from './shared.js';
 import { WILD, outBox, inWild, outWild, wildYaw, wildPush, wildTop, woodPush } from './wildmap.js';
 import { standing, castlesNear, wildsNear, wildHere, giantsNear, giantHere, giantPush, height, surf } from './terrain.js';
+import { paint, N0 } from './wildpaint.js';
 import { court } from './court.js';
 import { castlePush } from './castlemap.js';
 import { act, tick, looks } from './folk.js';
 import { Pixels, pixelCols } from './pixels.js';
 const PI = Math.PI, TAU = PI * 2, v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), cl = (x, a, b) => Math.min(b, Math.max(a, x)), ss = (a, b, x) => { x = cl((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, lerp = (a, b, k) => a + (b - a) * k, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), R1 = Math.random;
 const plan = c => c.kind === 'castle' ? court(c) : WILD[c.k], shove = (c, p, r, tall, n) => c.kind === 'castle' ? castlePush(c, p, r, tall) : wildPush(c, p, r, tall, n);
-const LOW = v(-.66, .30, .52).normalize(), N0 = 256, IN = 620, OUT = 900;          // a plan picture is 256 dots wide; people exist from IN metres, until OUT
+const LOW = v(-.66, .30, .52).normalize(), IN = 620, OUT = 900;          // a plan picture is 256 dots wide; people exist from IN metres, until OUT
 const o2 = { u: 0, v: 0 }, away = { x: 0, z: 0 };
 export const NOBLE = /king|queen|elder|priest/;
 
@@ -20,16 +21,14 @@ export class Wilds {
     const d = this.px = new Uint8Array(N0 * N0 * 16), t = this.tex = new T.DataTexture(d, N0 * 2, N0 * 2); t.minFilter = t.magFilter = T.LinearFilter; t.needsUpdate = true; U.uWilM.value = t; this.made = h.store.get('wilds', {}); this.nests(near); this.items(near); this.px8 = new Pixels(near);
   }
   // ---- the picture of a plan: how far it is to a street, to a wall and to water, for the ground's colours and the grass ----
-  *paint(k) {
-    const P = WILD[k], o = this.pics[k] = new Uint8Array(N0 * N0 * 4), R = P.R + 8, S = P.solid.filter(s => s.nest === undefined && !(s.y0 > 2)).map(s => ({ ...s, m: s.r || Math.hypot(s.w, s.d) / 2 })), wet = [], f = m => cl((.5 - m / 12) * 255, 0, 255);
-    if (P.stream) for (let i = 0; i < P.stream.length - 1; i++) wet.push([...P.stream[i], ...P.stream[i + 1]]);
-    for (let j = 0; j < N0; j++) { const V = ((j + .5) / N0 - .5) * 2 * R; for (let i = 0; i < N0; i++) { const u = ((i + .5) / N0 - .5) * 2 * R, n = (j * N0 + i) * 4; let w = 9, a = 9; for (const s of S) { const d = Math.hypot(u - s.u, V - s.v) - s.m; if (d > w) continue; w = Math.min(w, s.r ? d : outBox(s, u, V)); }
-        for (const [x0, y0, x1, y1] of wet) { const x = x1 - x0, y = y1 - y0, t = cl(((u - x0) * x + (V - y0) * y) / (x * x + y * y), 0, 1); a = Math.min(a, Math.hypot(u - x0 - x * t, V - y0 - y * t) - 4.6 - 1.4 * Math.sin((x0 + x * t) * .13)); } if (P.id === 'pond') a = Math.min(a, Math.hypot(u, V) - 24);
-        o[n] = f(P.way(u, V)); o[n + 1] = f(w); o[n + 2] = f(a); o[n + 3] = 255; } if (j % 4 === 3) yield; }
-    P.pic = true;
-  }
   // all pictures and bodies, a little at a time
-  *parts() { for (const k of [0, 3, 1, 2, 4, 6, 5]) if (!this.pics[k]) yield* this.paint(k); }
+  *parts() { for (const k of [0, 3, 1, 2, 4, 6, 5]) if (!this.pics[k]) this.has(k, yield* paint(k)); }
+  has(k, o) { this.pics[k] = o; WILD[k].pic = true; }
+  // a worker makes the pictures, so the ride never waits for them. Where there is none they are made here, a little at a time
+  async paint(ms, wait) {
+    await new Promise(ok => { let w, t = 0; const L = [0, 3, 1, 2, 4, 6, 5].filter(k => !this.pics[k]), end = () => { clearTimeout(t); w?.terminate(); ok(); }; try { w = new Worker(new URL('./wildpaint.js', import.meta.url), { type: 'module' }); } catch { return ok(); } t = setTimeout(end, 60000); w.onerror = end; w.onmessage = e => { this.has(e.data.k, e.data.o); L.pop(); if (!L.length) end(); }; w.postMessage(L); });
+    while (!this.work(ms)) await wait();
+  }
   work(ms) { const e = performance.now() + ms; this.busy ||= this.parts(); while (performance.now() < e) if (this.busy.next().done) return true; return false; }
   // the four pictures the ground can see at a time
   seat(k) { let i = this.slot.indexOf(k); if (i < 0) { if (!WILD[k].pic) return -1; i = this.used.indexOf(Math.min(...this.used)); this.slot[i] = k; const P = this.pics[k], X = (i & 1) * N0, Y = (i >> 1) * N0; for (let j = 0; j < N0; j++) this.px.set(P.subarray(j * N0 * 4, (j + 1) * N0 * 4), ((Y + j) * N0 * 2 + X) * 4); this.tex.needsUpdate = true; } this.used[i] = ++this.look; return i; }
