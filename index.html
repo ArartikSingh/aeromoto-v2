@@ -5,7 +5,7 @@
 <style>
 :root{--a:#00d9ff;--b:#ff1f8f;--c:#ffe600;--k:#12061f;--paper:#fff8ea;--plate:rgba(18,6,31,.52);color-scheme:dark;--slab:Impact,Haettenschweiler,"Arial Narrow Bold","Franklin Gothic Bold","Arial Black",sans-serif;--body:"Avenir Next Condensed","Avenir Next","Segoe UI","Helvetica Neue",Arial,sans-serif}
 *{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden;background:#12061f;font:600 16px/1.3 var(--body);color:#fff;-webkit-user-select:none;user-select:none;touch-action:none}
-#view{position:fixed;inset:0;width:100%;height:100%;display:block;outline:0}button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}button:focus-visible{outline:4px solid #fff;outline-offset:3px}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;outline:0}#view.held{cursor:none}button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}button:focus-visible{outline:4px solid #fff;outline-offset:3px}
 .slab{font-family:var(--slab);font-weight:400;font-style:italic;text-transform:uppercase;letter-spacing:.01em;line-height:.92}
 .out{-webkit-text-stroke:.14em var(--k);paint-order:stroke fill}
 #load{position:fixed;inset:0;display:grid;place-content:center;gap:18px;text-align:center;background:var(--b);background-image:radial-gradient(circle at center,var(--k) 0 26%,transparent 28%);background-size:14px 14px;transition:opacity .6s,visibility .6s;z-index:9}#load.gone{opacity:0;visibility:hidden}#load h1{padding:0 .1em}#track{width:min(420px,76vw);height:26px;border:4px solid var(--k);background:var(--paper);transform:skewX(-14deg);justify-self:center}#bar{height:100%;width:0;background:var(--c);transition:width .25s linear}#msg{background:var(--k);padding:6px 14px;justify-self:center}
@@ -105,7 +105,7 @@ kbd{font:600 14px/1 var(--body);display:inline-block;padding:5px 8px;margin-righ
 <script>
 // Keep a copy on this device, so the game also opens without internet. Starts once the game is up, so it never slows the first load.
 if ('serviceWorker' in navigator && isSecureContext) (async () => {
-  const MINE = 'aeromoto2-e567d616f3b9', STAMP = 'Dec 29, 23:13', box = document.getElementById('saved'), fresh = document.getElementById('fresh'), note = t => { if (!busy) box.textContent = t; }, wait = ms => new Promise(r => setTimeout(r, ms)), had = !!navigator.serviceWorker.controller; let busy = false, next = '';
+  const MINE = 'aeromoto2-c6a1865f6c76', STAMP = 'Dec 29, 23:33', box = document.getElementById('saved'), fresh = document.getElementById('fresh'), note = t => { if (!busy) box.textContent = t; }, wait = ms => new Promise(r => setTimeout(r, ms)), had = !!navigator.serviceWorker.controller; let busy = false, next = '';
   // A new version switches itself on: at once in the menu, never in the middle of a ride. There a button waits in the pause menu
   const change = () => { if (sessionStorage.getItem('to') === next) return; sessionStorage.setItem('to', next); location.reload(); };
   navigator.serviceWorker.addEventListener('message', e => { const m = e.data || {};

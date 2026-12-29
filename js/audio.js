@@ -24,6 +24,7 @@ export class Sound {
     }
   }
   wire(C) {
+    for (const n of ['pointerdown', 'touchend', 'keydown']) addEventListener(n, () => this.watch(true), { passive: true });
     this.c = C; this.on = true; this.master = C.createGain(); this.master.gain.value = this.muted ? 0 : .8; this.master.connect(C.destination); this.all = C.createGain(); this.all.connect(this.master);
     const L = this.fx = C.createDynamicsCompressor(); L.threshold.value = -9; L.ratio.value = 10; L.attack.value = .002; L.release.value = .12; L.connect(this.all);
     const G = this.g = {}, tone = (type, f) => { const q = C.createBiquadFilter(); q.type = type; q.frequency.value = f; q.Q.value = .5; q.connect(this.bed); return q; };
@@ -39,12 +40,12 @@ export class Sound {
   // Every world has its song. Where one gives way to another a muffled explosion swallows the old song, and the new one opens up out of it.
   // On the hill the music goes on where it was when you left; every other song begins with its first note
   music(k) {
-    if (!this.on || !this.songs) return; if (k === 'hill') k = HILL[this.no % HILL.length]; if (k === this.now) return;
+    if (!this.on || !this.songs) return; if (k === 'hill') k = HILL[this.no % HILL.length]; if (k === this.now) return this.watch();
     const was = this.now, old = this.songs[was], s = this.songs[k], jump = was === 'space' && k === 'clash', first = this.fresh, over = s && !jump && !first && this.heard && this.heard !== k; this.now = k; if (k) { this.heard = k; this.fresh = false; } clearTimeout(this.turn);
     const go = () => {
       if (this.now !== k) return; const t = this.c.currentTime, set = (p, v) => { p.cancelScheduledValues(t); p.setValueAtTime(v, t); }, end = jump ? .5 : over ? 2.4 : 6; if (over) this.thud(t);
       if (old) { set(old.g, old.g.value); old.g.linearRampToValueAtTime(0, t + end); if (over) { set(old.f, 9000); old.f.exponentialRampToValueAtTime(240, t + .7); } this.rest(was, end * 1000 + 400); }
-      if (!s) return; const [, loud, soft, from] = SONGS[k], w = jump ? 0 : over ? .5 : .3, hill = HILL.includes(k); clearTimeout(s.off); s.off = 0; set(this.mus.gain, 1); set(s.g, 0); set(s.f, over ? 260 : 20000); if (over) { s.f.setValueAtTime(260, t + w); s.f.exponentialRampToValueAtTime(20000, t + w + 3); }
+      if (!s) return; s.done = false; const [, loud, soft, from] = SONGS[k], w = jump ? 0 : over ? .5 : .3, hill = HILL.includes(k); clearTimeout(s.off); s.off = 0; set(this.mus.gain, 1); set(s.g, 0); set(s.f, over ? 260 : 20000); if (over) { s.f.setValueAtTime(260, t + w); s.f.exponentialRampToValueAtTime(20000, t + w + 3); }
       if (hill ? first || this.next : Math.abs(s.el.currentTime - from) > .02) s.el.currentTime = from; this.next = false; this.roll(s); s.g.setTargetAtTime(loud, t + w, soft);
     };
     if (jump) { const two = BEAT * 2, x = (((ON - old.el.currentTime) % two) + two) % two; this.turn = setTimeout(go, Math.max(0, x * 1000 - 25)); } else go();
@@ -56,8 +57,13 @@ export class Sound {
   }
   // the last explosion takes the music with it: down at once, then duller and further away until nothing is left
   decay(secs = 6) {
-    const s = this.songs?.[this.now]; if (!s) return; const t = this.c.currentTime, v = Math.max(s.g.value, .001); s.g.cancelScheduledValues(t); s.g.setValueAtTime(v, t); s.g.exponentialRampToValueAtTime(v * .45, t + .15); s.g.exponentialRampToValueAtTime(.0008, t + secs); s.g.setValueAtTime(0, t + secs + .02);
+    const s = this.songs?.[this.now]; if (!s) return; s.done = true; const t = this.c.currentTime, v = Math.max(s.g.value, .001); s.g.cancelScheduledValues(t); s.g.setValueAtTime(v, t); s.g.exponentialRampToValueAtTime(v * .45, t + .15); s.g.exponentialRampToValueAtTime(.0008, t + secs); s.g.setValueAtTime(0, t + secs + .02);
     s.f.cancelScheduledValues(t); s.f.setValueAtTime(20000, t); s.f.exponentialRampToValueAtTime(5000, t + .3); s.f.exponentialRampToValueAtTime(220, t + secs * .85); this.rest(this.now, secs * 1000 + 400, true);
+  }
+  // a song that could not be loaded, or that the browser did not let start, is not lost: it is tried again, every second or so and at the next tap or key
+  watch(now) {
+    const n = performance.now(), s = this.songs?.[this.now]; if (!s || this.held || s.done || s.off || !now && n - (this.seen || 0) < 1500) return; this.seen = n; const e = s.el, from = SONGS[this.now][3]; if (this.c.state !== 'running') this.c.resume();
+    if (e.ended) return; s.still = !e.paused && e.currentTime === s.at ? (s.still || 0) + 1 : 0; s.at = e.currentTime; if (e.error || e.networkState === 3 || s.still > 4) { const at = e.currentTime || from; s.still = 0; e.load(); e.currentTime = at; e.play().catch(() => { }); } else if (e.paused) e.play().catch(() => { });
   }
   roll(s) { if (this.held) s.held = true; else s.el.play().catch(() => { }); }
   rest(k, ms, sure) { const s = this.songs[k]; clearTimeout(s.off); s.off = setTimeout(() => { s.off = 0; if (sure || this.now !== k) { s.el.pause(); s.held = false; if (!HILL.includes(k)) s.el.currentTime = SONGS[k][3]; } }, ms); }
