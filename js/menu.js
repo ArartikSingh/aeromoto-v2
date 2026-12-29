@@ -34,15 +34,16 @@ export class Menu {
   }
   live() { return this.B.contains('ready') && (!this.h.playing() || this.h.paused()); }
   tabOf(p) { return document.querySelector(`#ptabs .tab[data-p=${p}]`); }
-  // 'ctl' the controls page, 'more' the small extra list, '' neither
+  // 'ctl' the controls page, 'more' the small extra list, 'dev' the dev tools (dev.js), '' none of them
   open(what) {
-    const B = this.B, was = B.contains('ctl') ? 'ctl' : B.contains('more') ? 'more' : ''; B.toggle('ctl', what === 'ctl'); B.toggle('more', what === 'more'); this.$('bmore').setAttribute('aria-expanded', what === 'more');
+    const B = this.B, was = ['ctl', 'more', 'dev'].find(c => B.contains(c)); for (const c of ['ctl', 'more', 'dev']) B.toggle(c, what === c); this.$('bmore').setAttribute('aria-expanded', what === 'more');
     if (what === 'ctl') { this.keys(B.contains('pad') ? 'gp' : B.contains('touch') ? 'tt' : 'kb'); this.$('clist').scrollTop = 0; if (B.contains('nav')) this.$('cdone').focus({ preventScroll: true }); }
     else if (what === 'more') { if (B.contains('nav')) [...document.querySelectorAll('#more button')].find(b => !b.hidden)?.focus(); }
-    else if (was && B.contains('nav')) (this.h.paused() ? this.tabOf('ride') : this.$(was === 'ctl' ? 'bctl' : 'bmore')).focus({ preventScroll: true });
+    else if (what === 'dev') this.dev.show();
+    else if (was && B.contains('nav')) (this.h.paused() ? was === 'dev' ? this.$('pdev') : this.tabOf('ride') : this.$(was === 'ctl' ? 'bctl' : 'bmore')).focus({ preventScroll: true });
   }
-  back() { const B = this.B; if (B.contains('ctl') || B.contains('more')) this.open(''); else if (B.contains('garage')) this.h.garage(false); else if (this.h.paused()) this.h.resume(); }
-  shut() { this.B.remove('ctl', 'more'); this.page('ride'); }
+  back() { const B = this.B; if (B.contains('dev')) this.dev.back(); else if (B.contains('ctl') || B.contains('more')) this.open(''); else if (B.contains('garage')) this.h.garage(false); else if (this.h.paused()) this.h.resume(); }
+  shut() { this.B.remove('ctl', 'more', 'dev'); this.held = true;        /* the press that paused the game must not end the pause again */ this.page('ride'); }
   page(p) { this.$('pause').dataset.page = p; for (const b of document.querySelectorAll('#ptabs .tab')) b.setAttribute('aria-pressed', b.dataset.p === p); }
   keys(k) {
     for (const b of this.$('ctabs').children) b.setAttribute('aria-pressed', b.dataset.k === k); if (this.kind === k) return; this.kind = k; const L = this.$('clist'); L.textContent = '';
@@ -50,7 +51,7 @@ export class Menu {
       for (const [key, what] of rows) { const a = document.createElement('dt'), d = document.createElement('dd'); for (const q of k === 'kb' ? key.split(' ') : key.length < 7 && !key.includes('/') && / /.test(key) && k === 'gp' ? key.split(' ') : [key]) { const e = document.createElement('kbd'); e.textContent = q; a.append(e); } d.textContent = what; dl.append(a, d); } L.append(s); }
   }
   // everything that can be chosen right now
-  list() { const B = this.B, root = B.contains('ctl') ? '#ctl' : B.contains('garage') ? '#garage' : B.contains('more') ? '#more' : this.h.paused() ? '#pause' : '#menu'; return [...document.querySelectorAll(root + ' button,' + root + ' input[type=range]' + (root === '#more' ? ',#bmore' : ''))].filter(b => !b.disabled && b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden'); }
+  list() { const B = this.B, root = B.contains('dev') ? '#dev' : B.contains('ctl') ? '#ctl' : B.contains('garage') ? '#garage' : B.contains('more') ? '#more' : this.h.paused() ? '#pause' : '#menu'; return [...document.querySelectorAll(root + ' button,' + root + ' input' + (root === '#more' ? ',#bmore' : ''))].filter(b => !b.disabled && b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden'); }
   // the Story cover: the grass moves. Fetched once the game is up, plays only while the front page is showing, and wherever a
   // phone will not play it by itself (low battery) the still picture under it simply stays
   cover(V, src) {
@@ -59,7 +60,7 @@ export class Menu {
       if (!got) { got = 1; try { const r = await fetch(src); if (!r.ok) throw 0; V.src = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'video/mp4' })); got = 2; } catch { got = 0; return; } if (B.contains('play')) return; } if (got === 2 && V.paused) V.play().catch(() => { }); };
     new MutationObserver(look).observe(document.body, { attributes: true, attributeFilter: ['class'] }); document.addEventListener('visibilitychange', () => document.hidden || look()); look();
   }
-  first() { const B = this.B; return this.$(B.contains('ctl') ? 'cdone' : B.contains('garage') ? 'gdone' : this.h.paused() ? 'resume' : 'bstory'); }
+  first() { const B = this.B; return B.contains('dev') ? this.dev.first() : this.$(B.contains('ctl') ? 'cdone' : B.contains('garage') ? 'gdone' : this.h.paused() ? 'resume' : 'bstory'); }
   move(d) {
     this.B.add('nav'); const L = this.list(), now = document.activeElement; if (!L.includes(now)) return this.first()?.focus({ preventScroll: true }); if (now.type === 'range' && (d === 'l' || d === 'r')) { now.value = +now.value + (d === 'l' ? -1 : 1) * now.step; now.dispatchEvent(new Event('input')); return; } const mid = e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, [x, y] = mid(now); let best = null, bs = 1e9;
     for (const e of L) { if (e === now) continue; const [a, b] = mid(e), dx = a - x, dy = b - y, along = d === 'l' ? -dx : d === 'r' ? dx : d === 'u' ? -dy : dy, off = Math.abs(d === 'l' || d === 'r' ? dy : dx); if (along < 4) continue; const s = along + off * (d === 'l' || d === 'r' ? 3 : 1.1); if (s < bs) { bs = s; best = e; } }
@@ -72,7 +73,7 @@ export class Menu {
     if (this.B.contains('ctl')) { const r = g.axes[3] || 0; if (Math.abs(r) > .2) this.$('clist').scrollBy(0, r * 14); }
     if (!any) { this.held = false; return; } if (this.held) return; this.held = true;
     if (b(1)) return this.back(); if (b(9)) return this.h.paused() ? this.h.resume() : this.first()?.click();
-    if (b(2)) { if (!this.h.paused() && !['ctl', 'more', 'garage'].some(c => this.B.contains(c))) this.$('ride').click(); return; }
+    if (b(2)) { if (!this.h.paused() && !['ctl', 'more', 'dev', 'garage'].some(c => this.B.contains(c))) this.$('ride').click(); return; }
     const L = this.list(), e = document.activeElement; this.B.add('nav'); (L.includes(e) ? e : this.first())?.click();
   }
 }
