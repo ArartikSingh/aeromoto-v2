@@ -7,6 +7,7 @@ Used from others:
 - Rider body: Microsoft Rocketbox avatar library, MIT licence, repainted (jacket, jeans, gloves). Notice: `licenses/Microsoft-Rocketbox-MIT.md`
 - Two statues inside the glowing arches: "Marble Bust 01" and "Horse Statue 01" from Poly Haven, CC0
 - Sword, dodge and hit movements of the rider: from "Universal Animation Library" and "Universal Animation Library 2" by Quaternius, CC0, https://opengameart.org/content/universal-animation-library and https://opengameart.org/content/universal-animation-library-2, carried over to our own rider by `tools/make_strikes.py`
+- Study for his jumps (`js/leappose.js`, `tools/leap/`; the poses now in the game are our own): a standing long jump, number 75_15 of the Carnegie Mellon University motion library, free to use. The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. BVH version by Bruce Hahne (cgspeed)
 - Music: "magic (slowed and reverb edit)" by spabul, from the track supplied by the game's owner. Not cleared for public release.
 - Music on the hill: "Journey", from the track supplied by the game's owner. Not cleared for public release.
 - Music on the hill: "Filaments" by Scott Buckley, released under CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/), www.scottbuckley.com.au. Unchanged. The credit must stay visible in the game (pause menu).
@@ -71,3 +72,4 @@ Used from others:
   - `sfx/traffic.mp3` (traffic between the colliding worlds), mixed from: timvenu-traffic-sound-426901, traffic-in-city-309236, car-horn-153261, car-horn-02-153260, car-honk-386166, double-car-honk-352443, car-crash-382137
 - Rendering library: three.js r170, MIT licence. Notice: `licenses/three-MIT.txt`
 - Tyre squeal in the drift (`sfx/squeal.mp3`): "Car tire squeal skid loop" by audible-edge (Tom Haigh), submitted by qubodup, https://opengameart.org/content/car-tire-squeal-skid-loop, licence CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Changed: low rumble cut, quieter, loop crossfaded, turned into MP3
+- The rider's head (`assets/face.json`, `assets/face.webp`): "Sakurada Fumiriya", a VRoid Studio sample model by the VRoid Project (pixiv), CC0, from https://opengameart.org/content/vroid-studio-cc0-models. Changed: remodelled in Blender after our own drawing, black hair, scar, fewer triangles, other lighting (`tools/head/`).

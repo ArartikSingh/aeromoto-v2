@@ -9,6 +9,8 @@ export const PRO = LITE && (/\bpro\b/.test(location.hash) || /iPhone/.test(navig
 export const U = {
   uT: { value: 0 }, uT12: { value: 0 }, uCam: { value: new T.Vector3() }, uSun: { value: new T.Vector3(0, 1, 0) }, uSunC: { value: new T.Color() }, uAmb: { value: new T.Color() }, uGnd: { value: new T.Color() },
   uZen: { value: new T.Color() }, uMid: { value: new T.Color() }, uHor: { value: new T.Color() }, uNight: { value: 0 }, uGold: { value: 0 }, uGlow: { value: 1 },
+  uRoom: { value: [0, 1, 2].map(() => new T.Vector4(1e7, 1e7, 1, 1)) }, uRoomN: { value: 0 },          // floors inside the town blocks he has broken into (pass.js): middle and half size, in the numbers of the world
+  uND: { value: 1 },          // how much of the depth the near half of the picture has: for shaders that write their own (main.js bothHalves)
   uHaze: { value: 1 / 30000 }, uOrg: { value: new T.Vector3() }, uNoise: { value: null }, uWind: { value: new T.Vector2(.8, -.6) }, uMap: { value: null }, uLift: { value: 0 }, uCW: { value: new T.Vector2() }, uPW: { value: new T.Vector2() }, uGY: { value: 0 },
   uPix: { value: 0 }, uSink: { value: new T.Vector2() }, uBike: { value: new T.Vector4(0, 0, 0, 0) }, uToon: { value: 1 }, uDot: { value: 6 }, uLandT: { value: null }, uLights: { value: null }, uSeaA: { value: new T.Color() }, uSeaB: { value: new T.Color() }, uLeaf: { value: new T.Color() },
   uCloudy: { value: 0 }, uShade: { value: 1 }, uFo: { value: Array.from({ length: 4 }, () => new T.Vector4(1e6, 1e6, 1, 0)) }, uFoR: { value: new T.Vector4(1, 1, 1, 1) }, uGiant: { value: new T.Vector4(0, 0, 0, 0) }, uWet: { value: 0 }, uRainK: { value: 0 }, uDustK: { value: 0 }, uBolt: { value: 0 }, uBoltD: { value: new T.Vector3(0, 0, -1) }, uBow: { value: 0 }, uBlow: { value: new T.Vector2() }, uQ: { value: new T.Vector4(0, 0, 1, 0) }, uQ2: { value: new T.Vector4(0, 0, 1, 1) }, uQf: { value: 0 }, uQs: { value: [...Array(8)].map(() => new T.Vector4()) }, uQh: { value: [...Array(8)].map(() => new T.Vector2()) },
@@ -28,18 +30,37 @@ export function sendStrips(t, N, ch, ox, oz, cx, cz) {
   R.state.bindTexture(gl.TEXTURE_2D, p.__webglTexture); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, N);
   wrap(dx > 0 ? ox + H : cx - H, dx > 0 ? cx + H : ox - H, (s, k) => put(s, 0, k, N)); wrap(dz > 0 ? oz + H : cz - H, dz > 0 ? cz + H : oz - H, (s, k) => put(0, s, N, k)); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); return true;
 }
+export const NEARD = .9, DEEP = (1 / NEARD).toFixed(9);          // near things use the first nine tenths of the depth, the backdrop the rest (main.js bothHalves)
 export const SPLIT = 5600;           // nearer than this is drawn as solid ground you ride on, further is the backdrop. Same places in both.
 // How the endless slope is shown: true size close by; far off it falls away the same in every direction and meets the land below.
 export const dropY = (dx, dz) => { const D = Math.hypot(dx, dz); let c = Math.min(1, Math.max(0, (D - 60) / 840)); c = c * c * (3 - 2 * c); const s = Math.max(.19 * D - 1100, 0); let l = Math.min(1, Math.max(0, (D - 700) / 4700)); l = l * l * (3 - 2 * l); return -U.uLift.value * l + (1 - lev.k) * (s * s / (s + 150) - c * .19 * (D + dz)) - D * D / 660000; };
 export const SKY = /* glsl */`${LITE ? '#define PHONE' : ''}
 uniform vec3 uCam,uSun,uSunC,uAmb,uGnd,uZen,uMid,uHor,uOrg,uSeaA,uSeaB,uA,uB,uC; uniform float uT,uT12,uNight,uGold,uGlow,uHaze,uToon,uDot,uStyle,uGY,uPix; uniform sampler2D uNoise,uMap; uniform vec2 uCW,uWC; uniform float uLift,uWave,uCloudy,uShade,uWet,uRainK,uDustK,uBolt,uBow; uniform vec3 uGW,uBoltD; uniform vec2 uBlow;
+#ifdef HILL
+#define uWave 1e9
+#endif
+#ifdef GREEN
+#define uWave -1.
+#endif
 /* how much of the world stands at a place while it grows back out of the green one (terrain.js has the same) */
+#ifdef GREEN
+float growK(vec2 w){ return 0.; } float grown(vec2 w){ return 0.; } float spring(vec2 w){ return 0.; }
+#else
 float growK(vec2 w){ float d=distance(w,uWC); return clamp((uWave-d)/(40.+d*.22),0.,1.); }
 float grown(vec2 w){ if(uWave>1e6) return 1.; float k=growK(w); return k*k*(3.-2.*k); }
 float spring(vec2 w){ if(uWave>1e6) return 1.; float k=growK(w); return max(0.,1.-exp(-4.6*k)*cos(9.4*k)*(1.-k)); }
+#endif
 ${SHORE}
 /* villages, ruins and colourless lands (wilds.js). uWilA: place from the camera, how far its flat ground reaches, which corner of the plan picture; uWilB: the way it faces, how overrun it is, its paving. uGreA: place, reach of the grey, how far the colour has come back */
-uniform vec4 uWilA[4],uWilB[4],uGreA[3],uSick[4],uMend[4]; uniform float uMendN,uWilN,uGreN,uGloom,uBlight; vec3 gloomy(vec3 c,float k){ float l=dot(c,vec3(.30,.56,.14)); return mix(c,vec3(l)*vec3(.50,.54,.64)*(.62+.2*l),k); }
+uniform vec4 uWilA[4],uWilB[4],uGreA[3],uSick[4],uMend[4]; uniform float uMendN,uWilN,uGreN,uGloom,uBlight;
+#ifdef HILL
+#define uMendN 0.
+#define uWilN 0.
+#define uGreN 0.
+#define uGloom 0.
+#define uBlight 0.
+#endif
+ vec3 gloomy(vec3 c,float k){ float l=dot(c,vec3(.30,.56,.14)); return mix(c,vec3(l)*vec3(.50,.54,.64)*(.62+.2*l),k); }
 float clearing(vec2 w){ float k=1.; if(uWilN>.5){ vec2 d=w-uCW; for(int i=0;i<4;i++){ float R=uWilA[i].z; if(R>0.) k*=smoothstep(R+10.,R+60.,distance(d,uWilA[i].xy)); } } return k; }
 float lush(vec2 w){ return uWave<1e6?max(uGW.z*smoothstep(1100.,2100.,distance(w,uGW.xy))*clearing(w),coSand(coS(w))):0.; }
 float fields(vec2 w){ if(uWave>1e6) return 0.; float s=coS(w); return max(uGW.z*smoothstep(1100.,2100.,distance(w,uGW.xy))*clearing(w)*(1.-smoothstep(-uCo2.y-60.,-uCo2.y+260.,s)),coSand(s)); }          // where the painted fields and villages show: not on the meadows above the beach      // the green world begins on a bare hill (uGW: where); further out the woods, lakes, lanes and villages stand
@@ -58,6 +79,10 @@ float summitX(float z){
 /* the earthquake (terrain.js has the same). uQ: middle, seen from the camera, radius, how far it has opened. uQ2: lip, depth, breadth of the lip and of the wall.
    uQs: the plates of rock: end of each and the way it points, uQh: height, how far it has risen */
 uniform vec4 uQ,uQ2,uQs[8]; uniform vec2 uQh[8]; uniform float uQf;
+uniform vec4 uRoom[3]; uniform float uRoomN; float indoor(vec2 w){ float k=99.; if(uRoomN>.5) for(int i=0;i<3;i++){ vec2 d=abs(w-uRoom[i].xy)-uRoom[i].zw; k=min(k,max(d.x,d.y)); } return k; }
+#if defined(HILL) || defined(GREEN)
+#define uQ vec4(0.,0.,1.,0.)
+#endif
 float ragged(float a){ return 1.+.07*sin(3.*a+1.3)+.05*sin(7.*a+2.1)+.025*sin(13.*a+.7); }
 #if defined(VERT) && !defined(FREE)
 float torn(vec2 d){ if(uQ.w<=0.) return 0.; vec2 p=d-uQ.xy; float r=length(p); if(r>uQf) return 0.; float R=uQ.z*uQ.w*ragged(atan(p.y,p.x+1e-4)),h;
@@ -146,7 +171,7 @@ vec3 hazed(vec3 c,vec3 rel,float k){
   air=mix(air,vec3(.79,.62,.43)*(.15+uSunC*.31),dust*(1.-smoothstep(.74,1.,haze)));
   c=mix(c,air,haze); if(uGloom>.01) c=gloomy(c,uGloom*smoothstep(90.,600.,H)); return dusty(haunt(c,rel,D),rel);
 }
-#if !defined(VERT) || defined(PHONE)
+#if !defined(VERT) || defined(PHONE) || defined(TONES)          /* TONES: a program that needs the colours of the land before the dots (the grass) */
 vec3 blissTone(vec2 w,float D){ float a=texture2D(uNoise,w/900.).r*.6+texture2D(uNoise,w/210.).r*.4,b=texture2D(uNoise,w/31.).b; vec3 g=mix(vec3(.030,.175,.004),vec3(.175,.50,.018),smoothstep(.30,.68,a)); float d=distance(w,uGW.xy),k=uGW.z*(1.-smoothstep(900.,2300.,d)); if(k>0.){ float s=texture2D(uNoise,vec2(w.x/420.+w.y/900.,w.y/95.)).g*.55+texture2D(uNoise,vec2(w.x/70.,w.y/26.)).r*.45; g=mix(g,mix(vec3(.036,.165,.008),vec3(.190,.365,.026),smoothstep(.36,.68,s)),k*.88); if(D<900.){ float p=blissPath(w); if(p>0.){ vec2 q=w-uGW.xy; float n=texture2D(uNoise,w/7.).r,rut=smoothstep(.55,.20,abs(abs(q.y-laneC(q.x))/1.06-.86)); g=mix(g,mix(vec3(.50,.37,.21),vec3(.98,.80,.54),n*.6+.4*texture2D(uNoise,w/1.7).g)*(1.-.26*rut)*mix(1.,.62,smoothstep(.60,.70,texture2D(uNoise,w/2.3).b)),smoothstep(.22,.62,p+(n-.5)*.7)); } } } return g*(.80+.40*b); }
 float cloudShade(vec2 w,float D){ float n=texture2D(uNoise,w/7400.+uT*vec2(.0021,.0009)).r*.62+texture2D(uNoise,w/2300.+uT*vec2(.0068,.0029)).r*.30+texture2D(uNoise,w/610.+uT*vec2(.0256,.0109)).b*.08; return smoothstep(.505,.562,n)*(1.-uNight)*(1.-.7*uCloudy)*uShade; }
 const vec3 CLOUDY=vec3(.40,.50,.66);   /* shadows of the clouds */
@@ -236,6 +261,17 @@ vec3 seaCol(vec2 w,vec3 vd,float D,float sh,float sl,float wet){
 export const WAYS = /* glsl */`uniform sampler2D uWilM;
 vec4 wildAt(vec2 d){ if(uWilN>.5) for(int i=0;i<4;i++){ vec4 a=uWilA[i]; vec2 q=d-a.xy; if(a.z<=0.||dot(q,q)>a.z*a.z) continue; vec4 j=uWilB[i]; vec2 uv=vec2(q.x*j.x-q.y*j.y,-q.x*j.y-q.y*j.x)/(2.*a.z)+.5; vec4 m=texture2D(uWilM,(vec2(mod(a.w,2.),floor(a.w*.5))+clamp(uv,.003,.997))*.5); return vec4((.5-m.xyz)*12.,j.w); } return vec4(9.,9.,9.,-1.); }
 `;
+// the lights as the blades of grass need them (main.js lamps): where the sun's shadow picture is, the headlight and the light at the back
+export const lamp = { uShX: { value: new T.Matrix4() }, uShT: { value: null }, uShK: { value: 0 }, uSpP: { value: new T.Vector4() }, uSpD: { value: new T.Vector4() }, uSpC: { value: new T.Vector4() }, uTaP: { value: new T.Vector4() }, uTaC: { value: new T.Vector4() } };
+// Three versions of the drawing programs that fill most of the picture. On the ordinary hill everything that only the green world and the earthquake need
+// is left out (HILL), in the green world everything that only stands on the hill (GREEN), which the graphics chip thanks us for with every dot. The full
+// version (2) can do it all: while one world grows into the other, and while the ground breaks. need() decides which one is used
+export const slim = { L: [], now: 0, late: 0,
+  // alt: other materials altogether, for the ordinary hill and for the green world
+  add(mesh, scene, alt) { const e = { mesh, scene, m: mesh.material, alt }; this.L.push(e); this.put(0, e); return mesh; },
+  put(k, e) { for (const { m, mesh, alt } of e ? [e] : this.L) { if (alt) { mesh.material = alt[k] || m; if (alt[k]) continue; } const D = m.defines ||= {}, w = ['HILL', 'GREEN'][k]; if (w ? D[w] : !D.HILL && !D.GREEN && m.slimmed) continue; delete D.HILL; delete D.GREEN; if (w) D[w] = 1; m.slimmed = true; m.needsUpdate = true; } },
+  need() { const w = U.uWave.value; if (U.uQ.value.w > 0 || w < 1e6 && w >= 0) return 2; if (w < 0) return 1; return U.uCo2.value.x > .5 || U.uWilN.value > 0 || U.uGreN.value > 0 || U.uMendN.value > 0 || U.uBlight.value > 0 || U.uGloom.value > 0 ? 2 : 0; },
+  step(dt) { const n = this.need(); if (n === this.now) this.late = 2; else if (this.now !== 2 || (this.late -= dt) < 0) { this.now = n; this.late = 2; this.put(n); } } };
 // patch a stock three.js lit material so it bends with the world and fades into the sky
 export function patch(m, o = {}) {
   m.onBeforeCompile = s => {

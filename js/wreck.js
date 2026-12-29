@@ -6,7 +6,7 @@ import { seaAt, surf, towerAt } from './terrain.js';
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), q1 = new T.Quaternion(), ax = v(), MOST = 45;
 export class Wrecks {
   // rider: whose machines these are. blast: a fireball at p of size s
-  constructor(scene, rider, base, hooks) { Object.assign(this, { scene, rider, base, hooks, pool: { bike: [], buggy: [], board: [], boat: [] }, live: [] }); }
+  constructor(scene, rider, base, hooks) { Object.assign(this, { scene, rider, base, hooks, pool: { bike: [], buggy: [], boat: [] }, live: [] }); }
   // a copy of the machine as it is drawn right now, which never folds
   copy(kind) {
     const src = this.rider.obj[kind]; if (!src) return null; const g = src.clone(true), A = [], B = [], mats = new Map(); src.traverse(o => A.push(o)); g.traverse(o => B.push(o));
@@ -18,14 +18,14 @@ export class Wrecks {
     if (!c) { const old = this.live.find(w => w.c.kind === kind); if (!old) return null; old.done = true; this.live.splice(this.live.indexOf(old), 1); c = old.c; } return c;
   }
   // one spare of everything, made while nothing else is going on
-  warm() { for (const k of ['bike', 'buggy', 'board', 'boat']) if (this.rider.obj[k] && !this.pool[k].length) { const c = this.copy(k); if (c) this.pool[k].push(c); return c?.g; } return null; }
+  warm() { for (const k of ['bike', 'buggy', 'boat']) if (this.rider.obj[k] && !this.pool[k].length) { const c = this.copy(k); if (c) this.pool[k].push(c); return c?.g; } return null; }
   drop(e, high) {
-    const c = this.take(e.kind); if (!c) return false; let now = 0; this.rider.obj[e.kind].traverse(() => now++);
-    if (now !== c.n) { this.scene.remove(c.g); const f = this.copy(e.kind); Object.assign(c, f); }          // the machine has got new parts since
+    const kind = e.kind === 'aqua' ? 'bike' : e.kind, c = this.take(kind); if (!c) return false; let now = 0; this.rider.obj[kind].traverse(() => now++);
+    if (now !== c.n) { this.scene.remove(c.g); const f = this.copy(kind); Object.assign(c, f); }          // the machine has got new parts since
     c.B.forEach((o, i) => { const a = c.A[i]; o.position.copy(a.position); o.quaternion.copy(a.quaternion); o.scale.copy(a.scale); o.visible = a.visible; }); for (const [m, n] of c.mats) { n.color?.copy(m.color); n.roughness = m.roughness; n.metalness = m.metalness; n.emissive?.copy(m.emissive); n.emissiveIntensity = m.emissiveIntensity; }
     const h = Math.max(high, 6), flat = v(e.v.x, 0, e.v.z), s = flat.length(); if (s < 1) flat.set(0, 0, -1).applyQuaternion(e.q).setY(0); flat.normalize();
     const V = e.v.clone().addScaledVector(flat, 9); V.y = Math.min(V.y, 6) - 3; this.side = -(this.side || 1); const roll = v(-flat.z, 0, flat.x);
-    const T1 = v(1, 1, 1).multiplyScalar(e.kind === 'bike' ? this.rider.bike.scale.x || 1 : 1); c.busy = true; c.g.visible = true; c.g.scale.copy(T1); this.live.push({ c, p: e.p.clone(), q: e.q.clone(), v: V, w: e.w.clone().multiplyScalar(.3).addScaledVector(roll, -(2.2 + 2 * Math.random())).add(v(0, (Math.random() - .5) * 2, 0)), t: 0, puff: .25, side: this.side, f: flat.clone(), in: !!towerAt(e.p.x, e.p.z, e.p.y) }); return true;
+    const T1 = v(1, 1, 1).multiplyScalar(kind === 'bike' ? this.rider.bike.scale.x || 1 : 1); c.busy = true; c.g.visible = true; c.g.scale.copy(T1); this.live.push({ c, p: e.p.clone(), q: e.q.clone(), v: V, w: e.w.clone().multiplyScalar(.3).addScaledVector(roll, -(2.2 + 2 * Math.random())).add(v(0, (Math.random() - .5) * 2, 0)), t: 0, puff: .25, side: this.side, f: flat.clone(), in: !!towerAt(e.p.x, e.p.z, e.p.y) }); return true;
   }
   // what the camera may glance at: the one on its way down, or the fire of the last one
   get sight() { const w = this.live[this.live.length - 1]; if (w && w.t > .7 && w.t < 6) return w.p; return this.age < 1.3 ? this.last : null; }

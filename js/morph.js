@@ -16,22 +16,16 @@ const PIECES = {
   move: `if(mOn){ float e=1.-mK,b=1.-e*e*(2.7*e-1.7); vec3 pv=mix(aPv*uMs+uMo,aPv,b)+vec3(sign(aPv.x)*.20,.14,0.)*sin(mK*3.1416);
       transformed=aC.xyz+mR*(transformed-aC.xyz)*smoothstep(0.,.26,mK)+pv-aPv; }`
 };
-// the surfboard has no pieces: it rolls out from under the middle, nose and tail at once
-const ROLL = {
-  head: VARS,
-  turn: `float mA=0.,mL=mix(.06,1.36,uMf); bool mOn=uMf<.9995; if(mOn){ mA=max(abs(position.z)-mL,0.)/.15*sign(position.z); float cs=cos(mA),sn=sin(mA); objectNormal=vec3(objectNormal.x,objectNormal.z*sn+objectNormal.y*cs,objectNormal.z*cs-objectNormal.y*sn); } vMk=mOn?.45+.55*uMf:1.;`,
-  move: `if(mOn){ float h=.15-(transformed.y-.06); if(mA!=0.) transformed.yz=vec2(.21-h*cos(mA),sign(position.z)*mL+h*sin(mA)); transformed.x*=mix(.3,1.,smoothstep(0.,.7,uMf)); }`
-};
 export const FLASH = 'outgoingLight=mix(outgoingLight,mix(uR2,vec3(1.),.45)*(.80+.5*uNight),clamp(1.-vMk,0.,1.)*.8);';
-export function morphing(u, roll, x = {}) {
-  const G = roll ? ROLL : PIECES;
-  return { vhead: G.head + (x.vhead || ''), normal: '#include <beginnormal_vertex>\n' + G.turn, begin: (x.begin || '#include <begin_vertex>') + '\n' + G.move, fhead: 'varying float vMk;' + (x.fhead || ''), u, tag: roll ? 'R' : 'M' };
+export function morphing(u, x = {}) {
+  const G = PIECES;
+  return { vhead: G.head + (x.vhead || ''), normal: '#include <beginnormal_vertex>\n' + G.turn, begin: (x.begin || '#include <begin_vertex>') + '\n' + G.move, fhead: 'varying float vMk;' + (x.fhead || ''), u, tag: 'M' };
 }
 // shadows fold with the machine
-export function shadowOf(u, roll) {
-  const G = roll ? ROLL : PIECES, m = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
+export function shadowOf(u) {
+  const G = PIECES, m = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   m.onBeforeCompile = s => { Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + G.head).replace('#include <begin_vertex>', 'vec3 objectNormal=vec3(0.,1.,0.);\n' + G.turn + '\n#include <begin_vertex>\n' + G.move); };
-  m.customProgramCacheKey = () => 'fold' + (roll ? 'R' : 'M'); return m;
+  m.customProgramCacheKey = () => 'foldM'; return m;
 }
 // find the separate pieces of a mesh and note, for every vertex, the middle of its piece: in the mesh (aC) and in the vehicle (aPv).
 // Small neighbours share one number, so bolts and brackets travel together. still: a part that is moved some other way
@@ -51,9 +45,8 @@ export function pieces(mesh, root, still = false) {
 }
 // what the pieces of one machine fold into when the other machine is next: scale and shift, in the machine's own space
 export const INTO = {
-  bike: { foot: [.25, 0, .25, 0, .04, 0], board: [.6, 0, 1.1, 0, .09, 0], buggy: [1.9, .85, 1.35, 0, .10, 0], boat: [2.4, .55, 2.9, 0, .25, 0], wing: [3, .12, .55, 0, .68, -.12] },
-  buggy: { boat: [1.2, .5, 2.2, 0, .2, 0], bike: [.25, .8, .75, 0, .05, 0], board: [.25, 0, .8, 0, .09, 0], wing: [1.1, .1, .4, 0, .68, -.10] },
-  wing: { boat: [3.6, 1, 6, 0, -.40, .2], bike: [1.8, 1, 2.2, 0, -.40, .2], buggy: [2.4, 1, 2.6, 0, -.40, .2], board: [1.2, .4, 2.6, 0, -.55, .2] },
-  boat: { bike: [.28, .8, .30, 0, .12, 0], board: [.27, 0, .32, 0, .09, 0], buggy: [.7, .8, .42, 0, .1, 0], wing: [.5, .1, .10, 0, .68, -.10] },
-  board: {}
+  bike: { foot: [.25, 0, .25, 0, .04, 0], buggy: [1.9, .85, 1.35, 0, .10, 0], boat: [2.4, .55, 2.9, 0, .25, 0], wing: [3, .12, .55, 0, .68, -.12] },
+  buggy: { boat: [1.2, .5, 2.2, 0, .2, 0], bike: [.25, .8, .75, 0, .05, 0], wing: [1.1, .1, .4, 0, .68, -.10] },
+  wing: { boat: [3.6, 1, 6, 0, -.40, .2], bike: [1.8, 1, 2.2, 0, -.40, .2], buggy: [2.4, 1, 2.6, 0, -.40, .2] },
+  boat: { bike: [.28, .8, .30, 0, .12, 0], buggy: [.7, .8, .42, 0, .1, 0], wing: [.5, .1, .10, 0, .68, -.10] }
 };

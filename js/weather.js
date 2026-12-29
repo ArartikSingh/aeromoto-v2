@@ -16,9 +16,10 @@ export const WEATHERS = ['sunny', 'clear', 'windy', 'rain', 'storm', 'tornado', 
 const SAY = { sunny: 'Sunny', clear: 'Clear', windy: 'Windy', rain: 'Rain', storm: 'Storm', tornado: 'Tornado', sandstorm: 'Sandstorm', earthquake: 'Earthquake' };
 const quad = (y0 = -1) => new Float32Array([-1, y0, 0, 1, y0, 0, 1, 1, 0, -1, 1, 0]), many = (n, p, ix = [0, 1, 2, 0, 2, 3]) => { const g = new T.InstancedBufferGeometry(), r = new Float32Array(n * 4); g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setIndex(ix); for (let i = 0; i < r.length; i++) r[i] = R(); g.setAttribute('aR', new T.InstancedBufferAttribute(r, 4)); g.instanceCount = n; return g; };
 
+const DRY = 200;                         // seconds
 export class Weather {
   constructor(near, h) {
-    this.h = h; this.near = near; this.kind = 'sunny'; this.auto = true; this.t = 0; this.next = 42; this.now = { ...KIND.sunny }; this.snow = this.sand = 0; this.roof = 0; this.flash = 0; this.fs = []; this.bolts = []; this.boltT = 3; this.blow = v(); this.fallA = v(); this.fallB = v(); this.gust = 0; this.last = []; this.spin = 0; this.front = 0; this.cam0 = null;
+    this.h = h; this.near = near; this.kind = 'sunny'; this.auto = true; this.t = this.age = 0; this.next = 60; this.now = { ...KIND.sunny }; this.snow = this.sand = 0; this.roof = 0; this.flash = 0; this.fs = []; this.bolts = []; this.boltT = 3; this.blow = v(); this.fallA = v(); this.fallB = v(); this.gust = 0; this.last = []; this.spin = 0; this.front = 0; this.cam0 = null;
     this.drops(); this.rings(); this.leaves(); this.bolt(); this.twister(); this.wall();
   }
   add(g, V, F, u, o = {}) { const m = new T.Mesh(g, new T.ShaderMaterial({ uniforms: { ...U, ...u }, vertexShader: VS + V, fragmentShader: SKY + F, ...keepAlpha, depthWrite: false, side: T.DoubleSide, ...o })); m.frustumCulled = false; m.visible = false; m.renderOrder = 6; this.near.add(m); return m; }
@@ -50,8 +51,8 @@ export class Weather {
     const n = this.nB = 420, g = new T.BufferGeometry(); this.bP = new T.BufferAttribute(new Float32Array(n * 18), 3).setUsage(T.DynamicDrawUsage); this.bA = new T.BufferAttribute(new Float32Array(n * 12), 2).setUsage(T.DynamicDrawUsage); g.setAttribute('position', this.bP); g.setAttribute('aA', this.bA); this.uB = { uOrgR: { value: v() }, uI: { value: 0 } };
     this.mB = this.add(g, `uniform vec3 uOrgR; attribute vec2 aA; varying vec2 q; varying float vD; void main(){ q=aA; vec3 p=position-uOrgR; p.y+=dropY(p.xz-uCam.xz); vD=length(p-uCam); gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`, `varying vec2 q; varying float vD; uniform float uI; void main(){ float x=abs(q.x),a=(exp(-x*x*70.)*1.6+exp(-x*x*7.)*.20)*q.y*uI; gl_FragColor=vec4(mix(vec3(.55,.75,1.9),vec3(2.6,2.9,3.4),exp(-x*x*70.))*a,1.); }`, this.uB, { blendDst: T.OneFactor });
   }
-  strike(p, d, fwd, near = false) {
-    const a = near ? (R() - .5) * .25 : (R() - .5) * 1.5, x = p.x + (fwd.x * Math.cos(a) - fwd.z * Math.sin(a)) * d, z = p.z + (fwd.z * Math.cos(a) + fwd.x * Math.sin(a)) * d, y0 = height(x, z), top = y0 + 620 + 260 * R(), P = this.bP.array, A = this.bA.array; let k = 0; const w0 = 7 + d * .015, sx = -(z - p.z) / d, sz = (x - p.x) / d;
+  strike(p, d, fwd, near = false, spot = null) {
+    const a = near ? (R() - .5) * .25 : (R() - .5) * 1.5, x = spot ? spot.x : p.x + (fwd.x * Math.cos(a) - fwd.z * Math.sin(a)) * d, z = spot ? spot.z : p.z + (fwd.z * Math.cos(a) + fwd.x * Math.sin(a)) * d, y0 = spot ? spot.y : height(x, z), top = y0 + 620 + 260 * R(), P = this.bP.array, A = this.bA.array; let k = 0; const w0 = 7 + d * .015, sx = -(z - p.z) / d, sz = (x - p.x) / d;
     const seg = (ax, ay, az, bx, by, bz, w, i0, i1) => { if (k >= this.nB) return; const o = k * 18, e = k * 12, X = sx * w, Z = sz * w, V = [[ax - X, ay, az - Z, -1, i0], [ax + X, ay, az + Z, 1, i0], [bx + X, by, bz + Z, 1, i1], [ax - X, ay, az - Z, -1, i0], [bx + X, by, bz + Z, 1, i1], [bx - X, by, bz - Z, -1, i1]]; V.forEach((q, j) => { P.set(q.slice(0, 3), o + j * 3); A.set(q.slice(3), e + j * 2); }); k++; };
     const run = (ax, ay, az, bx, by, bz, w, i, deep) => { const L = Math.hypot(bx - ax, by - ay, bz - az), n = Math.max(3, Math.min(42, L / 24 | 0)); let px = ax, py = ay, pz = az, ox = 0, oz = 0; for (let j = 1; j <= n; j++) { const t = j / n; ox = (ox + (R() - .5) * 34) * (1 - t * .25) * (j === n ? 0 : 1); oz = (oz + (R() - .5) * 34) * (1 - t * .25) * (j === n ? 0 : 1); const qx = lerp(ax, bx, t) + ox, qy = lerp(ay, by, t) + (R() - .5) * 9, qz = lerp(az, bz, t) + oz, i1 = i * (deep ? 1 - t * .9 : 1); seg(px, py, pz, qx, qy, qz, w, i * (deep ? 1 - (j - 1) / n * .9 : 1), i1); if (!deep && R() < .22 && t > .12 && t < .9) { const r = (90 + 190 * R()) * (R() < .5 ? -1 : 1); run(qx, qy, qz, qx + sx * r, qy - 80 - 170 * R(), qz + sz * r, w * .55, .55, 1); } else if (deep === 1 && R() < .10) { const r = 60 * (R() < .5 ? -1 : 1); run(qx, qy, qz, qx + sx * r, qy - 60, qz + sz * r, w * .7, i1 * .7, 2); } px = qx; py = qy; pz = qz; } };
     run(x + (R() - .5) * 260, top, z + (R() - .5) * 260, x, y0 - 3, z, w0, 1, 0); this.mB.geometry.setDrawRange(0, k * 6); this.bP.needsUpdate = this.bA.needsUpdate = true; this.bt = 0; this.flash = clamp(1.5 - d / 2600, .45, 1.25); U.uBoltD.value.set(x - p.x, 420, z - p.z).normalize(); this.at = v(x, y0, z);
@@ -88,7 +89,9 @@ export class Weather {
         float lit=clamp((n-up)*5.+.42+q.y*.35,0.,1.); vec3 S=uAmb*.75+uSunC*.55; vec3 c=mix(vec3(.15,.064,.022),vec3(.74,.42,.18),smoothstep(.10,.90,lit))*S; c=mix(c*.72,c,smoothstep(0.,.35,q.y)); float e=smoothstep(1.,.66,q.y+(n-.5)*.75)*smoothstep(0.,.10,q.x)*smoothstep(1.,.90,q.x); float air=1.-exp(-uRad*.00016); c=mix(c,uHor*.8,air*.42); gl_FragColor=vec4(c,e*uN); }`, this.uW);
   }
   meshes() { return [this.mD, this.mR, this.mL]; }        // the ones that can come along to other worlds
-  reset() { this.drop(); const own = this.auto ? '' : this.kind; this.turns = 0; this.shook = false; this.kind = 'sunny'; this.t = 0; this.next = 42; Object.assign(this.now, KIND.sunny); this.front = 0; this.flash = 0; if (own) { this.set(own, false); this.next = 1e9; if (own !== 'sandstorm') Object.assign(this.now, KIND[own]); } }
+  reset() { this.drop(); const own = this.auto ? '' : this.kind; this.turns = 0; this.shook = false; this.kind = 'sunny'; this.t = this.age = 0; this.next = 60; Object.assign(this.now, KIND.sunny); this.front = 0; this.flash = 0; if (own) { this.set(own, false); this.next = 1e9; if (own !== 'sandstorm') Object.assign(this.now, KIND[own]); } }
+  // while the opening film runs the sun shines, whatever was chosen before
+  calm() { this.drop(); this.auto = true; this.kind = 'sunny'; this.t = this.age = this.turns = this.flash = this.front = 0; this.next = 60; Object.assign(this.now, KIND.sunny); }
   drop() { this.tw = null; this.uN.uN.value = 0; if (this.held) this.held = 0; }
   // name: one of KIND. loud: say it on the screen
   set(k, loud = true, secs = 0) {
@@ -97,11 +100,15 @@ export class Weather {
   }
   // the next one: what fits the country you are in, and never the same twice in a row
   turn(p) {
-    this.turns = (this.turns || 0) + 1; const room = this.h.room(); if (this.turns >= 3 && !this.shook && room) return this.set('earthquake');
+    if (this.age >= DRY) this.turns = (this.turns || 0) + 1; const room = this.h.room(); if (this.turns >= 3 && !this.shook && room) return this.set('earthquake');
+    // the first minutes of a ride stay dry and bright, only the wind may get up
+    if (this.age < DRY) { const L = ['sunny', 'clear', 'windy'].filter(k => k !== this.kind); return this.set(L[R() * L.length | 0], false); }
     const B = biome(p.x, p.z), wet = this.kind === 'rain' || this.kind === 'storm' || this.kind === 'tornado', L = B.sand > .5 ? ['sunny', 'windy', 'sandstorm', 'sandstorm', 'tornado'] : B.snow > .5 ? ['clear', 'rain', 'storm', 'sunny'] : ['sunny', 'clear', 'windy', 'rain', 'storm', 'storm', 'tornado', 'earthquake']; if (wet && R() < .6) return this.set(B.sand > .5 ? 'sunny' : 'rainbow'); let k; for (let i = 0; i < 9; i++) { k = L[R() * L.length | 0]; if (k !== this.kind && !this.last.includes(k) && (k !== 'earthquake' || room)) break; } this.set(k === 'earthquake' && !room ? 'windy' : k);
   }
-  cycle() { this.auto = false; const i = WEATHERS.indexOf(this.kind); this.pick(WEATHERS[(i + 1) % WEATHERS.length]); }
-  pick(k) { if (k === 'auto') { this.auto = true; this.next = this.t + 4; return; } this.auto = false; this.set(k); this.next = 1e9; if (!['storm', 'tornado', 'sandstorm', 'earthquake'].includes(k)) this.h.note('Weather', SAY[k]); }
+  cycle() { if (this.locked) return; this.auto = false; const i = WEATHERS.indexOf(this.kind); this.pick(WEATHERS[(i + 1) % WEATHERS.length]); }
+  // quiet: without a title
+  mood(k, now) { this.auto = false; this.set(k, false); this.next = 1e9; this.near = true; if (now && KIND[k]) { const d = this.now.dust; Object.assign(this.now, KIND[k]); this.now.dust = Math.min(d, KIND[k].dust); } }
+  pick(k) { if (this.locked) return; if (k === 'auto') { this.auto = true; this.next = this.t + 4; return; } this.auto = false; this.set(k); this.next = 1e9; if (!['storm', 'tornado', 'sandstorm', 'earthquake'].includes(k)) this.h.note('Weather', SAY[k]); }
   // back up out of the volcano: a clean, sunny sky
   after() { this.auto = true; this.kind = 'sunny'; this.t = 0; this.next = 40; Object.assign(this.now, KIND.sunny); }
   // the rider went round the crater: by itself the weather moves on, chosen by hand it tries again further down
@@ -109,7 +116,7 @@ export class Weather {
   get label() { return this.auto ? 'Changing' : SAY[this.kind] || 'Changing'; }
   // where: 'earth' lets it turn by itself; other places say what they want. b: the bike
   step(dt, b, cam, org, o) {
-    const N = this.now, p = b.p, out = o.where === 'earth' || o.where === 'back'; this.t += dt; if (o.playing && o.where === 'earth' && this.auto && this.t > this.next) this.turn(p);
+    if (o.calm) this.calm(); const N = this.now, p = b.p, out = o.where === 'earth' || o.where === 'back'; this.t += dt; if (o.playing && !o.calm) this.age += dt; if (o.playing && o.where === 'earth' && this.auto && this.t > this.next) this.turn(p);
     const want = out ? KIND[this.kind] : o.want || KIND.clear, slow = ease(this.kind === 'sandstorm' && this.uW.uRad.value > 700 ? .1 : .42, dt); for (const k in N) N[k] = lerp(N[k], want[k], k === 'dust' ? ease(want.dust && this.front > .02 ? .02 : .9, dt) : slow);
     { const B = o.solid ? biome(p.x, p.z) : null; this.snow = lerp(this.snow, B ? ss(.35, .65, B.snow) : 0, ease(1, dt)); this.sand = lerp(this.sand, B ? ss(.35, .65, B.sand) : 0, ease(1, dt)); } this.roof = lerp(this.roof, b.inside || o.roof ? 1 : 0, ease(9, dt));
     if (this.kind === 'earthquake' && out && o.playing && o.solid && this.quaked <= 0 && this.t > 1.2) { this.quaked += dt; if (this.quaked > 0) { if (this.h.quake()) { this.quaked = 1e9; this.shook = true; } else { if (!this.told) { this.told = true; this.h.note('Earthquake', 'It is building up'); } this.quaked = -1.5; if (this.auto && this.t > 20) this.set('storm'); } } }
@@ -127,7 +134,7 @@ export class Weather {
     const fwd = t2.set(b.vel.x, 0, b.vel.z); if (fwd.lengthSq() < 4) fwd.set(0, 0, -1); fwd.normalize(); if (o.playing && out && N.cloud > .8 && this.kind !== 'rain' && (this.boltT -= dt) < 0) { this.boltT = 2.2 + 5 * R(); this.strike(p, R() < .28 ? 260 + 240 * R() : 700 + 2300 * R() * R(), fwd.clone(), false); }
     this.flash *= Math.exp(-dt * 5.2); this.bt = (this.bt ?? 9) + dt; const fl = this.bt < .7 ? this.flash * (.55 + .45 * (Math.sin(this.bt * 74) > -.2 ? 1 : 0)) : 0; U.uBolt.value = fl; this.mB.visible = fl > .03; this.uB.uI.value = Math.min(1, fl * 1.7); this.uB.uOrgR.value.copy(org);
     // the wall of sand
-    const wk = this.uW; if (this.kind === 'sandstorm' && out && this.front > 0) { if (this.front === 1) { wk.uRad.value = 3300; this.front = .99; wk.uYaw.value = Math.atan2(fwd.x, -fwd.z); } wk.uRad.value = Math.max(30, wk.uRad.value - dt * (90 + wk.uRad.value * .115)); const r = wk.uRad.value; wk.uN.value = lerp(wk.uN.value, 1, ease(1.4, dt)) * ss(30, 330, r); wk.uP.value.set(0, cam.position.y - 6, 0); if (r < 420) { N.dust = Math.max(N.dust, ss(420, 60, r)); if (!this.told) { this.told = true; this.h.shake(.5); this.h.snd.play('whoosh', .9, .5); } } if (r <= 31) this.front = 0; } else wk.uN.value = lerp(wk.uN.value, 0, ease(3, dt)); this.mW.visible = wk.uN.value > .01;
+    const wk = this.uW; if (this.kind === 'sandstorm' && out && this.front > 0) { if (this.front === 1) { wk.uRad.value = this.near ? 620 : 3300; this.near = false; this.front = .99; wk.uYaw.value = Math.atan2(fwd.x, -fwd.z); } wk.uRad.value = Math.max(30, wk.uRad.value - dt * (90 + wk.uRad.value * .115)); const r = wk.uRad.value; wk.uN.value = lerp(wk.uN.value, 1, ease(1.4, dt)) * ss(30, 330, r); wk.uP.value.set(0, cam.position.y - 6, 0); if (r < 420) { N.dust = Math.max(N.dust, ss(420, 60, r)); if (!this.told) { this.told = true; this.h.shake(.5); this.h.snd.play('whoosh', .9, .5); } } if (r <= 31) this.front = 0; } else wk.uN.value = lerp(wk.uN.value, 0, ease(3, dt)); this.mW.visible = wk.uN.value > .01;
     this.tornado(dt, b, org, o, out); U.uCloudy.value = N.cloud * (1 - .55 * this.sand); U.uRainK.value = N.rain; U.uDustK.value = N.dust; U.uBow.value = N.bow * (1 - U.uNight.value);
     return this.push(dt, b, o, w);
   }

@@ -9,7 +9,7 @@ export const HW = 22, RAIL = 21.1, PER = 1100;
 // waves: x wander, height, each [size, wave number, phase]
 const XW = [[180, .00242, 0], [30, .00524, 1.3]], YW = [[13, .0061, .4], [5, .0148, 2.1]], SLOPE = .085, BANK = 120;
 // ramps, repeated every PER metres: start, sideways place, half width, length, height, shape
-export const RAMPS = [[640, 0, 19.4, 62, 13, 1.9], [180, 13.8, 3.6, 34, 5.6, 1.75], [180, -13.8, 3.6, 34, 5.6, 1.75], [985, 6.2, 3.4, 30, 5, 1.75], [985, -6.2, 3.4, 30, 5, 1.75]], OPEN = [470, 985];
+export const RAMPS = [[640, 0, 21.3, 62, 13, 1.9], [180, 13.8, 3.6, 34, 5.6, 1.75], [180, -13.8, 3.6, 34, 5.6, 1.75], [985, 6.2, 3.4, 30, 5, 1.75], [985, -6.2, 3.4, 30, 5, 1.75]], OPEN = [470, 985];
 // Cuts. Once a period the whole road breaks off behind a ramp as wide as the road and goes on as another piece, a little to the
 // side and higher or lower. And behind the two small ramps the outer lanes are missing. CUT: from, to; HOLE: from, to, from which lane outwards
 export const CUT = [702, 818], HOLE = [214, 278, 8.6], SEAM = 760; const SHIFT = [[0, 0], [15, -5], [-4, -9], [-20, -3], [-3, 2], [8, -4], [-1, -8], [-9, -2], [0, 2], [8, -3]], piece = n => n < 0 ? SHIFT[0] : SHIFT[n < 4 ? n : 4 + (n - 4) % 6];
@@ -48,6 +48,8 @@ export const road = {
     const z = b.p.z, d = this.dx(z), w = Math.sqrt(1 + d * d), c = this.cx(z), e = (b.p.x - c) / w, hi = b.p.y - .55 - (this.y(z) + this.bank(z) * (b.p.x - c)); if (z < this.end || hi < -3 || this.gap(e, z)) return;
     const nx = 1 / w, nz = -d / w, vn = b.vel.x * nx + b.vel.z * nz; let push = 0, side = 0; if (Math.abs(e) > RAIL - .3 && Math.abs(e) < HW + 1 && hi < 1.25) { side = -Math.sign(e); push = Math.abs(e) - (RAIL - .3); }
     else if (Math.abs(e) < 1.05 && hi < .75 && !this.open(z)) { side = this.sd || 1; push = 1.05 - side * e; } else if (Math.abs(e) > 1.05) this.sd = Math.sign(e);
+    // the steep side of a ramp: whoever is mostly up is brought onto it, whoever is beside it slides along its foot. No wheel gets caught
+    if (!side && hi < 14) { const m = mod(-z, PER); for (const R of RAMPS) { const s = (m - R[0]) / R[3]; if (s < 0 || s > 1.02 || R[2] > 20) continue; const o = Math.abs(e - R[1]) - R[2], H = R[4] * Math.min(s, 1) ** R[5]; if (o < -.25 || o > 1.7 || H < .7 || H - hi < .4) continue; const out = Math.sign(e - R[1]) || 1, on = hi > H * .5; side = on ? -out : out; push = Math.min(.22, on ? o + .3 : 1.75 - o); break; } }
     if (!side) return; const B = [b, b.hip, b.chest]; for (const o of B) { o.p.x += nx * side * push; o.p.z += nz * side * push; } if (vn * side < 0) { const k = -vn * side, J = k * 1.3 + .6; for (const o of [b.vel, b.hip.v, b.chest.v]) { o.x += nx * side * J; o.z += nz * side * J; } if (k > .8) b.events.push({ t: 'rail', v: k, side }); }
   }
 };

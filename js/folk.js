@@ -3,7 +3,7 @@
 // crowd is moved by the graphics chip in a few calls.
 import * as T from '../vendor/three.module.min.js';
 import { U, SKY, LITE, patch } from './shared.js';
-import { PIXGLSL, pixelBody, pixelLooks } from './pixels.js';
+import { PIXGLSL, SADDLE, pixelBody, pixelLooks } from './pixels.js';
 import { Sprites } from './sprites.js';
 const PI = Math.PI, v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), cl = (x, a, b) => Math.min(b, Math.max(a, x)), ss = (a, b, x) => { x = cl((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, lerp = (a, b, k) => a + (b - a) * k;
 // ---- the skeleton: who hangs on whom, and how long (cm) ----
@@ -45,6 +45,9 @@ export class Poses {
     this.clip('waveG', 20, 1.5, true, k => { const a = TAU * k; return this.fk(idle(k), { ...rod, L_UpperArm: [[X, -.35], [Z, 2.2]], L_Forearm: [[Z, .25 - .5 * S(a * 2)]], Head: [[Z, -.08], [X, -.06]] }); });
     // out of the way: a flat dive to the front, arms first, a slide in the sand, and up again
     this.clip('leap', 26, 1.3, false, k => { const a = ss(.02, .20, k) * (1 - ss(.68, .97, k)), f = ss(0, .10, k) * (1 - ss(.30, .42, k)), low = ss(.22, .40, k) * (1 - ss(.66, .95, k)), kn = ss(.62, .78, k) * (1 - ss(.82, 1, k)), r = qa(X, 1.44 * a); return this.fk(idle(0), { R_UpperArm: [[X, -2.75 * a], [Z, -.16 * a]], L_UpperArm: [[X, -2.75 * a], [Z, .16 * a]], Head: [[X, -.55 * a]], L_Thigh: [[X, -.9 * kn]], R_Thigh: [[X, .22 * f - .5 * kn]], L_Calf: [[X, .5 * f + 1.1 * kn]], R_Calf: [[X, .8 * f + 1.2 * kn]] }, w => { w.p.y -= .9; w.p.applyQuaternion(r); w.q.premultiply(r); w.p.y += .9 + .42 * f - .73 * low - .12 * kn; }); });
+    // ---- the dead on motorbikes: hands on the bar, knees at the tank. A = in the air, T = shaking a fist, H = has been bumped ----
+    { const ry = SADDLE - this.rest.Pelvis.p.y, sit = (o = {}) => { const L = .42 + (o.lean || 0), up = o.up || 0, b = { Spine: [[X, L * .6], [Z, o.roll || 0]], Spine2: [[X, L * .4]], Head: [[X, .10 - L + (o.nod || 0)], [Y, o.look || 0]] }; for (const [s, k] of [['L_', 1], ['R_', -1]]) { b[s + 'Thigh'] = [[X, -L * .6 - 1.18 + up], [Z, .24 * k - (o.roll || 0)]]; b[s + 'Calf'] = [[X, 1.42 - up * 1.3], [Z, -.12 * k]]; b[s + 'Foot'] = [[X, -.24]]; b[s + 'UpperArm'] = [[X, -L - .92 + (o.arm || 0)], [Z, .26 * k]]; b[s + 'Forearm'] = [[X, -.28 - (o.bend || 0)], [Z, -.16 * k]]; } if (o.fist !== undefined) { b.L_UpperArm = [[X, -.4 - L], [Z, 2.15]]; b.L_Forearm = [[Z, .35 + .5 * o.fist]]; } return this.fk(idle(0), b, w => { w.p.y += ry + (o.y || 0); }); };
+      this.clip('goon', 12, .62, true, k => sit({ y: .018 * S(TAU * k * 2), lean: .04 * S(TAU * k), nod: .07 * S(TAU * k * 2 + 1), look: .10 * S(TAU * k) })); this.clip('goonA', 10, .5, true, k => sit({ lean: -.12 + .05 * S(TAU * k), arm: .10, nod: -.18, up: .16, y: .02 })); this.clip('goonT', 14, .7, true, k => sit({ fist: S(TAU * k * 2), look: .5, lean: -.10, nod: .08 * S(TAU * k * 2) })); this.clip('goonH', 12, .5, true, k => sit({ roll: .34 * S(TAU * k), nod: .35 * S(TAU * k * 2), lean: .2, look: .4 * S(TAU * k + 1) })); }
     // ---- the dead ----
     // Bake once. The spine pitches independently of the planted legs.
     const pulse=(a,b,c,k)=>ss(a,b,k)*(1-ss(b,c,k));
@@ -393,6 +396,7 @@ export const KINDS = {
   husk: {dead:1},
   gaunt: {dead:1},
   man: { vest: 1, hat: null }, farmer: { hat: 'straw', beard: .25, sleeve: 0 }, woman: { woman: 1, dress: 1, apron: 1, bun: 1, fat: .96 }, granny: { woman: 1, dress: 1, hat: 'scarf', fat: 1.08 }, girl: { woman: 1, dress: 1, tails: 1, head: 1.62, fat: .92 }, child: { hat: 'hood', head: 1.66, fat: .95 }, elder: { robe: 1, sash: 1, beard: 1.2, bald: 0, hat: 'point', tool: 'staff', fat: 1.02 }, priest: { robe: 1, sash: 1, bald: 1, beard: .5, fat: 1.06 }, smith: { bare: 1, sleeve: 0, apron: 2, bald: 1, beard: .7, fat: 1.16, tool: 'hammer' }, baker: { apron: 1, hat: 'cook', fat: 1.2, belly: .35, beard: .02 }, guard: { mail: 1, pads: 1, hat: 'helm', cape: 1, tool: 'spear', coat: 1 }, king: { robe: 1, sash: 1, beard: .8, hat: 'crown', cape: 1, fur: 1, fat: 1.14, belly: .2 }, queen: { woman: 1, dress: 1, hat: 'crown', cape: 1, fur: 1, long: 1 },
+  goon: { dead: 1 }, goonp: { dead: 1 }, goong: { dead: 1 },
   dead: { dead: 1, vest: 1, sleeve: 0, barefoot: 1, fat: .88 }, deadw: { dead: 1, woman: 1, dress: 1, long: 1, sleeve: 0, barefoot: 1, fat: .84 }, brute: { dead: 1, bare: 1, sleeve: 0, bald: 1, fat: 1.34, belly: .3, head: 1.05 },
 };
 const HEAD = `attribute vec4 aB,iP,iA,iC,iM; uniform highp sampler2D uBones; varying vec4 vKf; varying vec3 vP0,vFc; varying vec4 vMi;

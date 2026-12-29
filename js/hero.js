@@ -9,14 +9,14 @@ const up=()=>V(0,1,0),back=()=>V(0,0,-1);
 const pi=Math.PI, pow=(a,b)=>Math.sign(a)*Math.abs(a)**b;
 const range=(n,a=0,b=1)=>Array.from({length:n+1},(_,i)=>a+(b-a)*i/n);
 const arc=(n=14)=>range(LITE?n:n*2,-pi,pi);
-const rim=[-1,-.86,-.27,0,.27,.86,1];
+const rim=[-1,-.79,0,.79,1];
 
 // A bevelled ribbon with a turned under lip. Each section returns a point
 // on the face, its local normal and the thickness of the rim.
 function flange(K,bone,slot,rows,section){
   K.sheet([...rim,1.01,0,-1.01,-1],rows,bone,slot,(u,t,i)=>{
     const d=Math.max(-1,Math.min(1,u)),[p,n,h]=section(d,t);
-    return p.addScaledVector(n,i>6&&i<10?-h:h*(.67-.67*d*d));
+    return p.addScaledVector(n,i>=rim.length&&i<rim.length+3?-h:h*(.67-.67*d*d));
   });
 }
 function pin(K,bone,origin,normal,radius){
@@ -25,7 +25,7 @@ function pin(K,bone,origin,normal,radius){
     .addScaledVector(y,Math.sin(a)*radius*r).addScaledVector(n,h*radius);
   const profile=[[0,-.25],[.9,-.25],[1,.06],[.91,.2],[.66,.2],[.59,.1],[0,.1]];
   K.sheet(arc(),range(6,0,6),bone,M.iron,(a,j)=>at(a,...profile[j]));
-  K.sheet(range(LITE?15:30,-1.13*pi,.46*pi),[.69,.84],bone,M.fire,(a,r)=>at(a,r,.214));
+  K.sheet(arc(18),[.61,.82],bone,M.fire,(a,r)=>at(a,r,.214));
   K.sheet(arc(8),[.43,.35,0],bone,M.brass,(a,r)=>at(a,r,.16+.36*(.43-r)));
 }
 
@@ -40,8 +40,11 @@ export function kestrelHelmet(K){
     return o.clone().add(V((w+r)*pow(Math.sin(a),.81),y+.022*Math.max(0,-c)*(1-j/8),
       (d+r)*pow(c,.85)-.014*j/8));
   };
-  K.sheet(arc(26),range(8,0,8),bone,M.iron,(a,j)=>surface(a,j));
-  K.sheet(arc(22),range(4,4,8),bone,M.silver,(a,j)=>surface(a,j,.004));
+  K.sheet(arc(26),range(4,0,4),bone,M.iron,(a,j)=>surface(a,j));
+  K.sheet(arc(28),range(8,0,1),bone,M.silver,(a,t)=>{
+    const w=Math.cos(t*pi*.5);
+    return o.clone().add(V(.152*Math.sin(a)*w,.046+.113*Math.sin(t*pi*.5),.19*Math.cos(a)*w-.006));
+  });
   for(const [r,h] of [[.096,-.134],[.088,-.155]]){
     K.sheet(arc(18),arc(8),bone,M.rubber,(a,t)=>o.clone().add(V(
       Math.sin(a)*(r+.016*Math.cos(t)),h+.019*Math.sin(t),Math.cos(a)*(r*1.16+.016*Math.cos(t))-.006)));
@@ -62,31 +65,21 @@ export function kestrelHelmet(K){
     const normal=t=>V(d*t,.06,1-t).normalize();
     flange(K,bone,M.silver,range(9),(u,t)=>[cheek(t,u),normal(t),.013]);
     for(let j=0;j<3;j++){
-      K.sheet([-.032,.032],[-.55,.58],bone,M.iron,(u,v)=>{
-        const t=.38+.17*j+u+.064*v;
+      K.sheet([-.032,.032],[-.18,.18],bone,M.iron,(u,v)=>{
+        const t=.32+.18*j+u+.024*v;
         return cheek(t,v).addScaledVector(normal(t),.011);
       });
     }
     // Swept temple vanes, with an ember line below the leading edge.
     for(let j=0;j<2;j++){
-      const quill=(u,t)=>o.clone().add(V(d*(.129+t*.052+.012*j),
-        .038+.132*t*t-.056*j+.04*u*(1-t),.03-(.293-.044*j)*t));
+      const quill=(u,t)=>o.clone().add(V(d*(.157+t*.029+.004*j),
+        .048+(.166-.042*j)*t*t-.066*j+.026*u*(1-t),.015-(.333-.034*j)*t));
       flange(K,bone,j?M.iron:M.silver,range(8),(u,t)=>[quill(u,t),V(d,0,0),.009*(1-t)]);
-      if(!j)K.sheet([-.66,-.47],range(7),bone,M.fire,(u,t)=>quill(u,t).add(V(d*.01*(1-t),0,0)));
+      if(j)K.sheet([-.66,-.47],range(7),bone,M.fire,(u,t)=>quill(u,t).add(V(d*.01*(1-t),0,0)));
     }
-    pin(K,bone,o.clone().add(V(d*.149,.022,-.014)),V(d,0,0),.042);
-    flange(K,bone,M.iron,range(11),(u,t)=>{
-      const a=.21+2.79*t,n=V(0,Math.sin(a),Math.cos(a));
-      return [o.clone().add(V(d*(.046+.024*t)+u*.016,.155*Math.sin(a),.172*Math.cos(a)-.006)),n,.007];
-    });
+    pin(K,bone,o.clone().add(V(d*.16,.016,-.002)),V(d,0,0),.055);
   }
-  flange(K,bone,M.brass,range(6),(u,t)=>[o.clone().add(V(u*.024*(1-.68*t),-.034-.105*t,.2-.014*t)),V(0,0,1),.01]);
-  for(let j=0;j<3;j++)flange(K,bone,j===2?M.iron:M.silver,range(13,-1,1),(u,t)=>{
-    const a=pi+.99*t;
-    return [surface(a,3,.011+.005*j).add(V(0,-.027*j+.018*u+.035*Math.abs(t),0)),
-      V(Math.sin(a),.11,Math.cos(a)),.009];
-  });
-  pin(K,bone,o.clone().add(V(0,.013,-.194)),back(),.054);
+  flange(K,bone,M.silver,range(5),(u,t)=>[o.clone().add(V(u*.022,-.035-.097*t,.213-.023*t)),V(0,0,1),.01]);
 }
 
 // Overlapping breast scales with a central keel. The lower lames move
@@ -97,10 +90,10 @@ export function mantle(K,S,body,torso){
     // Measured on the chest itself, so the plates lie flat on the jacket.
     const turn=t=>t*(.82-.07*row),normal=t=>V(Math.sin(turn(t)),0,Math.cos(turn(t)));
     const scale=(u,t)=>{
-      const o=V(0,1.322-.058*row+.044*u+.024*Math.abs(t),0),d=normal(t);
+      const o=V(0,1.322-.058*row+.049*u+.044*Math.abs(t),0),d=normal(t);
       return o.addScaledVector(d,body.out(torso,o,d)+.021-.002*row+.003*u);
     };
-    flange(K,bone,row===0?M.silver:M.iron,range(14,-1,1),(u,t)=>[scale(u,t),normal(t),.008]);
+    flange(K,bone,row<2?M.silver:M.iron,range(14,-1,1),(u,t)=>[scale(u,t),normal(t),.008]);
     K.sheet([-.78,-.66],range(14,-1,1),bone,row?M.brass:M.fire,(u,t)=>scale(u,t).addScaledVector(normal(t),.009));
   }
   {const o=V(.002,1.320,0),d=V(0,0,1);pin(K,'Spine2',o.addScaledVector(d,body.out(torso,o,d)+.031),d,.028);}
@@ -110,20 +103,20 @@ export function mantle(K,S,body,torso){
     // Left pauldron sweeps upward behind the head. Right stays low for
     // clearance when reaching across the body.
     const large=d>0;
-    for(let j=0;j<(large?3:2);j++){
+    for(let j=0;j<2;j++){
       const cap=(u,t)=>{
         const a=t*1.47,fall=1-Math.cos(a);
-        const dome=j?0:Math.max(0,-u)**2,radius=.090+.008*j+.026*u-.040*dome;
+        const dome=j?0:Math.max(0,-u)**2,radius=.103+.008*j+.022*u-.040*dome;
         return center.clone().add(V(d*(radius*Math.cos(a)-.030+.008*j),
-          .097-.041*j-.036*u-.066*fall+(large?.022:0)*Math.max(0,-t),
+          .097-.044*j-.029*u-.066*fall+(large?.022:0)*Math.max(0,-t),
           .104*Math.sin(a)*(1+.12*u-.62*dome)-.024));
       };
       const n=t=>V(d*Math.cos(t*1.47),.89,Math.sin(t*1.47)).normalize();
-      flange(K,bone,j===0?M.silver:M.iron,range(LITE?10:18,-1,1),(u,t)=>[cap(u,t),n(t),.008]);
-      K.sheet([.71,.9],range(10,-1,1),bone,j===1?M.fire:M.brass,(u,t)=>cap(u,t).addScaledVector(n(t),.005));
+      flange(K,bone,M.silver,range(LITE?10:18,-1,1),(u,t)=>[cap(u,t),n(t),.008]);
+      K.sheet([.71,.9],range(10,-1,1),bone,M.trim,(u,t)=>cap(u,t).addScaledVector(n(t),.005));
     }
-    if(large){
-      pin(K,bone,center.clone().add(V(.112,.012,-.024)),V(1,.2,0),.030);
+    {
+      pin(K,bone,center.clone().add(V(d*.061,.043,.087)),V(d*.44,.12,.9),.039);
     }
     // Long split hip guards on the thigh bones; an angled hem avoids
     // the kneecap when tucked on the bike.
@@ -159,8 +152,8 @@ export function greaves(K,S){
         const radius=r-(leg?.006:.009)*j+.012*(1-t)-.014*Math.abs(u);
         return [o.addScaledVector(d,radius),d,.006];
       };
-      flange(K,bone,j===0?M.silver:M.iron,range(4),section);
-      K.sheet([.74,.9],range(6,-1,1),bone,j===1?M.fire:M.brass,(t,u)=>{
+      flange(K,bone,j===1?M.iron:M.silver,range(4),section);
+      K.sheet([.74,.9],range(6,-1,1),bone,M.trim,(t,u)=>{
         const [o,d]=section(u,t);return o.addScaledVector(d,.006);
       });
     }
@@ -197,16 +190,9 @@ export function sunblade(K,at,n){
       K.sheet([.73,.99],stations,bone,M.silver,(u,t,i,j)=>point(d*u,j,.0006+.026*(1-u)));
     }
   }
-  for(const d of [-1,1]){
-    const hook=(u,t)=>{
-      const r=.021*(1-t*t)+.001;
-      return at(g+.004+.019*Math.sin(pi*t)-t*t*(d>0?.091:.054)+r*u,
-        d*(.015+.132*t-.031*t**4),.012*(1-t*t));
-    };
-    flange(K,bone,M.iron,range(LITE?9:18),(u,t)=>[hook(u,t),n,.016*(1-.7*t)]);
-    K.sheet([.62,.9],range(10),bone,M.brass,(u,t)=>hook(u,t).addScaledVector(n,.008*(1-.7*t)));
-  }
-  pin(K,bone,at(g,0,.021),n,.048);
+  K.sheet(arc(18),[0,.92,1,1.01,1.1,2],bone,M.brass,(a,t)=>{
+    const r=.079*Math.min(1,t,2-t);return at(g+(t>1?.006:-.006),Math.cos(a)*r,Math.sin(a)*r);
+  });
   K.sheet(arc(10),range(24),bone,M.grip,(a,t)=>{
     const r=.016+.002*Math.cos(t*16*pi);
     return at(g+.019+t*.175,Math.cos(a)*r,Math.sin(a)*r);
@@ -217,9 +203,64 @@ export function sunblade(K,at,n){
       return at(s+.009*t,Math.cos(a)*r,Math.sin(a)*r);
     });
   }
-  pin(K,bone,at(.98,0,.013),n,.023);
+
   for(const s of [.36,.645]){
     K.sheet(arc(12),[-1,-.8,.8,1],bone,M.leather,(a,t)=>
       at(s+t*.017,pow(Math.cos(a),.53)*.056,pow(Math.sin(a),.53)*(.019-.004*t*t)));
   }
+}
+
+// Only the opening uses these variants. The original suit, gear and blade
+// remain untouched, including garage colours and their shader cache keys.
+export function dreamFinish(source,progress,kind){
+  const material=source.clone();
+  material.customProgramCacheKey=()=>source.customProgramCacheKey()+'-wake-'+kind;
+  material.onBeforeCompile=(shader,renderer)=>{
+    source.onBeforeCompile(shader,renderer);
+    shader.uniforms.wake=progress;
+    if(kind==='cotton'){
+      shader.fragmentShader='uniform float wake;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+        vec3 pj=vP0;
+        vec2 cell=fract(vec2(pj.x+pj.z*.65,pj.y)*8.+vec2(floor(pj.y*8.)*.5,0.))-.5;
+        float moon=step(length(cell),.255)*step(.219,length(cell-vec2(.113,.063)));
+        float star=step(abs(cell.x)*abs(cell.y),.005)*step(length(cell),.22);
+        vec3 cotton=mix(vec3(.038,.09,.27),vec3(.087,.185,.39),step(.5,fract(pj.y*16.)));
+        cotton=mix(cotton,vec3(1.,.73,.23),mix(star,moon,step(.5,fract((pj.x+pj.z*.65)*4.))));
+        float border=min(abs(pj.y-.93),abs(pj.y-.168));
+        if(border<.029||abs(abs(pj.x)-.542)<.018)cotton=vec3(.12,.65,.73);
+        vec3 tanSkin=vec3(.817,.421,.258);
+        bool bare=pj.y<.134||abs(pj.x)>.56;
+        if(bare)cotton=tanSkin;
+        if(abs(pj.x)<.006&&pj.z>.03&&pj.y>.98&&pj.y<1.41)cotton=vec3(.10,.21,.42);
+        if(abs(pj.x)<.018&&pj.z>.03&&pj.y>.98&&pj.y<1.41&&fract(pj.y*10.)<.21)cotton=vec3(1.,.66,.1);
+        // an open collar with a trim in the colour of the cuffs; below it is his own neck and chest (face.js)
+        float collar=pj.z>.03?pj.y-1.418-1.05*abs(pj.x):-1.,ring=length((pj.xz-vec2(0.,.018))/vec2(.086,.080));
+        if(pj.y>1.40&&(collar>-.012&&abs(pj.x)<.05||ring<1.13&&(pj.z<.07||abs(pj.x)>.045)))cotton=vec3(.12,.65,.73);
+        // A tiny duck on the front pocket.
+        vec2 duck=(pj.xy-vec2(.085,1.283))*14.;
+        if(pj.z>.04&&abs(duck.x)<1.&&abs(duck.y)<1.){
+          if(length((duck+vec2(0.,.22))*vec2(.78,1.26))<.51||length(duck-vec2(.22,.224))<.31)cotton=vec3(1.,.68,.045);
+          if(length(duck-vec2(.304,.314))<.052)cotton=vec3(.036,.016,.03);
+          if(duck.x>.47&&duck.x<.731&&abs(duck.y-.174)<.088)cotton=vec3(.96,.18,.021);
+        }
+        float seam=abs(pj.x)>.43?.49:.07+.235*pj.y;
+        if(collar>0.&&pj.y>1.405&&abs(pj.x)<.07&&wake<seam-.02)discard;
+        float flash=1.-smoothstep(.0,.048,abs(wake-seam));
+        outgoingLight=mix(mix(cotton*(bare?mix(vec3(.72,.54,.61),vec3(1.06,1.,.94),smoothstep(-.94,.91,nl))*(1.-.28*uNight):band),vec3(.009,.006,.026),ink),outgoingLight,smoothstep(seam-.03,seam+.03,wake))+flash*vec3(1.9,1.26,.55);
+        #include <opaque_fragment>`);
+    }else{
+      shader.vertexShader='uniform float wake; varying float vSpark;'+(kind==='blade'?'':'attribute vec4 aArrival;')+'\n'+shader.vertexShader.replace('vRel=wp0.xyz-uCam;',`
+        vec4 flight=${kind==='blade'?'vec4(.84,-1.,.6,-1.3)':'aArrival'};
+        float fraction=smoothstep(flight.x-.177,flight.x,wake);
+        float remain=1.-fraction;
+        wp0.xyz+=remain*remain*flight.yzw*3.4+remain*fraction*vec3(-flight.w,1.,flight.y)*1.4;
+        vSpark=fraction;
+        vRel=wp0.xyz-uCam;`);
+      shader.fragmentShader='varying float vSpark;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+        if(vSpark<.018)discard;
+        outgoingLight+=vec3(2.4,1.55,.57)*(1.-smoothstep(.80,1.,vSpark));
+        #include <opaque_fragment>`);
+    }
+  };
+  return material;
 }

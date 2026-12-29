@@ -176,6 +176,8 @@ export class Castles {
   // 0: fine, 1: plain. Built when first needed, or a few at a time while the game is loading
   shape(k, l) { return this.geo[k][l] ||= shape(k, l === 0); }
   *parts() { for (let k = 0; k < PLANS.length; k++) for (const l of [1, 0]) if (!this.geo[k][l]) { this.shape(k, l); yield; } }
+  // just before the picture is drawn: a castle outside the view is left out (close ones stay, for their shadow)
+  cull(V) { if (!V.on) return; for (const s of this.slots) { if (!s.c || !s.near.visible && !s.far.visible) continue; const p = s.near.position, x = p.x - V.x, z = p.z - V.z, d = Math.hypot(x, z); if (d > 420 && !V.ball(p.x, p.y + s.c.tall * .4 + dropY(x, z), p.z, s.c.R * 1.5 + s.c.tall + 40 + d * .02)) s.near.visible = s.far.visible = false; } }
   // the stall, well or cask at this place in castle c, unless it is already in pieces
   bump(c, p) { const y = p.y - c.y; if (y > 4 || y < -1) return null; const x = p.x - c.x, z = p.z - c.z, u = x * c.c - z * c.s, w = -x * c.s - z * c.c; for (const q of loose(PLANS[c.k])) if (Math.hypot(q.u - u, q.v - w) < q.r + .6) { const at = new T.Vector3(c.x + q.u * c.c - q.v * c.s, c.y + 1.4, c.z - q.u * c.s - q.v * c.c); if (this.hw.some(h => h.r && h.p.distanceToSquared(at) < 1)) continue; this.hole(at, q.r + 1.5); return { t: q.t, at }; } return null; }
   hole(p, r) { const h = this.hw[this.hi++ % HO]; h.p.copy(p); h.r = r; }

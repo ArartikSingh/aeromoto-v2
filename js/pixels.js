@@ -41,7 +41,23 @@ const face = (kind, w, h, e, skin) => { const F = FACE[kind]; return (i, j, k) =
 const flesh = (w, h) => (i, j, k) => j >= h - 2 ? l(S0) : j <= 1 ? d(S0) : h3(i >> 1, j >> 1, k >> 1, 3) > .86 ? d(S0) : n(S0);
 // the clothes: torn at the lower edge, with a patch and a seam
 const cloth = (c, h, torn = 2, seed = 0) => (i, j, k) => j < torn && h3(i, 0, k, seed) > .28 + .30 * j ? 0 : j >= h - 1 ? l(c) : j <= torn ? d(c) : h3(i >> 1, j >> 1, k >> 1, seed + 9) > .90 ? d(c) : n(c);
+// the riders of the P.H.O.N.E.: the same blockheads, on motorbikes. The bike hangs on the hips, so it goes wherever he sits. SADDLE: how high that is, in metres
+export const SADDLE = .98, RIDES = { goon: 'dead', goonp: 'husk', goong: 'gaunt' };
+function motorbike(V) {
+  const B = (x, y, z, w, h, e, f) => V.part('Pelvis', x, y, z, w, h, e, f), g = -SADDLE / PX, wheel = (i, j, k) => { const r = Math.hypot(j - 5, k - 5); return r > 5.5 ? 0 : r > 3.7 ? (i !== 1 && (j + k) % 3 === 0 ? 0 : d(DARK)) : r > 3 ? n(IRON) : r < 1.3 ? l(IRON) : i === 1 && (j === 5 || k === 5 || j === k) ? n(IRON) : 0; };
+  B(0, g, 11.5, 3, 11, 11, wheel); B(0, g, -10.5, 3, 11, 11, wheel);
+  B(0, g + 4.6, .5, 5, 6, 7, (i, j, k) => (i === 0 || i === 4) && (j === 0 || j === 5) ? 0 : j % 2 ? d(IRON) : n(DARK)); B(0, g + 4.4, -5, 3, 2, 9, () => n(IRON));
+  B(0, -4.6, 1, 3, 2, 15, () => d(C2)); B(0, -3, 3.6, 5, 4, 7, (i, j, k) => (i === 0 || i === 4) && j === 3 ? 0 : k === 3 && j > 0 ? n(EYE) : j === 3 ? l(C2) : n(C2)); B(0, -2.4, -4.6, 5, 2, 9, (i, j) => j ? l(DARK) : d(DARK));
+  B(0, -1.8, -11.6, 3, 2, 7, (i, j, k) => j === 1 && k > 4 ? 0 : k === 0 ? n(RED) : l(C2)); B(0, g + 11.2, 12.4, 3, 1, 8, () => l(C2));
+  for (const s of [-1, 1]) for (let q = 0; q < 4; q++) B(s * 2.4, g + 5 + q * 3.4, 11.4 - q * 1.1, 1, 4, 2, () => l(IRON));
+  B(0, 3.0, 7.6, 13, 1, 2, (i) => i < 3 || i > 9 ? n(DARK) : n(IRON)); B(0, -1.2, 11.2, 5, 6, 1, (i, j) => (i === 0 || i === 4) && (j === 0 || j === 5) ? 0 : i === 2 || i === 1 && j === 4 ? l(BONE) : n(RED)); B(0, -3.4, 11.6, 3, 2, 2, () => n(EYE));
+  B(3, g + 5.6, -8, 2, 2, 11, (i, j, k) => k === 0 ? d(DARK) : l(IRON));
+  // the reason why he rides so fast: a phone on a stick, always just out of reach
+  V.part('Head', 0, 9.6, 6.5, 1, 1, 13, () => n(WOOD)).part('Head', 0, 6.8, 12.4, 1, 3, 1, () => n(BONE)).part('Head', 0, .4, 12.4, 5, 7, 2, (i, j, k) => (i === 0 || i === 4) && (j === 0 || j === 6) ? 0 : i === 0 || i === 4 || j === 0 || j === 6 ? n(DARK) : i === 3 && j === 5 ? l(RED) : (j === 2 || j === 4) ? l(BONE) : n(BONE));
+  return V;
+}
 export function pixelBody(poses, kind, low) {
+  if (RIDES[kind]) return motorbike(pixelBody(poses, RIDES[kind], low));
   const V = new Vox(poses, low ? 2 : 1), big = kind === 'brute', thin = kind === 'gaunt', girl = kind === 'deadw', half = kind === 'crawl', husk = kind === 'husk', bw = big ? 13 : thin ? 7 : 9, bd = big ? 8 : thin ? 4 : 5, sh = big ? 2.4 : thin ? -.4 : .5;
   // ---- the trunk ----
   const ribs = (w, h, e, base) => (i, j, k) => { const b = base(i, j, k); if (k >= e - 1 && i >= w - 5 && i <= w - 2 && j >= 1 && j <= h - 3) return (j & 1) ? n(BONE) : k === e - 1 ? n(RED) - .3 + .0 : b; return (i === 0 || i === w - 1) && (k === 0 || k === e - 1) ? 0 : b; };
@@ -81,7 +97,7 @@ export function pixelBody(poses, kind, low) {
 }
 // what they look like: always the same for the same dice throw. Faded moss, ash and plum
 const SKIN = ['7c8768', '8a8f74', '717d6a', '94907a', '7d8480', '8a7f8c', '86866a'], WIG = ['2c2430', '46342c', '363640', '6e4636', 'a59c8a'], RAG = ['544a58', '4b4f5c', '665247', '555c55', '62484c', '69666b', '6f644c', '454250'], hex = s => parseInt(s, 16);
-export function pixelLooks(kind, r) { const f = n => { const x = Math.sin(r * 917.3 + n * 78.233) * 43758.5453; return x - Math.floor(x); }, p = (L, n) => hex(L[Math.floor(f(n) * L.length) % L.length]); const a = p(RAG, 3); let b = p(RAG, 4); if (a === b) b = hex('3f3c4a'); return { col: [p(SKIN, 1), p(WIG, 2), a, b], tall: { dead: 1.28, deadw: 1.24, husk: 1.22, gaunt: 1.72, brute: 2.05, crawl: 1.25 }[kind] * (.96 + .1 * f(5)), wide: { dead: 1.28, deadw: 1.24, husk: 1.3, gaunt: 1.45, brute: 2.0, crawl: 1.28 }[kind] * (.97 + .06 * f(6)), dead: true, pix: true }; }
+export function pixelLooks(kind, r) { if (RIDES[kind]) return { ...pixelLooks(RIDES[kind], r), tall: 1.22, wide: 1.22 }; const f = n => { const x = Math.sin(r * 917.3 + n * 78.233) * 43758.5453; return x - Math.floor(x); }, p = (L, n) => hex(L[Math.floor(f(n) * L.length) % L.length]); const a = p(RAG, 3); let b = p(RAG, 4); if (a === b) b = hex('3f3c4a'); return { col: [p(SKIN, 1), p(WIG, 2), a, b], tall: { dead: 1.28, deadw: 1.24, husk: 1.22, gaunt: 1.72, brute: 2.05, crawl: 1.25 }[kind] * (.96 + .1 * f(5)), wide: { dead: 1.28, deadw: 1.24, husk: 1.3, gaunt: 1.45, brute: 2.0, crawl: 1.28 }[kind] * (.97 + .06 * f(6)), dead: true, pix: true }; }
 // the colours, for the material in folk.js
 export const PIXGLSL = `vec3 pixC(float s,vec3 a,vec3 b,vec3 c,vec3 d){ if(s<.5) return a; if(s<1.5) return b; if(s<2.5) return c; if(s<3.5) return d; ${PALETTE.map((h, i) => h ? `if(s<${i + .5}) return ${lin(h)};` : '').join(' ')} return vec3(1.); }`;
 

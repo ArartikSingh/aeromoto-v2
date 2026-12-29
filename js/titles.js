@@ -252,13 +252,28 @@ export class Titles {
     const fit=()=>banner.style.setProperty('--fit',Math.min(1,
       root.clientWidth*(kind==='sky'?.64:.91)/Math.max(1,banner.offsetWidth)));
     fit();
+    this.clear();
     if(typeof ResizeObserver!=='undefined'){
       this.observer=new ResizeObserver(fit);
       this.observer.observe(root);
     }
     this.timer=setTimeout(()=>this.hide(),2450);
   }
+  // Finds a free height: below the objective card, the race position and the
+  // score lines wherever the name would run into them. The words that follow
+  // (hud.js slam) go below the name.
+  clear(){
+    const b=this.banner,top=this.root.getBoundingClientRect().top;
+    const taken=['task','pos','feed'].map(id=>document.getElementById(id)).filter(e=>e&&(e.id==='feed'?e.childElementCount:e.classList.contains('on')))
+      .map(e=>e.getBoundingClientRect()).filter(r=>r.width&&r.height).sort((p,q)=>p.top-q.top);
+    for(const r of taken){
+      const q=b.getBoundingClientRect();
+      if(q.left<r.right+8&&q.right>r.left-8&&q.top<r.bottom+4&&q.bottom>r.top-4)b.style.top=Math.round(r.bottom-top+10)+'px';
+    }
+    this.root.parentElement.style.setProperty('--under',Math.round(b.getBoundingClientRect().bottom-top+8)+'px');
+  }
   hide(){
+    this.root.parentElement.style.removeProperty('--under');
     clearTimeout(this.timer);
     this.observer?.disconnect();
     this.observer=null;

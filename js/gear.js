@@ -1,12 +1,15 @@
+import {slungBow} from './arms.js';
+import {cel} from './anime.js';
 // Everything the rider wears over the suit: helmet, goggles, armour, gloves, boots. Each plate is measured against the
 // body itself (rays from the bones outward), so it sits on the rider, and all of it is one mesh on the rider's own skeleton.
 import * as T from '../vendor/three.module.min.js';
 import { bakeShade } from './figure.js';
-import { LITE } from './shared.js';
+import { dreamFinish } from './hero.js';
+import { LITE, patch } from './shared.js';
 import { drifterLid, drifterRig, drifterSword } from './drifter.js';
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), lerp = (a, b, t) => a + (b - a) * t, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, bell = (x, w) => Math.exp(-((x / w) ** 2));
-export const HELMETS = ['Motocross', 'Race', 'Retro', 'Drifter'], ARMOUR = ['Full', 'Light', 'None', 'Drifter'];
+export const HELMETS = ['Motocross', 'Race', 'Retro', 'Drifter', 'No helmet'], ARMOUR = ['Full', 'Light', 'None', 'Drifter'];
 // what a piece is made of; the shader below reads the same numbers
 export const M = { suit: 0, trim: 1, lid: 2, bike: 3, glove: 4, boot: 5, frame: 6, lens: 7, dark: 8, white: 9, metal: 10, rubber: 11, plate: 12, chin: 13, strap: 14, visor: 15, peak: 16, cloth: 17, leather: 18, scarf: 19, steel: 20, wrap: 21, grip: 22, blade: 23, iron: 24, silver: 25, brass: 26, fire: 27, glass: 28 };
 export const HC = v(0, 1.668, .028);   // middle of the helmet, in the resting body
@@ -213,12 +216,101 @@ export class Gear {
     const j = n => rest['L_' + n].clone(), w = j('Hand'), f = j('Finger2'), hd = v().subVectors(f, w).normalize(), kn = v().subVectors(rest.L_Finger4, rest.L_Finger1).normalize(); this.S = { sh: j('UpperArm'), elbow: j('Forearm'), wrist: w, fing: f, back: v().crossVectors(kn, hd).normalize(), knee: j('Calf'), ankle: j('Foot'), hip: j('Thigh') };
     this.spine = body.skeleton.bones.find(b => b.name === 'Spine2'); this.spine.updateWorldMatrix(true, false); this.home = this.spine.matrixWorld.clone().invert();
   }
+  // Temporary story costume. Split the plates by their attachment bones.
+  dressDream(r,k){
+    this.wake=k;this.showBow();
+    const m=this.m,blade=this.sword,cape=r.cape;
+    let d=this.dream;
+    if(k>=1){
+      if(!d)return;
+      r.skin.material=d.skin;m.material=d.gear;m.visible=true;m.castShadow=d.shadow;
+      if(blade){blade.material=d.sword;blade.visible=this.armed;}
+      cape.cut=d.cut;cape.k=1;cape.g.setDrawRange(0,Infinity);cape.last=null;
+      m.geometry.dispose();m.geometry=d.original;
+      for(const mesh of [d.fire,...d.feet]){
+        mesh.removeFromParent();mesh.geometry.dispose();mesh.material.dispose();mesh.dispose?.();
+      }
+      for(const mat of d.variants)mat.dispose();
+
+      this.dream=null;return;
+    }
+    if(!d){
+      const wake={value:0},skin=r.skin.material,gear=m.material,sword=blade?.material;
+      const variants=[dreamFinish(skin,wake,'cotton'),dreamFinish(gear,wake,'shell')];
+      if(blade)variants.push(dreamFinish(sword,wake,'blade'));
+      r.skin.material=variants[0];m.material=variants[1];if(blade)blade.material=variants[2];
+      const original=m.geometry,g=m.geometry=original.clone(),I=g.attributes.skinIndex,arrival=new Float32Array(I.count*4);
+      // Indexed islands travel as rigid plates. Keep every shared vertex together.
+      const parent=new Int32Array(I.count);
+      for(let i=0;i<I.count;i++)parent[i]=i;
+      const find=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
+      const ids=g.index.array;
+      for(let i=0;i<ids.length;i+=3){
+        const a=find(ids[i]);parent[find(ids[i+1])]=a;parent[find(ids[i+2])]=a;
+      }
+      for(let i=0;i<I.count;i++){
+        const j=find(i),bone=this.body.names[I.getX(j)],side=bone[0]==='L'?-1:1;
+        const time=bone==='Head'?.97:/Foot/.test(bone)?.17:/Thigh|Calf/.test(bone)?.285:
+          /Clavicle|UpperArm/.test(bone)?.51:/Forearm|Hand/.test(bone)?.627:.398;
+        const a=j*2.39996;
+        arrival.set([time+.024*Math.sin(a),side*.85+Math.cos(a)*.76,time<.3?-1:time>.9?1:.6*Math.cos(a),1.4*Math.sin(a)],4*i);
+      }
+      g.setAttribute('aArrival',new T.BufferAttribute(arrival,4));
+      const dummy=new T.Object3D(),u=v(0,1,0),p=v();
+      const feet=[];
+      for(const side of ['L','R']){
+        const sign=side==='L'?1:-1,name=side+'_Foot';
+        const toes=new T.InstancedMesh(new T.SphereGeometry(1,8,5),patch(new T.MeshLambertMaterial({color:0xd59771}),{key:'toes',mask:true}),5);
+        for(let i=0;i<5;i++){
+          dummy.position.set(sign*(.132+.02*i),.022,.205+.009*Math.sin(i)-.004*i);
+          dummy.position.sub(r.rp[name]).multiplyScalar(100);
+          dummy.scale.set(1.51-.129*i,1.77-.14*i,3.12-.22*i);
+          dummy.rotation.set(0,sign*.19,0);dummy.updateMatrix();toes.setMatrixAt(i,dummy.matrix);
+        }
+        toes.quaternion.copy(r.rq[name]).invert();toes.frustumCulled=false;
+        r.B[name].add(toes);feet.push(toes);
+      }
+      const fire=new T.InstancedMesh(new T.OctahedronGeometry(1),patch(new T.MeshBasicMaterial({color:0xffdfa1}),{key:'gifts',mask:true,light:'outgoingLight*=3.2;'}),112);
+      fire.frustumCulled=false;fire.instanceMatrix.setUsage(T.DynamicDrawUsage);cape.m.parent.add(fire);
+      d=this.dream={feet,original,wake,skin,gear,sword,variants,fire,p,u,dummy,cut:cape.cut,shadow:m.castShadow};
+    }
+    d.wake.value=k;m.visible=k>.001;m.castShadow=k>.99;
+    if(blade)blade.visible=this.armed&&k>.66;
+
+    for(const foot of d.feet)foot.visible=k<.158;
+
+    const sweep=ss(.58,.79,k);
+    cape.cut=sweep>.01?d.cut:3;cape.k=sweep;
+    cape.g.setDrawRange(0,6*Math.floor(cape.g.index.count*sweep/6));
+    if(!sweep){cape.m.visible=false;for(const pin of cape.pins)pin.visible=false;}
+    const {fire,p,u,dummy}=d;
+    fire.count=0;
+    for(let i=0;i<112;i++){
+      const band=i%8,f=1-(giftTimes[band]+.034*Math.sin(5*i)-k)/.154;
+      if(!k||f<=0||f>=1)continue;
+      const target=r.wp[giftBones[band+8*(i%3===0?1:0)]]||r.wp.Pelvis;
+      if(!target)continue;
+      const a=i*2.4+f*1.27,radius=4.5*(1-f)**2;
+      p.set(Math.cos(a),Math.sin(i*19)*1.16,Math.sin(a)).normalize();
+      dummy.position.copy(target).addScaledVector(p,radius);
+      dummy.quaternion.setFromUnitVectors(u,p);dummy.scale.set(.019,.035+.36*Math.sin(f*Math.PI),.019);
+      dummy.updateMatrix();fire.setMatrixAt(fire.count++,dummy.matrix);
+    }
+    fire.visible=fire.count>0;if(fire.visible)fire.instanceMatrix.needsUpdate=true;
+  }
   // the body has its new build: everything made from here on follows it
-  fit(build) { this.build = build; this.spine.updateWorldMatrix(true, false); this.home.copy(this.spine.matrixWorld).invert(); }
+  fit(build) { this.build = build; this.spine.updateWorldMatrix(true, false); this.home.copy(this.spine.matrixWorld).invert();
+    this.backBow=slungBow(build);
+    this.backBow.matrix.copy(this.home);
+    this.spine.add(this.backBow);
+  }
+  showBow(){
+    this.backBow.visible=!this.packed&&!this.aiming&&!this.firstPerson&&(this.wake??1)>.78;
+  }
   wear(style, arm) {
     const id = style + '/' + arm; if (this.id === id) return; this.id = id; if (!this.kept[id]) {
       const K = new Maker(this.body.names), part = (k, f) => { const q = this.kept[k] ||= (() => { const m = new Maker(this.body.names); f(m); return m; })(), o = K.p.length / 3; for (const x of q.p) K.p.push(x); for (const x of q.s) K.s.push(x); for (const x of q.b) K.b.push(x); for (const x of q.w) K.w.push(x); for (const x of q.i) K.i.push(x + o); };
-      part('h' + style, m => helmet(m, style)); part('g', m => glovesBoots(m, this.body, this.S)); if (arm !== 2) part('a' + arm, m => armour(m, this.body, this.S, arm));
+      if(style!==4)part('h' + style, m => helmet(m, style)); part('g', m => glovesBoots(m, this.body, this.S)); if (arm !== 2) part('a' + arm, m => armour(m, this.body, this.S, arm));
       const n = K.p.length / 3, g = new T.BufferGeometry(), I = new Uint16Array(n * 4), W = new Float32Array(n * 4); for (let i = 0; i < n; i++) { const w = K.w[i]; if (w) w.forEach(([b, x], k) => { I[i * 4 + k] = b; W[i * 4 + k] = x; }); else { I[i * 4] = K.b[i]; W[i * 4] = 1; } }
       g.setAttribute('position', new T.Float32BufferAttribute(K.p, 3)); g.setAttribute('aS', new T.Float32BufferAttribute(K.s, 3)); g.setAttribute('skinIndex', new T.BufferAttribute(I, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(W, 4)); g.setIndex(K.i); g.computeVertexNormals(); this.weld(g); K.bake(g); this.build.shape(g, this.body.names); this.kept[id] = g;
     } this.m.geometry = this.kept[id]; this.arm(arm === 3);
@@ -240,23 +332,18 @@ float digits(vec2 q){ return uNumOn>.5&&abs(q.x)<.5&&abs(q.y)<.5?texture2D(uNumT
 // worn black leather and heavy trousers: scuffed on the high spots, a zip down the front, seams, dust below the knee
 vec3 leather(vec3 p,float arm,float al){
   float ax=abs(p.x);
-  vec2 q=arm>.5?vec2(al,p.z+.42*p.y):vec2(ax+p.z*.63,p.y);
-  vec3 skin=texture2D(uNoise,q*vec2(1.8,3.1)).rgb;
-  vec3 pores=texture2D(uNoise,q*vec2(8.,13.)+.047*skin.rg).rgb;
-  vec3 b=uR1;
+  vec3 b=mix(uR1,vec3(.022,.037,.077),.46);
   if(arm<.5&&p.y>.99){
     float flap=abs(ax-.059+.018*(p.y-1.21));
     if(p.z>0.){
-      b*=.65+.35*smoothstep(.055,.063,ax);
+      if(abs(ax-.127+.11*(p.y-1.22))<.004)b=uR2; b*=.65+.35*smoothstep(.055,.063,ax);
       b*=1.-.46*(1.-smoothstep(.001,.004,flap));
       float zip=(1.-smoothstep(.001,.0038,ax))*(.32+.26*smoothstep(.17,.46,fract(p.y*174.)));
       b=mix(b,vec3(.24,.194,.137),zip);
     }
-  }else if(arm<.5)b=mix(uR1,uR6*.52,.42)*.83;
+  }else if(arm<.5)b=mix(uR1,vec3(.051,.049,.073),.51);
   else if(al>.53)b=uR5*.76;
-  float scar=smoothstep(.63,.87,pores.g*.68+skin.b*.32);
-  b*=.72+.36*skin.r+.19*pores.r;
-  return b+scar*(b*.51+vec3(.036,.021,.012));
+  return b;
 }
 vec3 jersey(vec3 p,float arm,float al){
   if(uPat>8.5) return leather(p,arm,al);
@@ -274,35 +361,7 @@ vec3 jersey(vec3 p,float arm,float al){
   else { float f=(arm>.5?.56-al:p.y-1.02)*2.1,n=texture2D(uNoise,vec2(p.x*2.6+p.z*2.,p.y*.55)).g; float y=f-n*.95+.25; s=mix(uR3,uR2,smoothstep(.0,.03,y)); s=mix(s,uR1,smoothstep(.16,.19,y)); s=mix(s,wh,step(y,-.12)); }
   if(arm<.5&&uNumOn>.5&&p.z<0.){ vec2 m=vec2(-p.x,p.y-1.285)/vec2(.225,.158); float d=digits(m),o=0.; for(int i=0;i<8;i++){ float g=float(i)*.7854; o=max(o,digits(m+vec2(cos(g)*.05,sin(g)*.065))); } s=mix(s,vec3(.02,.015,.05),smoothstep(.35,.65,o)); s=mix(s,wh,smoothstep(.35,.65,d)); }
   return s; }
-float foldZone(float x){return exp(-x*x);}
-float cloth(vec3 p,float al,float arm){
-  vec2 q=arm>.5?vec2(al,p.z+.25*p.y):vec2(p.y,p.x+.31*p.z);
-  float n=texture2D(uNoise,q*vec2(3.4,1.42)).r;
-  float at=arm>.5?foldZone((al-.29)/.11)+.51*foldZone((al-.48)/.06)+.17:
-    foldZone((p.y-1.03)/.086)+foldZone((p.y-.50)/.12)*.8+foldZone((p.y-.86)/.08)*.8+.16;
-  float wave=sin(103.*q.x+18.*q.y+6.*n);
-  float crease=1.-smoothstep(.0,.34,abs(wave+.43));
-  return (.28*n+.21*wave-.14*crease+.059*sin(171.*q.x-13.*q.y+4.*n))*at;
-}
-vec3 textile(vec3 col,vec3 p,float arm,float al){
-  vec2 q=arm>.5?vec2(al,p.z+.27*p.y):vec2(p.y,p.x+.45*p.z);
-  vec2 aa=fwidth(q);
-  float threads=sin(1610.*q.x+546.*q.y)*(1.-smoothstep(.0005,.002,max(aa.x,aa.y)));
-  float seam=arm>.5?abs(p.z+.011):abs(abs(p.x)+.18*abs(p.y-1.23)-.15);
-  if(p.y<.98)seam=abs(abs(p.x)-.118);
-  float stitch=1.-smoothstep(.00024,.00083+.28*aa.y,abs(seam-.0034));
-  stitch*=step(.41,fract(q.x*154.))*(1.-smoothstep(.0018,.005,aa.x));
-  float fold=cloth(p,al,arm);
-  float gusset=1.-smoothstep(.0,.006,seam);
-  vec4 dye=texture2D(uNoise,q*vec2(5.,12.));
-  col=mix(col,vec3(dot(col,vec3(.28,.54,.18))),.085);
-  col*=.82+.1*threads+.11*(dye.b-.5)-.18*fold-.29*gusset;
-  col+=vec3(.032,.022,.013)*stitch;
-  float raised=(1.-smoothstep(.0006,.003,abs(seam-.006)))*smoothstep(.39,.71,dye.r);
-  col+=raised*vec3(.024,.016,.009);
-  float mud=(1.-smoothstep(.1,.63,p.y))*smoothstep(.42,.69,dye.r*.67+dye.b*.33);
-  return mix(col,vec3(.087,.054,.033),.62*mud);
-}
+
 `;
 export const GEAR = {
   vhead: 'attribute float aAO; varying float vGearAO; attribute vec3 aS,aP0; varying vec3 vP0,vS; varying float vHeld;', begin: 'vec3 transformed=position; vP0=aP0; vS=aS; vGearAO=aAO;\n#ifdef USE_SKINNING\nvHeld=0.;\n#else\nvHeld=1.;\n#endif\n',
@@ -311,48 +370,23 @@ export const GEAR = {
   if(uMe>.5&&vHeld<.5&&(length((vP0-vec3(0.,1.66,.02))*vec3(1.,.9,1.))<.26||(vP0.y>(uMe>1.5?-1.:1.02)&&abs(vP0.x)<(uMe>1.5?.30:.42)))) discard;
   float sl=floor(vS.x+.5); vec2 q=vS.yz; vec3 p=vP0,h=p-vec3(0.,1.668,.028),k1=vec3(.028,.027,.040),wh=vec3(.88),c=k1; float a=abs(h.x),e=max(abs(q.x),abs(q.y));
   if(sl>23.5){
-    vec2 metalUV=vec2(p.x+.51*p.z,p.y-.36*p.z);
-    float temper=texture2D(uNoise,metalUV*4.).g;
-    float polish=texture2D(uNoise,metalUV*vec2(3.,31.)).b;
-    float ridge=smoothstep(.67,.87,abs(q.x))*(1.-smoothstep(1.,1.02,abs(q.x)));
-    c=mix(vec3(.043,.063,.096),uR1,.34)*(.74+.54*temper);
-    gR=.32;gM=.58;gG=.51;
-    if(sl==25.){
-      c=mix(vec3(.45,.51,.57),uR3,.74)*(.62+.5*temper);
-      gR=.25;gM=.43;gG=.64;
-    }else if(sl==26.){
-      c=mix(vec3(.29,.083,.022),vec3(.97,.57,.16),smoothstep(.19,.75,temper));
-      gR=.22;gM=.67;gG=.54;
-    }
-    c+=vec3(.23,.21,.18)*ridge*smoothstep(.23,.79,polish);
-    gR+=.12*(.5-polish);
-    if(sl==27.){ c=.25*uR7;gE=1.94;gM=0.;gG=.08; }
-    if(sl==28.){ c=vec3(.006,.009,.016)+uR7*.028;gM=.47;gG=1.51;gR=.105; }
+    float ridge=step(.82,abs(q.x))*step(abs(q.x),1.);
+    c=mix(vec3(.016,.026,.064),uR1,.30);gG=.45;gM=.5;
+    if(sl==25.){c=mix(vec3(.56,.59,.69),uR3,.41);gG=.73;}
+    if(sl==26.){c=vec3(1.,.49,.064);gG=.94;}
+    c+=vec3(.17,.21,.26)*ridge;
+    if(sl==27.){ c=.25*uR7;gE=2.65;gM=0.;gG=.08; }
+    if(sl==28.){ c=vec3(.006,.009,.016)+uR7*.028;gM=.47;gG=.26;gR=.105; }
   }else if(sl>17.5){                                                      /* leather, cloth, iron: the Drifter's things */
-    float n=texture2D(uNoise,vec2(p.x+p.z*.7,p.y-p.z*.3)*vec2(5.,6.)).r,g=texture2D(uNoise,vec2(p.x-p.z*.6,p.y+p.z*.4)*vec2(11.,8.)).g,f=texture2D(uNoise,vec2(p.x+p.z,p.y)*19.).b;
-    if(sl<18.5){
-      float edge=abs(q.y);
-      c=uR6*(.47+.56*n+.18*f);
-      c*=1.-.54*smoothstep(.84,1.,edge);
-      float thread=(1.-smoothstep(.012,.045,abs(edge-.68)))*step(.4,fract(q.x*66.));
-      thread*=1.-smoothstep(.004,.012,fwidth(q.x));
-      c+=vec3(.048,.032,.018)*thread+.034*smoothstep(.54,.81,g)*smoothstep(.47,.91,edge);
-      gR=.79;gG=.067;
-    }else if(sl<19.5){
-      float fiber=sin((p.x+p.y*.8+p.z)*1130.)*(1.-smoothstep(.001,.004,fwidth(p.y)));
-      c=uR8*(.46+.39*n+.25*g+.12*f+.047*fiber);
-      c+=vec3(.042,.024,.012)*smoothstep(.59,.86,f);
-      gR=.96;gG=0.;
-    }
+    float n=.55,g=.43,f=.55;
+    if(sl<18.5){c=mix(vec3(.195,.072,.038),uR6,.32)*mix(1.,.51,step(.84,abs(q.y)));gG=.19;}
+    else if(sl<19.5){c=uR8*.44;gG=0.;}
     else if(sl<20.5){ c=mix(vec3(.36,.35,.34),vec3(.16,.15,.15),smoothstep(.35,.75,n)); c=mix(c,vec3(.27,.12,.05),smoothstep(.58,.80,g)*.6); gR=.40; gM=.75; gG=.7; }
     else if(sl<21.5){ c=vec3(.40,.35,.28)*(.55+.65*n); c*=.80+.20*step(.4,fract((p.y+p.x*.6)*160.)); c=mix(c,vec3(.12,.09,.07),smoothstep(.5,.8,g)*.6); gR=.95; gG=0.; }
-    else if(sl<22.5){ vec2 w=vec2(q.x*2.2,q.y*13.); float d=step(.34,abs(fract(w.x+w.y)-.5))+step(.34,abs(fract(w.x-w.y)-.5)); c=mix(vec3(.085,.07,.065),vec3(.012),min(1.,d)); gR=.7; gG=.15; }
+    else if(sl<22.5){ vec2 w=vec2(q.x*.64,q.y*8.); float d=step(.34,abs(fract(w.x+w.y)-.5))+step(.34,abs(fract(w.x-w.y)-.5)); c=mix(vec3(.085,.07,.065),vec3(.012),min(1.,d)); gR=.7; gG=.15; }
     else { bool lid=length(h)<.24; float line=step(abs(q.x),.16); c=lid?mix(uR3*.20,vec3(.10,.10,.11),.45)*(1.+.9*step(.90,abs(q.x))*step(abs(q.x),1.005)):mix(vec3(.62,.64,.67),vec3(.30,.31,.33),line); c*=.72+.5*n; c=mix(c,vec3(.75),smoothstep(.66,.8,f)*.35); if(!lid&&abs(q.x)>.86) c=vec3(.85); gR=lid?.34:.22; gM=lid?.55:.85; gG=lid?.8:1.; } }
   else if(sl<.5){
-    c=textile(leather(p,0.,0.),p,0.,0.);
-    float welt=smoothstep(.76,.95,abs(q.y));
-    c*=1.-.35*welt;
-    c+=vec3(.027,.016,.009)*welt*step(.62,fract(q.x*81.));
+    c=leather(p,0.,0.)*(1.-.36*step(.84,abs(q.y)));
     gR=.78;gG=.07;
   } else if(sl<1.5) c=uR2;
   else if(sl<2.5||(sl>12.5&&sl<13.5)||(sl>15.5&&sl<16.5)){          /* painted shell, chin bar and peak */
@@ -381,9 +415,7 @@ export const GEAR = {
   else if(sl<3.5) c=uR4;
   else if(sl<4.5){ c=uR5*(.87-.29*smoothstep(.81,1.,e));gR=.78;gG=.06; }
   else if(sl<5.5){
-    float grain=texture2D(uNoise,vec2(p.z+.6*p.x,p.y)*vec2(4.,10.)).g;
-    c=uR6*(.56+.48*grain);
-    c+=vec3(.071,.042,.019)*smoothstep(.57,.78,grain)*(1.-smoothstep(.02,.13,p.y));
+    c=uR6;
     gR=.81;gG=.06;
   }
   else if(sl<6.5){ c=mix(k1,uR7*.55,.35); gR=.55; gG=.25; }
@@ -394,30 +426,14 @@ export const GEAR = {
   else if(sl<12.5){ float ax=abs(p.x),arm=step(.215,ax)*step(.95,p.y),al=length(p.xy-vec2(sign(p.x)*.21,1.43)); c=p.y>.96?jersey(p,arm,al):uR2; if(p.y<.96) c=mix(c,wh,step(abs(q.y-.05-abs(q.x)*.5),.07)); float slot=step(abs(abs(q.x)-.70+.10*q.y),.040)*step(abs(q.y-.05),.42)*step(.42,fract(q.y*5.2))*step(1.1,p.y)*(1.-arm); if(slot>.5){ c=k1*.7; gG=.1; } c=mix(c,k1,step(.885,e)); c*=1.-.35*smoothstep(.80,.885,e)*step(e,.885); gR=.495; gG=.22; }
   else if(sl<14.5){ c=uR7; gR=.8; gG=.05; c=mix(c,k1,step(.62,abs(q.y))); c=mix(c,wh,step(abs(q.y),.16)*step(.5,fract(q.x*3.2+.25))); }
   else { c=mix(uR2,k1,texture2D(uNoise,p.xy*4.).b); gR=.95; gG=0.; }
-  vec2 grainUV=vec2(p.x+.37*p.z,p.y-.21*p.z);
-  vec4 wear=texture2D(uNoise,grainUV*vec2(3.1,6.7));
-  vec4 scratch=texture2D(uNoise,grainUV*vec2(1.2,18.)+wear.rg*.13);
-  bool lens=sl==7.||sl==15.||sl>26.5;
-  if(!lens&&sl!=10.){
-    float dirt=(1.-smoothstep(.02,.69,p.y))*smoothstep(.31,.72,.53*wear.r+.47*wear.b);
-    float rimWear=smoothstep(.74,.94,e)*step(e,1.);
-    float nick=smoothstep(.68,.87,scratch.b)*(.18+.82*rimWear);
-    c=mix(c,vec3(dot(c,vec3(.28,.54,.18))),.085)*.79;
-    c*=.91+.14*wear.g;
-    c=mix(c,vec3(.37,.334,.274),nick*.28);
-    c=mix(c,vec3(.118,.068,.038),dirt*.46);
-    gR=clamp(gR+.13*wear.g+.16*dirt,.16,.96);
-    gG*=.49;
-    if(sl==4.||sl==14.||sl==17.)c=textile(c,p,1.,length(p.xy-vec2(sign(p.x)*.21,1.43)));
-  }
-  diffuseColor.rgb=c*(.22+.78*vGearAO); gG*=.45+.55*vGearAO;`,
+  diffuseColor.rgb=c*mix(.54,1.,smoothstep(.54,.63,vGearAO));`,
   frag: s => s.replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gR;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=gM;'),
   light: `
-        vec3 eyeDir=vViewPosition*inversesqrt(max(1.e-16,dot(vViewPosition,vViewPosition))); float rm=1.-abs(dot(eyeDir,normal)),edge=rm*rm;
-        outgoingLight+=diffuseColor.rgb*(uAmb*.21+.03+uNight*.12)*uToon; outgoingLight+=diffuseColor.rgb*edge*(uSunC*.032+uAmb*.043+uNight*.055)+(uR7+(vS.x>26.5?vec3(.16,.055,.01):vec3(0.)))*gE;
-        if(gG>.02){ vec3 skyRay=inverseTransformDirection(reflect(-eyeDir,normal),viewMatrix); float stripe=1.-smoothstep(.007,.059,abs(skyRay.y-.22));
-          if(gG>1.4){
-            float glint=1.-smoothstep(.0,.024,abs(skyRay.y-.31+.12*skyRay.x));
-            outgoingLight+=mix(uR7,vec3(.85,.93,1.),.54)*(.13*edge+.42*glint+.11*stripe);
-          } outgoingLight+=gG*(skyBase(skyRay)*(.035+.22*edge+.32*stripe)*(gG>1.4?mix(vec3(1.),uR7,.55):vec3(1.))+uSunC*.46*pow(max(dot(skyRay,uSun),0.),54.)); }`
+        float gloss=gG;
+        ${cel}
+        outgoingLight+=uR7*vec3(1.,.57,1.)*gE;`
 };
+
+const giftTimes=[.17,.285,.398,.51,.627,.741,.84,.97];
+const giftBones=['L_Foot','L_Calf','Spine1','L_UpperArm','L_Hand','Neck','Spine2','Head',
+  'R_Foot','R_Calf','Spine2','R_UpperArm','R_Hand','Neck','Spine2','Head'];

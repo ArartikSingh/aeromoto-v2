@@ -1,6 +1,7 @@
 // How he holds and swings a blade, draws a bow and ducks away, laid over the recorded walk. Every move is a short list of moments:
 // time | where the grip is: right, forward, up from the neck | where the blade points: right, forward, up | chest turned to the left and bent forward (degrees), body lower (metres)
 import * as T from '../vendor/three.module.min.js';
+import { surf as ground } from './terrain.js';
 import { perform } from './deeds.js';
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), cl = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, k) => a + (b - a) * k, ss = (a, b, x) => { x = cl((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 // cut: when it bites, go: [from, to] when he steps in, cancel: from when the next move may follow, two: both hands on the hilt
@@ -43,6 +44,8 @@ export const MOVES = {
     [0, .34, .10, -.40, .20, .80, -.50, 0, 0, 0], [.20, .36, .12, .18, .30, -.20, .90, -16, -4, .02], [.32, .27, -.12, .32, -.30, -.50, -.60, -28, -8, .03], [.40, .24, -.12, .20, -.46, -.10, -.88, -18, -4, .02], [.62, .34, -.02, -.30, .10, .50, -.80, 0, 0, 0]] },
   // out of the way
   duck: { T: .62, clip: [['roll', .04, 1.12, 1.75]], roll: true, cut: [], cancel: .50, go: [0, .46], step: 3.7, trail: [9, 9] },
+  // the dash: low and forward, nothing touches him on the way
+  zip: { T: .46, clip: [['burst', .10, .62, 1.13]], roll: true, zip: true, cut: [], cancel: .23, go: [0, .20], step: 6.4, trail: [9, 9], snd: ['whoosh', .8, 1.55] },
   hop: { T: .46, cut: [], cancel: .30, go: [0, .32], step: 3.3, trail: [9, 9], soft: true, k: [[0, .3, .1, -.3, .2, .8, -.4, 0, 0, .02], [.10, .3, .1, -.3, .2, .8, -.4, 0, 26, .30], [.26, .3, .1, -.3, .2, .8, -.4, 0, 24, .28], [.46, .3, .1, -.3, .2, .8, -.4, 0, 0, .02]] },
   // bitten
   ouch: { T: .42, clip: [['hurt', 0, .3333, .8]], cut: [], cancel: .24, go: [0, .18], step: -.7, trail: [9, 9] },
@@ -197,7 +200,31 @@ export function stance(r, w, b, O) {
     if (A.sword <= .001) { sword.matrix.copy(gear.home); r.blade = null; } else {
       gear.out = true; if (!right) { const n = handOf(r, 'R'); right = { h: n.h, kn: n.k, g: v().copy(r.wp.R_Hand).addScaledVector(n.h, .088).addScaledVector(palm(n.h, n.k, 'R'), .022) }; }
       // carried at his side the blade hangs a little; in a stroke it points where the move says
-      const c = v().copy(right.kn).addScaledVector(UP, -.42).normalize(), d = A.key || A.bt ? c.lerp(D, Math.max(ss(0, 1, A.k), ss(0, 1, A.bt || 0))).normalize() : c, [tip, hilt] = gear.ends; Y.subVectors(tip, hilt); const L = Y.length(); Y.divideScalar(L); Z.set(0, 0, -1).addScaledVector(Y, Y.z).normalize(); X.crossVectors(Y, Z); M0.makeBasis(X, Y, Z).setPosition(P1.copy(hilt).addScaledVector(Y, .115));
+      const c = v().copy(right.kn).addScaledVector(UP, -.42).normalize(), d = A.key || A.bt ? c.lerp(D, Math.max(ss(0, 1, A.k), ss(0, 1, A.bt || 0))).normalize() : c, [tip, hilt] = gear.ends;
+      // Walking still has a full guard recording on the upper body. Replace
+      // that arm only, leaving the actual combat clips and both hands intact.
+      const speed=Math.abs(w.sp),run=ss(2,7,speed),dt=A.step||1/60;
+      const carry=ss(.24,1.5,speed)*(1-ss(.002,.26,A.k||0))*
+        (1-ss(.01,.55,A.bl||0))*(1-ss(0,.1,A.bow||0));
+      if(carry>0 && !(w.mv&&A.bl>.5)){
+        const sh=r.wp.R_UpperArm, phase=w.ph||0;
+        const swing=Math.sin(phase)*(.046+.045*run);
+        const lag=w.carryLag=lerp(w.carryLag||0,swing,1-Math.exp(-dt*12));
+        const reach=.42+.042*run;
+        g.copy(sh).addScaledVector(UP,-.648+.08*run+.018*Math.cos(phase*2))
+          .addScaledVector(F,.034-.16*run+swing);
+        g.addScaledVector(R,reach-X.subVectors(g,r.wp.Pelvis).dot(R));
+        D.copy(F).negate().addScaledVector(R,.30+.065*run+.04*(w.turn||0)).normalize();
+        const span=tip.distanceTo(hilt)-.10;
+        const floor=ground(g.x+O.x+D.x*span,g.z+O.z+D.z*span,b.p.y)-O.y;
+        D.y=Math.max(-.39+.19*run+.85*lag,cl((floor+.16-g.y)/span,-.6,.45));
+        D.normalize();
+        // Route the tip outside the hip when blending through a half turn.
+        d.lerp(D,carry).addScaledVector(R,.74*Math.sin(Math.PI*carry)).normalize();
+        const pole=R.clone().multiplyScalar(.47).addScaledVector(F,-1).addScaledVector(UP,-.1);
+        right=hold(r,'R',g,d,pole,carry,1,UP.clone().negate().addScaledVector(F,.18));
+      }
+      Y.subVectors(tip, hilt); const L = Y.length(); Y.divideScalar(L); Z.set(0, 0, -1).addScaledVector(Y, Y.z).normalize(); X.crossVectors(Y, Z); M0.makeBasis(X, Y, Z).setPosition(P1.copy(hilt).addScaledVector(Y, .115));
       const e = v().copy(right.h).addScaledVector(d, -right.h.dot(d)).normalize(), n = v().crossVectors(e, d); M1.makeBasis(e, d, n).setPosition(right.g); M1.multiply(M0.invert()); const B = r.B.Spine2; B.updateWorldMatrix(true, false); M2.copy(B.matrixWorld).invert().multiply(M1); sword.matrix.copy(M2);
       r.blade = { a: v().copy(right.g).addScaledVector(d, .10).add(O), b: v().copy(right.g).addScaledVector(d, L - .13).add(O), d };
     } sword.matrixWorldNeedsUpdate = true; if (A.sword > .001) sword.updateMatrixWorld(true);

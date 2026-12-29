@@ -4,6 +4,7 @@ import { height,seaAt } from './terrain.js';
 import { swell } from './swell.js';
 
 const N=90,rows=N+4,sat=x=>Math.max(0,Math.min(1,x));
+const rise=(a,b,x)=>{x=sat((x-a)/(b-a));return x*x*(3-2*x);};
 function sample(){return {x:0,z:0,sx:1,sz:0,y:0,grade:0,wet:1,t:0,u:0,k:0,l:0,hit:0};}
 
 // Two rails in each mesh. Three cross-sections on each side resolve the
@@ -50,6 +51,7 @@ function prepare(mesh,spray){
 }
 
 export class BoardWake {
+  // rise: [from, to] metres behind the start over which a sheet grows up, so that it never stands like a wall behind the wheel
   // o: how wide it starts (w) and spreads (grow), how far forward the bow wave reaches, how big the foam and how tall the sheets are
   constructor(water,spray,o={}){
     this.o={w:.32,grow:2.95,bow:2.16,big:1,tall:1,life:2.15,gap:.72,fast:57,base:.22,hit:1,turn:.88,...o};this.push=1;
@@ -95,7 +97,7 @@ export class BoardWake {
         const age=i>=this.count?1:Math.max(t/(pass?.68*o.life/2.15:o.life),i/N);
         const force=q.k*(o.base+o.turn*Math.max(0,-s*q.l)+q.hit*1.48);
         const spread=(o.w+q.k*(t*o.grow+.36*Math.sin(bow*3.14))+.65*q.hit)*(1-.96*bow*bow);
-        const lip=force*(.17+.94*Math.sin(Math.min(1,t*1.65+.09)*Math.PI)+bow*.32)*(1-bow*bow)*o.tall*this.push;
+        const lip=force*(.17+.94*Math.sin(Math.min(1,t*1.65+.09)*Math.PI)+bow*.32)*(1-bow*bow)*o.tall*this.push*(o.rise?rise(o.rise[0],o.rise[1],path[0].u-q.u):1);
         const x=q.x+along*q.sz,z=q.z-along*q.sx;
         const base=bow?height(x,z):q.y;
         const surface=base+swell(x+q.sx*s*spread,z+q.sz*s*spread,U.uT.value,q.wet);

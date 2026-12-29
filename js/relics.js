@@ -75,18 +75,13 @@ class Forge{
     g.setIndex(this.i);g.computeVertexNormals();g.computeBoundingSphere();return g;
   }
 }
+// a place on a piece of road: x across, t along, y above it
+const lay=q=>{const s=S(q.a),c=C(q.a),m0=q.m0||0,m1=q.m1||0;return(x,t,y=0)=>{const along=q.d*(t-.5)-x*(m0*(1-t)+m1*t);return[q.u+c*x+s*along,q.h0+(q.h1-q.h0)*t+y,q.v-s*x+c*along];};};
+const pieces=g=>g.hi?g.plan.way:g.lod?g.plan.mid:g.plan.decks;
 function track(g){
-  const decks=g.plan.decks;
+  const decks=pieces(g);let gone=9;
   for(let i=0;i<decks.length;i++){
-    const q=decks[i],{w,d,a,h0,h1,u,v,boost}=q,s=S(a),c=C(a);
-    // Bisect each turn so the fascia and copper inlay meet at a common edge.
-    const prev=decks[i-1],next=decks[i+1];
-    const start=prev&&prev.h1===h0?Math.tan((prev.a-a)*.5):0;
-    const end=next&&next.h0===h1?Math.tan((next.a-a)*.5):0;
-    const p=(x,t,y=0)=>{
-      const along=d*(t-.5)-x*(start*(1-t)+end*t);
-      return [u+c*x+s*along,h0+(h1-h0)*t+y,v-s*x+c*along];
-    };
+    const q=decks[i],{w,d,boost}=q,p=lay(q);gone+=d;
     const W=w/2;
     g.face(p(-W,0),p(W,0),p(W,1),p(-W,1),boost?copper:0xb4b59c,2);
     if(!g.lod)continue;
@@ -95,10 +90,10 @@ function track(g){
       g.face(p(x,0),p(x,1),p(x,1,-1.8),p(x,0,-1.8),shell);
       g.face(p(x,0,-1.8),p(x,1,-1.8),p(x*.78,1,-2.6),p(x*.78,0,-2.6),steel);
       g.face(p(x*.93,0,.066),p(x*.93,1,.066),p(x*.88,1,.066),p(x*.88,0,.066),boost?light:copper);
-      if(g.hi&&d>15)g.plant(...p(x,.35,-.2),.65);
+      if(g.hi&&gone>22){g.plant(...p(x,.35,-.2),.65);if(k>0)gone=0;}
     }
     g.face(p(-W*.78,0,-2.6),p(-W*.78,1,-2.6),p(W*.78,1,-2.6),p(W*.78,0,-2.6),steel);
-    if(boost)for(let j=0;j<3;j++)for(const k of [-1,1]){
+    if(boost&&d>7)for(let j=0;j<3;j++)for(const k of [-1,1]){
       const t=.45+j*.18;
       g.face(p(k*.68*W,t,.08),p(0,t+.075,.08),p(0,t+.108,.08),p(k*.68*W,t+.033,.08),ivory);
     }
@@ -346,7 +341,7 @@ function garden(g,p,i,rich){
 function curtains(g){
   const share=g.left-(g.hi?g.limit*.34:g.limit*.30),runs=[];let n=0;
   const hang=(a,b,most)=>{const l=hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]),m=Math.max(1,Math.round(l/(g.hi?14:34)));runs.push([a,b,m,most]);n+=m*2;};
-  for(const q of g.plan.decks){const s=S(q.a),c=C(q.a);for(const k of [-1,1]){const x=k*(q.w*.5+.12),at=t=>[q.u+c*x+s*q.d*(t-.5),q.h0+(q.h1-q.h0)*t+.12,q.v-s*x+c*q.d*(t-.5)];hang(at(0),at(1),10);}}
+  for(const q of pieces(g)){const at=lay(q);for(const k of [-1,1]){const x=k*(q.w*.5+.12);hang(at(x,0,.12),at(x,1,.12),10);}}
   for(const [a,b] of g.edges)hang(a,b,15);
   const keep=Math.min(1,share/Math.max(n,1));let i=0;
   for(const [a,b,m,most] of runs)for(let j=0;j<m;j++){
@@ -359,15 +354,14 @@ function curtains(g){
 function reclamation(g){
   const id=g.plan.id,hi=g.hi;curtains(g);
   // Turf strips define the track shoulders without blocking tyres.
-  for(const q of g.plan.decks){
+  for(const q of pieces(g)){
     if(g.left<110)break;
-    const s=S(q.a),c=C(q.a);
-    const p=(x,t,y)=>[q.u+c*x+s*q.d*(t-.5),q.h0+(q.h1-q.h0)*t+y,q.v-s*x+c*q.d*(t-.5)];
+    const p=lay(q),rows=Math.max(1,Math.min(4,Math.round(q.d/9)));
     for(const k of [-1,1]){
       const W=k*q.w*.5;
-      for(let i=0;i<4;i++){
-        const t=i*.25;
-        g.face(p(W,t,.083),p(W*.953,t,.083),p(W*.96,t+.21,.083),p(W,t+.23,.083),i%2?grass:moss,6);
+      for(let i=0;i<rows;i++){
+        const t=i/rows,e=1/rows;
+        g.face(p(W,t,.083),p(W*.953,t,.083),p(W*.96,t+e*.84,.083),p(W,t+e*.92,.083),i%2?grass:moss,6);
       }
       if(!hi)continue;
       const n=Math.min(24,Math.ceil(q.d/3));

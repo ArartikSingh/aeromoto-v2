@@ -1,32 +1,29 @@
 import { BoardWake } from './wake.js';
-// The other two things you ride: a surfboard and a sand buggy, built from simple shapes in the rider's own colours,
-// and the foam a board leaves on the water. The physics behind them is in bike.js.
+// The other machines: a sand buggy, the speedboat (boat.js) and the pack, built from simple shapes in the rider's own colours,
+// and the foam they and the bike leave on the water. The physics behind them is in bike.js.
 import * as T from '../vendor/three.module.min.js';
 import { U, SKY, keepAlpha } from './shared.js';
 import { COM } from './bike.js';
 import { folds, morphing, shadowOf, pieces } from './morph.js';
 import { buildBoat } from './boat.js';
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), UP = v(0, 1, 0), clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t;
-function join(list) { const P = [], N = [], I = []; for (const g of list) { const o = P.length / 3, p = g.attributes.position, n = g.attributes.normal; for (let i = 0; i < p.count; i++) { P.push(p.getX(i), p.getY(i), p.getZ(i)); N.push(n.getX(i), n.getY(i), n.getZ(i)); } if (g.index) for (const i of g.index.array) I.push(o + i); else for (let i = 0; i < p.count; i++) I.push(o + i); } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); g.setIndex(I); return g; }
-const rod = (a, b, r = .034) => { const d = v().subVectors(b, a), g = new T.CylinderGeometry(r, r, d.length(), 8); g.applyQuaternion(new T.Quaternion().setFromUnitVectors(UP, d.normalize())); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); return g; };
-const pipe = (pts, r) => { const L = []; for (let i = 0; i < pts.length - 1; i++) { L.push(rod(pts[i], pts[i + 1], r)); const s = new T.SphereGeometry(r || .034, 8, 6); s.translate(pts[i].x, pts[i].y, pts[i].z); L.push(s); } return L; };
-const box = (w, h, d, x, y, z, rx = 0) => { const g = new T.BoxGeometry(w, h, d); if (rx) g.rotateX(rx); g.translate(x, y, z); return g; };
-const both = f => [...f(-1), ...f(1)];
+export function join(list) { const P = [], N = [], I = []; for (const g of list) { const o = P.length / 3, p = g.attributes.position, n = g.attributes.normal; for (let i = 0; i < p.count; i++) { P.push(p.getX(i), p.getY(i), p.getZ(i)); N.push(n.getX(i), n.getY(i), n.getZ(i)); } if (g.index) for (const i of g.index.array) I.push(o + i); else for (let i = 0; i < p.count; i++) I.push(o + i); } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); g.setIndex(I); return g; }
+export const rod = (a, b, r = .034) => { const d = v().subVectors(b, a), g = new T.CylinderGeometry(r, r, d.length(), 8); g.applyQuaternion(new T.Quaternion().setFromUnitVectors(UP, d.normalize())); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); return g; };
+export const pipe = (pts, r) => { const L = []; for (let i = 0; i < pts.length - 1; i++) { L.push(rod(pts[i], pts[i + 1], r)); const s = new T.SphereGeometry(r || .034, 8, 6); s.translate(pts[i].x, pts[i].y, pts[i].z); L.push(s); } return L; };
+export const box = (w, h, d, x, y, z, rx = 0) => { const g = new T.BoxGeometry(w, h, d); if (rx) g.rotateX(rx); g.translate(x, y, z); return g; };
+export const both = f => [...f(-1), ...f(1)];
 // a panel lofted between two rectangles, front and back
 const loft = (z0, w0, a0, b0, z1, w1, a1, b1) => block([[-w0, a0, z0], [w0, a0, z0], [w0, b0, z0], [-w0, b0, z0], [-w1, a1, z1], [w1, a1, z1], [w1, b1, z1], [-w1, b1, z1]]);
 const block = q => { const P = []; for (const f of [[0, 3, 2, 1], [4, 5, 6, 7], [3, 7, 6, 2], [0, 1, 5, 4], [0, 4, 7, 3], [1, 2, 6, 5]]) for (const i of [0, 1, 2, 0, 2, 3]) P.push(...q[f[i]]); const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g; };
 
-const WIDE = { w: 1.30, grow: 5.0, bow: 3.2, big: 2.5, tall: 1.55, life: 2.6, gap: 1.5, fast: 130, base: .34, hit: .22, turn: .42 }, TAIL = { w: .20, grow: .75, bow: 0, big: .7, tall: 8.5, life: 1.4, gap: 1.5, fast: 130, base: .26, hit: .1 };
+// the bike on its floats: foam from three hulls, and a plume thrown up by the paddles
+const THREE = { w: .60, grow: 2.75, bow: 2.45, big: 1.15, tall: .82 }, PLUME = { rise: [1.8, 11], w: .09, grow: .62, bow: 0, big: .5, tall: 4.6, life: 1.05, base: .24, hit: .15, turn: 0 };
+const WIDE = { w: 1.30, grow: 5.0, bow: 3.2, big: 2.5, tall: 1.55, life: 2.6, gap: 1.5, fast: 130, base: .34, hit: .22, turn: .42 }, TAIL = { rise: [1.5, 9], w: .20, grow: .75, bow: 0, big: .7, tall: 8.5, life: 1.4, gap: 1.5, fast: 130, base: .26, hit: .1 };
 export class Rides {
   constructor(M0, scene) {
     // each machine folds by its own number
-    const F = this.F = { board: folds(0, 0, 0), buggy: folds(0, 0, .32), wing: folds(0, 0, 1), boat: Object.assign(folds(0, 0, .13), { uJet: { value: 0 } }) }, roll = (k, c, r) => M0(k, c, r, F.board, true), M = (k, c, r) => M0(k, c, r, F.buggy), P0 = (k, c, r) => M0(k, c, r, F.wing);
+    const F = this.F = { buggy: folds(0, 0, .32), wing: folds(0, 0, 1), boat: Object.assign(folds(0, 0, .13), { uJet: { value: 0 } }) }, M = (k, c, r) => M0(k, c, r, F.buggy), P0 = (k, c, r) => M0(k, c, r, F.wing);
     const add = (G, g, m) => { const o = new T.Mesh(g, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; G.add(o); return o; };
-    // ---- surfboard ----
-    const B = this.board = new T.Group(); scene.add(B); { const nu = 30, na = 18, P = [], I = []; for (let i = 0; i <= nu; i++) { const u = i / nu, z = (u - .5) * 2.55, w = .315 * Math.max(0, 1 - Math.abs(2 * u - 1.10) ** 2.7 / 1.30) ** .62 * (u > .97 ? .86 : 1), nose = Math.max(0, .42 - u) / .42, tail = Math.max(0, u - .7) / .3, y = .075 + .24 * nose ** 2.1 + .035 * tail ** 2, th = .036 * Math.min(1, w / .12); for (let a = 0; a < na; a++) { const t = a / na * 6.2832, c = Math.cos(t), s = Math.sin(t); P.push(c * w, y + s * th * (s < 0 ? .8 : 1), z); if (i < nu) { const b = i * na + a, d = i * na + (a + 1) % na; I.push(b, d, b + na, d, d + na, b + na); } } } for (const e of [0, nu]) { const o = P.length / 3, b = e * na; P.push(0, P[b * 3 + 1], P[b * 3 + 2]); for (let a = 0; a < na; a++) I.push(o, b + (e ? (a + 1) % na : a), b + (e ? a : (a + 1) % na)); }
-      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
-      add(B, g, roll('board', 'vec3 p=vP0; float ax=abs(p.x),z=p.z; vec3 wh=vec3(.95),s=wh; float q=z+ax*.55; s=mix(s,uR1,step(q,-.18)); s=mix(s,wh,step(-.24,q)*step(q,-.18)); s=mix(s,uR2,step(-.78,q)*step(q,-.62)); s=mix(s,uR3,step(q,-.98)); float q2=z-ax*.5; s=mix(s,uR1,step(.52,q2)*step(q2,.60)); s=mix(s,uR2,step(.66,q2)*step(q2,1.0)*step(.2,ax)); s=mix(s,vec3(.05,.04,.09),step(.60,z)*step(z,1.06)*step(ax,.17)*step(.25,fract(z*14.))*step(.08,p.y)); s=mix(s,vec3(.012,.022,.06),step(.55,z)*step(z,1.04)*step(ax,.18)); s=mix(s,uR2,step(.53,q2)*step(q2,.57)); s=mix(s,uR3,step(.68,q2)*step(q2,.75)); s=mix(s,uR1,step(.83,q2)*step(q2,.87)); s=mix(s,vec3(.03,.04,.09),step(ax,.009)*step(.09,p.y)); diffuseColor.rgb=s;', .18));
-      const fin = (x, z, h, c) => { const q = [[x, .055, z - .11], [x, .055, z + .07], [x + c, .055 - h, z + .13]], P = []; for (const i of [0, 1, 2, 0, 2, 1]) P.push(...q[i]); const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g; }; add(B, join([fin(0, 1.05, .20, 0), fin(-.18, .82, .15, -.03), fin(.18, .82, .15, .03)]), roll('fin', 'diffuseColor.rgb=uR2;', .3)); }
     // ---- sand buggy ----
     const C = this.buggy = new T.Group(); scene.add(C); const dark = M('dark', 'diffuseColor.rgb=vec3(.055,.05,.085);', .7), steel = M('steel', 'diffuseColor.rgb=vec3(.42,.44,.52);', .25), frame = M('frame', 'diffuseColor.rgb=uR2;', .3), lamp = M('lamp', 'diffuseColor.rgb=vec3(1.,.93,.62); totalEmissiveRadiance+=vec3(1.,.85,.45)*(.55+uNight*3.);', .2);
     add(C, join([...both(k => [...pipe([v(k * .42, .34, -1.15), v(k * .50, .31, -.5), v(k * .52, .31, .75), v(k * .40, .42, 1.25), v(k * .42, .82, 1.25)]), ...pipe([v(k * .40, .64, -1.25), v(k * .53, .76, -.55), v(k * .56, .80, .55), v(k * .42, .82, 1.25)]), ...pipe([v(k * .53, .31, .55), v(k * .58, 1.05, .52), v(k * .46, 1.74, .44)], .040), ...pipe([v(k * .53, .76, -.55), v(k * .45, 1.64, -.04), v(k * .46, 1.74, .44), v(k * .42, .82, 1.25)], .037), ...pipe([v(k * .42, .34, -1.15), v(k * .40, .64, -1.25), v(k * .30, .52, -1.62)]), ...pipe([v(k * .56, .80, .55), v(k * .46, 1.74, .44)])]), ...pipe([v(-.46, 1.74, .44), v(.46, 1.74, .44)], .040), ...pipe([v(-.45, 1.64, -.04), v(.45, 1.64, -.04)]), ...pipe([v(-.42, .82, 1.25), v(.42, .82, 1.25)]), ...pipe([v(-.30, .52, -1.62), v(.30, .52, -1.62)], .045), ...pipe([v(-.53, .76, -.55), v(.53, .76, -.55)]), ...pipe([v(-.46, 1.74, .44), v(.52, .85, .54)], .028)]), frame);
@@ -47,8 +44,8 @@ export class Rides {
     const A = this.boat = new T.Group(); scene.add(A); const lone = buildBoat(A, add, (k, c, r) => M0(k, c, r, F.boat), { join, rod, pipe, box, both, loft });
     // which parts fold piece by piece, and which are moved whole
     const whole = new Set(); for (const o of [...lone, this.steerW, this.whip, ...this.tyres.map(q => q.turn), ...this.tyres.flatMap(q => q.arms.map(a => a.o))]) o.traverse(q => whole.add(q));
-    for (const [G, u] of [[C, F.buggy], [D, F.wing], [A, F.boat]]) { const S = shadowOf(u); G.traverse(o => { if (!o.isMesh) return; pieces(o, G, whole.has(o)); o.customDepthMaterial = S; }); } { const S = shadowOf(F.board, true); for (const o of B.children) o.customDepthMaterial = S; }
-    A.visible = B.visible = C.visible = D.visible = false; this.wake(scene);
+    for (const [G, u] of [[C, F.buggy], [D, F.wing], [A, F.boat]]) { const S = shadowOf(u); G.traverse(o => { if (!o.isMesh) return; pieces(o, G, whole.has(o)); o.customDepthMaterial = S; }); }
+    A.visible = C.visible = D.visible = false; this.wake(scene);
   }
   // place the wheels on their springs
   // w: how far the wheels are out (1 = driving), to: the machine they fold into, bw: where that one's two wheels sit
@@ -61,7 +58,7 @@ export class Rides {
   }
   // the helm follows the hand, the throttle the gas, and the turbines glow
   helm(b, w) { const A = this.boat; if (!A.visible) return; const k = Math.max(.001, clamp(w * 2 - 1, 0, 1)); A.wheel.scale.setScalar(k); A.lever.scale.setScalar(k); A.wheel.rotation.z = -b.steerIn * 1.3; A.lever.rotation.x = lerp(A.lever.rotation.x, -.15 - .5 * b.load - (b.boosting ? .25 : 0), .15); this.F.boat.uJet.value = lerp(this.F.boat.uJet.value, b.kind !== 'boat' ? 0 : b.boosting ? 1.25 : .16 + .30 * b.load, .12); }
-  // ---- foam behind the board ----
+  // ---- foam behind the bike ----
   wake(scene) {
     const N = this.wn = 90, g = new T.BufferGeometry(), I = []; this.wP = new T.BufferAttribute(new Float32Array(N * 6), 3).setUsage(T.DynamicDrawUsage); this.wQ = new T.BufferAttribute(new Float32Array(N * 6), 3).setUsage(T.DynamicDrawUsage); g.setAttribute('position', this.wP); g.setAttribute('aQ', this.wQ); for (let i = 0; i < N - 1; i++) { const a = i * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } g.setIndex(I); this.wl = []; this.wu = 0;
     const m = new T.ShaderMaterial({ uniforms: U, side: T.DoubleSide, ...keepAlpha, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -30, vertexShader: `#define VERT\n#define FREE\n${SKY} attribute vec3 aQ; varying vec3 vQ; void main(){ vQ=aQ; vec3 p=position; p.y+=dropY(p.xz-uCam.xz); gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`, fragmentShader: SKY + `varying vec3 vQ; void main(){ float x=abs(vQ.y),a=vQ.z; if(a>=1.) discard; vec2 w=vec2(vQ.x*.13,vQ.y*(.10+.42*a)); float n=texture2D(uNoise,w).g*.62+texture2D(uNoise,w*3.1+.3).r*.45; float edge=smoothstep(.62,.93,x)*(1.-smoothstep(.97,1.,x)),mid=(1.-smoothstep(.10,.34+.3*a,x))*.95; float churn=1.-smoothstep(.45,1.,x+(n-.55)*.9),nb=smoothstep(.30,.02,a); float f=mix(max(edge*1.05,mid),churn,nb)+n*mix(.75,.45,nb)-.62-a*.55; if(f<.06) discard; vec3 c=f<.16?mix(uSeaB,vec3(.6,.9,1.),.5):vec3(.97); gl_FragColor=vec4(c*(uSunC*.26+uAmb*.65),.95); }` });
@@ -70,9 +67,9 @@ export class Rides {
     const g2 = new T.BufferGeometry(); this.sP = new T.BufferAttribute(new Float32Array(N * 6), 3).setUsage(T.DynamicDrawUsage); this.sQ = new T.BufferAttribute(new Float32Array(N * 6), 3).setUsage(T.DynamicDrawUsage); g2.setAttribute('position', this.sP); g2.setAttribute('aQ', this.sQ); g2.setIndex(I);
     this.sm = new T.Mesh(g2, new T.ShaderMaterial({ uniforms: U, side: T.DoubleSide, vertexShader: m.vertexShader, fragmentShader: SKY + `varying vec3 vQ; void main(){ float a=vQ.z,y=vQ.y; if(a>=1.) discard; float n=texture2D(uNoise,vec2(vQ.x*.045,y*.22-uT*.35)).g*.6+texture2D(uNoise,vec2(vQ.x*.16,y*.6-uT*.8)).r*.5; float f=n*1.45-.52-y*.72-a*.45; if(f<0.) discard; vec3 c=f<.055?mix(uSeaB,vec3(.4,.8,1.),.45):vec3(.98); gl_FragColor=vec4(c*(uSunC*.26+uAmb*.68),.75); }` })); this.sm.frustumCulled = false; this.sm.visible = false; scene.add(this.sm);
   }
-  foam(dt, on, p, side, speed, org, lean = 0) {   // p: tail of the board, side: across it, lean: -1..1
-    if (!this.boardWake) { this.boardWake = new BoardWake(this.wm, this.sm); const twin = m => { const o = new T.Mesh(new T.BufferGeometry(), m.material); o.frustumCulled = false; o.renderOrder = m.renderOrder; o.visible = false; this.wm.parent.add(o); return o; }; this.sea = [new BoardWake(twin(this.wm), twin(this.sm), WIDE), new BoardWake(twin(this.wm), twin(this.sm), TAIL)]; }
-    this.boardWake.step(dt,on,p,side,speed,org,lean);
+  foam(dt, on, p, side, speed, org, lean = 0, push = 0) {   // p: between the tails of the floats, side: across them, lean: -1..1, push: boost
+    if (!this.boardWake) { this.boardWake = new BoardWake(this.wm, this.sm, THREE); const twin = m => { const o = new T.Mesh(new T.BufferGeometry(), m.material); o.frustumCulled = false; o.renderOrder = m.renderOrder; o.visible = false; this.wm.parent.add(o); return o; }; this.sea = [new BoardWake(twin(this.wm), twin(this.sm), WIDE), new BoardWake(twin(this.wm), twin(this.sm), TAIL)]; this.plume = new BoardWake(twin(this.wm), twin(this.sm), PLUME); }
+    this.boardWake.step(dt,on,p,side,speed,org,lean); this.plume.push = 1 + .7 * push; this.plume.step(dt, on && speed > 14, p, side, speed, org, 0);
   }
   // the speedboat ploughs a wide wake and throws a fan of water up behind its engines
   churn(dt, on, p, side, speed, org, lean = 0, push = 0) { if (!this.sea) return; const [W, R] = this.sea; if (!on && !W.count && !R.count) return; W.step(dt, on, p, side, speed, org, lean); R.push = 1 + .8 * push; R.step(dt, on && speed > 25, p, side, speed, org, 0);

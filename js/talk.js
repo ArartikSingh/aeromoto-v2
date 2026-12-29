@@ -11,6 +11,7 @@ const F5 = ('0000000000 00005f0000 0007000700 147f147f14 242a7f2a12 2313086462 3
   '2054547840 7f28444438 3844444428 384444287f 3854545418 00087e0902 18a4a49c78 7f08040478 00447d4000 2040403d00 7f10284400 00417f4000 7c04780478 7c08040478 3844444438 fc18242418 18242418fc 7c08040408 4854545424 04043f4424 3c4040207c 1c2040201c 3c4030403c 4428102844 4c9090907c 4464544c44').split(' ');
 const GL = F5.map((s, n) => { const c = [0, 2, 4, 6, 8].map(i => parseInt(s.slice(i, i + 2), 16)); if (!n) return [0, 0, 0]; while (c.length > 1 && !c[0]) c.shift(); while (c.length > 1 && !c[c.length - 1]) c.pop(); return c; });
 const glyph = ch => GL[ch.charCodeAt(0) - 32] || GL[31], wide = s => { let w = 0; for (const c of s) w += glyph(c).length + 1; return w - 1; };
+export { wide, letter };
 function letter(x, ch, X, Y, col) { const g = glyph(ch); x.fillStyle = col; for (let i = 0; i < g.length; i++) for (let b = 0; b < 8; b++) if (g[i] >> b & 1) x.fillRect(X + i, Y + b, 1, 1); return g.length + 1; }
 function text(x, s, X, Y, col) { for (const c of s) X += letter(x, c, X, Y, col); return X; }
 function wrap(s, w) { const L = []; let l = ''; for (const q of s.split(' ')) { const t = l ? l + ' ' + q : q; if (wide(t) > w && l) { L.push(l); l = q; } else l = t; } if (l) L.push(l); return L; }

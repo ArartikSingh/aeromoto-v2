@@ -28,14 +28,16 @@ const VS = 'void main(){ gl_Position=vec4(position.xy,0.,1.); }', M = (f, u) => 
 export class Sharp {
   constructor(one) {
     this.on = true; this.one = one; this.k = .6; this.smooth = one;
-    this.grow = M(`precision highp float; uniform sampler2D tC; uniform vec2 uS,uI; uniform float uK;
+    this.grow = M(`precision highp float; uniform sampler2D tC; uniform vec2 uS,uI; uniform float uK,uF;
       float lu(vec3 c){ return c.g+.5*(c.r+c.b); }
       vec3 at(ivec2 p){ return texelFetch(tC,clamp(p,ivec2(0),ivec2(uI)-1),0).rgb; }
       // one of the four dots round the place: which way does the brightness run there, and is it a real edge or a thin line
       void look(inout vec2 dir,inout float len,float w,float a,float b,float c,float d,float e){ float x=d-b,lx=clamp(abs(x)/max(max(abs(d-c),abs(c-b)),1e-5),0.,1.),y=e-a,ly=clamp(abs(y)/max(max(abs(e-c),abs(c-a)),1e-5),0.,1.); dir+=vec2(x,y)*w; len+=(lx*lx+ly*ly)*w; }
       void tap(inout vec3 sum,inout float wt,vec2 o,vec2 dir,vec2 len,float lob,float clp,vec3 c){ vec2 v=vec2(dot(o,dir),dot(o,vec2(-dir.y,dir.x)))*len; float d=min(dot(v,v),clp),b=.4*d-1.,a=lob*d-1.; b*=b; a*=a; b=1.5625*b-.5625; float w=b*a; sum+=c*w; wt+=w; }
       void main(){ vec2 p=gl_FragCoord.xy*uS-.5,f0=floor(p); p-=f0; ivec2 i=ivec2(f0);
-        vec3 f=at(i),g=at(i+ivec2(1,0)),j=at(i+ivec2(0,1)),k=at(i+ivec2(1,1)),b=at(i+ivec2(0,-1)),c=at(i+ivec2(1,-1)),e=at(i+ivec2(-1,0)),h=at(i+ivec2(2,0)),m=at(i+ivec2(-1,1)),l=at(i+ivec2(2,1)),n=at(i+ivec2(0,2)),o=at(i+ivec2(1,2));
+        vec3 f=at(i),g=at(i+ivec2(1,0)),j=at(i+ivec2(0,1)),k=at(i+ivec2(1,1));
+        { vec3 q=max(max(f,g),max(j,k))-min(min(f,g),min(j,k)); if(uF>0.&&max(q.r,max(q.g,q.b))<uF){ gl_FragColor=vec4(mix(mix(f,g,p.x),mix(j,k,p.x),p.y),1.); return; } }          // plain sky, smooth cloud, open road: nothing to find there, the four dots around it say it all
+        vec3 b=at(i+ivec2(0,-1)),c=at(i+ivec2(1,-1)),e=at(i+ivec2(-1,0)),h=at(i+ivec2(2,0)),m=at(i+ivec2(-1,1)),l=at(i+ivec2(2,1)),n=at(i+ivec2(0,2)),o=at(i+ivec2(1,2));
         float F=lu(f),G=lu(g),J=lu(j),K=lu(k); vec2 dir=vec2(0.); float len=0.;
         look(dir,len,(1.-p.x)*(1.-p.y),lu(b),lu(e),F,G,J); look(dir,len,p.x*(1.-p.y),lu(c),F,G,lu(h),K); look(dir,len,(1.-p.x)*p.y,F,lu(m),J,K,lu(n)); look(dir,len,p.x*p.y,G,J,K,lu(l),lu(o));
         float r=dot(dir,dir); if(r<1./32768.) dir=vec2(1.,0.); else dir*=inversesqrt(r); len*=.5; len*=len; float st=1./max(abs(dir.x),abs(dir.y)); vec2 l2=vec2(1.+(st-1.)*len,1.-.5*len); float lob=.5-.29*len,clp=1./lob;
@@ -44,7 +46,7 @@ export class Sharp {
         tap(s,w,vec2(1.,1.)-p,dir,l2,lob,clp,k); tap(s,w,vec2(2.,1.)-p,dir,l2,lob,clp,l); tap(s,w,vec2(2.,0.)-p,dir,l2,lob,clp,h); tap(s,w,vec2(1.,0.)-p,dir,l2,lob,clp,g); tap(s,w,vec2(1.,2.)-p,dir,l2,lob,clp,o); tap(s,w,vec2(0.,2.)-p,dir,l2,lob,clp,n);
         vec3 lo=min(min(f,g),min(j,k)),hi=max(max(f,g),max(j,k)),x=clamp(s/w,lo,hi);
         if(uK>0.){ vec3 soft=(b+c+e+h+m+l+n+o+2.*(f+g+j+k))/16.,LO=min(min(min(b,c),min(e,h)),min(min(m,l),min(n,o))),HI=max(max(max(b,c),max(e,h)),max(max(m,l),max(n,o))); x=clamp(x+(x-soft)*uK,min(lo,LO),max(hi,HI)); }
-        gl_FragColor=vec4(x,1.); }`, { tC: { value: null }, uS: { value: new T.Vector2() }, uI: { value: new T.Vector2() }, uK: { value: 0 } });
+        gl_FragColor=vec4(x,1.); }`, { tC: { value: null }, uS: { value: new T.Vector2() }, uI: { value: new T.Vector2() }, uK: { value: 0 }, uF: { value: .0125 } });
     // smooth edges for phones, on the finished small picture: which way does a step run, how far away does it end on both sides, and how much of the neighbour belongs into this dot
     this.edge = M(`precision highp float; uniform sampler2D tC; uniform vec2 uP; float lu(vec3 c){ return dot(c,vec3(.299,.587,.114)); } float L(vec2 p){ return lu(texture2D(tC,p).rgb); }
       void main(){ vec2 v=gl_FragCoord.xy*uP; vec3 c=texture2D(tC,v).rgb; float m=lu(c),n=L(v+vec2(0.,uP.y)),s=L(v-vec2(0.,uP.y)),e=L(v+vec2(uP.x,0.)),w=L(v-vec2(uP.x,0.)),hi=max(m,max(max(n,s),max(e,w))),lo=min(m,min(min(n,s),min(e,w))),d=hi-lo;

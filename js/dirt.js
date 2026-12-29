@@ -26,9 +26,11 @@ const vertexShader=`
     vec4 p=viewMatrix*vec4(position,1.);
     puff=brush.z;
     uvInk=brush.xy;
-    p.xy+=brush.xy*max(0.,puff)*vec2(1.38+.9*uSee.w,.81)*(1.+1.7*uSee.w);
+    // from far away the dust is drawn larger, so it can be seen. Not what passes close under the camera
+    float grow=uSee.w*smoothstep(9.,30.,-p.z);
+    p.xy+=brush.xy*max(0.,puff)*vec2(1.38+.9*grow,.81)*(1.+1.7*grow);
     ink=tint;
-    ink.a*=smoothstep(.65,2.65,-p.z)*(1.-.34*uSee.w*step(.0001,puff));
+    ink.a*=mix(smoothstep(.65,2.65,-p.z),puff>0.?.66*smoothstep(5.,22.,-p.z):smoothstep(2.,7.,-p.z),uSee.w);
     gl_Position=projectionMatrix*p;
   }`;
 const fragmentShader=`

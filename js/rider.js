@@ -1,9 +1,14 @@
+import {animeHead,cel} from './anime.js';
+import { faceHead } from './face.js';
 // Draws the bike and rider from the physics. The skeleton has no animations at all: hips and chest come from the
 // simulated masses, hands and feet are solved onto the bars and pegs, and in a crash the whole body goes loose.
 import * as T from '../vendor/three.module.min.js';
 import { patch, U as SU } from './shared.js';
 import { PEG, GRIP, COM } from './bike.js';
 import { swing } from './mounting.js';
+import { soar } from './soar.js';
+import { sleep } from './dream.js';
+import { Aqua } from './aqua.js';
 import { height, normal, surf as surfAt } from './terrain.js';
 const land = (x, z, y) => y === undefined ? height(x, z) : surfAt(x, z, y);       // roofs, ramps and the road up the tower count as ground too
 import { Rides } from './rides.js';
@@ -14,7 +19,7 @@ import { figure } from './figure.js';
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), FORK = v(0, .891, .454), REAR = v(0, .985, -.17), SAG = .10, lerp = (a, b, t) => a + (b - a) * t, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 // how long a change takes, in seconds of the game's own time
-const TIME = { fall: .7, down: .24, foot: .5, wing: .62, buggy: .72, bike: .60, board: .58, boat: .80 };
+const TIME = { fall: .7, down: .24, foot: .5, wing: .62, buggy: .72, bike: .60, boat: .80 };
 const m4 = new T.Matrix4(), X = v(), Y = v(), Z = v();
 const basis = (dir, ref) => { Y.copy(dir).normalize(); Z.copy(ref).addScaledVector(Y, -ref.dot(Y)); if (Z.lengthSq() < 1e-8) Z.set(.01, .02, 1).addScaledVector(Y, -Z.dot(Y)); Z.normalize(); X.crossVectors(Y, Z); return new T.Quaternion().setFromRotationMatrix(m4.makeBasis(X, Y, Z)); };
 function ik(A, B, l1, l2, pole) { const d3 = v().subVectors(B, A), D = d3.length() || 1e-4, d = clamp(D, Math.abs(l1 - l2) + .02, (l1 + l2) * .998); d3.multiplyScalar(1 / D); const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(l1 * l1 - a * a, 0)), p = pole.clone().addScaledVector(d3, -pole.dot(d3)).normalize(); return { mid: A.clone().addScaledVector(d3, a).addScaledVector(p, h), end: A.clone().addScaledVector(d3, d), pole: p }; }
@@ -24,15 +29,20 @@ export const COLORS = [['Pink', '#ff26ac'], ['Cyan', '#00d9ff'], ['Yellow', '#ff
 // ready-made outfits
 export const FRAMES = ['Motocross', 'Raw'];
 // hand-built metal: rust in the hollows, scratches down to the steel, dust. uRw: rust, scratches, dust, painted in the bike's colour
-const RAW = { head: 'varying vec3 vP0; uniform vec4 uRw; float gRu=0.;', color: `vec3 p=vP0; vec2 q=vec2(p.x+p.z*.8,p.y+p.x*.3); float n=texture2D(uNoise,q*1.7).r,g=texture2D(uNoise,q*vec2(4.,3.)+.2).g,f=texture2D(uNoise,q*11.).b,s=texture2D(uNoise,vec2(q.x*9.+q.y*2.,q.y*.9)).g; vec3 c=uRw.w>.5?uR4:diffuseColor.rgb; c*=.38+.50*n;
-  gRu=smoothstep(.42,.66,g*.6+n*.4)*uRw.x; c=mix(c,vec3(.105,.034,.012)*(.5+.9*f),gRu); float sc=smoothstep(.70,.80,s*.72+f*.42)*uRw.y; c=mix(c,uRw.w>.5?vec3(.11,.10,.095):c*1.8+.02,sc*.7); c=mix(c,vec3(.060,.042,.028),smoothstep(.45,.75,f*.5+n*.5)*uRw.z); gRu=max(gRu,sc*.3); diffuseColor.rgb=c;`,
+const RAW = { head: 'varying vec3 vP0; uniform vec4 uRw; float gRu=0.;', color: `vec3 p=vP0; vec2 q=vec2(p.x+p.z*.8,p.y+p.x*.3); float n=texture2D(uNoise,q*1.65).r;
+  vec3 c=uRw.w>.5?uR4:diffuseColor.rgb;
+  gRu=step(.68,n)*uRw.x;
+  c=mix(c,vec3(.39,.078,.024),gRu);
+  float scar=abs(fract(q.y*8.-q.x*2.)-.5);
+  c=mix(c,vec3(.78,.82,.91),step(scar,.026)*step(.58,n)*uRw.y); diffuseColor.rgb=c;`,
   frag: s => s.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+gRu*.4,.08,1.);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-gRu*.8;') }, RAWS = { raw_iron: [.75, .5, .25, 0], raw_steel: [.45, .5, .15, 0], raw_tank: [.55, .9, .35, 1], raw_leather: [0, .5, .4, 0], raw_wrap: [0, 0, .6, 0], raw_brass: [.35, .4, .1, 0], raw_dial: [0, 0, .3, 0] };
-export const KITS = [['Drifter', { suit: 19, trim: 16, lid: 17, bike: 16, glove: 18, boot: 18, lens: 3, rim: 19, design: 9, helmet: 3, armour: 3, finish: 1, num: -1, cape: 16, lining: 11, cut: 2, frame: 1 }], ['Classic', {}], ['Midnight', { cape: 9, lining: 11, suit: 11, trim: 9, lid: 11, bike: 11, glove: 11, boot: 11, lens: 9, rim: 9, design: 7, finish: 1 }], ['Lava', { cape: 11, lining: 4, suit: 3, trim: 4, lid: 11, bike: 11, glove: 3, boot: 11, lens: 4, rim: 4, design: 8 }], ['Glacier', { cape: 10, lining: 1, suit: 10, trim: 1, lid: 10, bike: 1, glove: 10, boot: 10, lens: 8, rim: 10, design: 7, helmet: 1, finish: 2 }], ['Jungle', { cape: 6, lining: 11, suit: 6, trim: 5, lid: 6, bike: 6, glove: 11, boot: 11, lens: 4, rim: 11, design: 6, finish: 1, helmet: 2, armour: 1 }], ['Champion', { cape: 3, lining: 15, suit: 12, trim: 15, lid: 12, bike: 12, glove: 15, boot: 10, lens: 15, rim: 15, design: 0, finish: 2, num: 1 }], ['Sherbet', { cape: 0, lining: 13, suit: 13, trim: 0, lid: 0, bike: 13, glove: 0, boot: 10, lens: 0, rim: 2, design: 3 }], ['Bee', { cape: 11, lining: 2, suit: 2, trim: 11, lid: 11, bike: 2, glove: 11, boot: 11, lens: 2, rim: 11, design: 1, helmet: 1 }]];
-const LOOK = { uR1: { value: new T.Color() }, uR2: { value: new T.Color() }, uR3: { value: new T.Color() }, uR4: { value: new T.Color() }, uR5: { value: new T.Color() }, uR6: { value: new T.Color() }, uR7: { value: new T.Color() }, uR8: { value: new T.Color() }, uPat: { value: 0 }, uLid: { value: 0 }, uNumOn: { value: 0 }, uNumT: { value: null }, uGl: { value: 1 }, uMe: { value: 0 } }, LOOKG = 'uniform vec3 uR1,uR2,uR3,uR4,uR5,uR6,uR7,uR8; uniform float uPat,uLid,uNumOn,uGl,uMe; uniform sampler2D uNumT; ';
+export const KITS = [['Drifter', { suit: 11, trim: 3, lid: 10, bike: 3, glove: 11, boot: 18, lens: 4, rim: 19, design: 9, helmet: 3, armour: 3, finish: 1, num: -1, cape: 3, lining: 11, cut: 2, frame: 1 }], ['Classic', {}], ['Midnight', { cape: 9, lining: 11, suit: 11, trim: 9, lid: 11, bike: 11, glove: 11, boot: 11, lens: 9, rim: 9, design: 7, finish: 1 }], ['Lava', { cape: 11, lining: 4, suit: 3, trim: 4, lid: 11, bike: 11, glove: 3, boot: 11, lens: 4, rim: 4, design: 8 }], ['Glacier', { cape: 10, lining: 1, suit: 10, trim: 1, lid: 10, bike: 1, glove: 10, boot: 10, lens: 8, rim: 10, design: 7, helmet: 1, finish: 2 }], ['Jungle', { cape: 6, lining: 11, suit: 6, trim: 5, lid: 6, bike: 6, glove: 11, boot: 11, lens: 4, rim: 11, design: 6, finish: 1, helmet: 2, armour: 1 }], ['Champion', { cape: 3, lining: 15, suit: 12, trim: 15, lid: 12, bike: 12, glove: 15, boot: 10, lens: 15, rim: 15, design: 0, finish: 2, num: 1 }], ['Sherbet', { cape: 0, lining: 13, suit: 13, trim: 0, lid: 0, bike: 13, glove: 0, boot: 10, lens: 0, rim: 2, design: 3 }], ['Bee', { cape: 11, lining: 2, suit: 2, trim: 11, lid: 11, bike: 2, glove: 11, boot: 11, lens: 2, rim: 11, design: 1, helmet: 1 }]];
+const LOOK = { uR1: { value: new T.Color() }, uR2: { value: new T.Color() }, uR3: { value: new T.Color() }, uR4: { value: new T.Color() }, uR5: { value: new T.Color() }, uR6: { value: new T.Color() }, uR7: { value: new T.Color() }, uR8: { value: new T.Color() }, uPat: { value: 0 }, uLid: { value: 0 }, uNumOn: { value: 0 }, uNumT: { value: null }, uGl: { value: 1 }, uNk: { value: 0 }, uMe: { value: 0 } }, LOOKG = 'uniform float uNk; uniform vec3 uR1,uR2,uR3,uR4,uR5,uR6,uR7,uR8; uniform float uPat,uLid,uNumOn,uGl,uMe; uniform sampler2D uNumT; ';
 // the race number, drawn once whenever it changes
 function digits(n) { let c = digits.c; if (!c) { c = digits.c = document.createElement('canvas'); c.width = 256; c.height = 192; digits.t = new T.CanvasTexture(c); digits.t.anisotropy = 4; LOOK.uNumT.value = digits.t; } const g = c.getContext('2d'); g.fillStyle = '#000'; g.setTransform(2, 0, 0, 2, 0, 0); g.fillRect(0, 0, 128, 96); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 92px "Arial Black", Impact, sans-serif`; const w = g.measureText(n).width; g.save(); g.translate(64, 52); g.scale(Math.min(1.15, 108 / w), 1); g.fillText(n, 0, 0); g.restore(); digits.t.needsUpdate = true; }
 import { Cape } from './cape.js';
 import { stance, TWIST } from './stance.js';
+import * as limb from './limbs.js';
 // how much of a look each part of the body takes on
 const TURN = { Spine1: .10, Spine2: .16, Neck: .32, Head: .42 };
 // The rider is a tall man, so the bike is drawn a size larger too: it grows from the ground up, wheels stay on the grass, and
@@ -44,60 +54,57 @@ function fat(o, w, R) {
   const g = o.geometry; if (!g || g.userData.fat) return; g.userData.fat = true; const P = g.attributes.position, off = v(); for (let a = o; a && a !== w; a = a.parent) off.add(a.position);
   for (let i = 0; i < P.count; i++) { const r = Math.hypot(P.getY(i) + off.y, P.getZ(i) + off.z) / R, k = ss(.70, .84, r); if (k > 0) P.setX(i, (P.getX(i) + off.x) * (1 + (FAT - 1) * k) - off.x); } P.needsUpdate = true; g.computeBoundingSphere();
 }
+const gust0 = v();
 export class RiderView {
   dress(l) {
     const c = k => COLORS[l[k]]?.[1] || COLORS[LOOK0[k]][1], M = this.mats; ['suit', 'trim', 'lid', 'bike', 'glove', 'boot', 'lens'].forEach((k, i) => LOOK['uR' + (i + 1)].value.set(c(k)));
     LOOK.uR8.value.set(c('cape')); LOOK.uPat.value = l.design; LOOK.uLid.value = l.helmet; LOOK.uNumOn.value = l.num >= 0 ? 1 : 0; if (digits.n !== l.num) { digits.n = l.num; digits(l.num < 0 ? '' : String(l.num)); }
-    M.plastic_white.color.set(c('bike')); M.plastic_aqua.color.set(c('trim')); M.plastic_lime.color.set(c('trim')); M.rim.color.set(c('rim')); M.plate.emissiveIntensity = 0; M.plate.emissiveMap = null; const [r, m, g] = [[.19, 0, 1], [.72, 0, .12], [.27, .82, .9]][l.finish] || [.19, 0, 1]; for (const n of ['plastic_white', 'plastic_aqua', 'plastic_lime']) { M[n].roughness = r; M[n].metalness = m; } LOOK.uGl.value = g; this.gear.wear(l.helmet, l.armour); this.frame(l.frame || 0); this.cape?.wear(c('cape'), c('lining'), l.cut ?? 0);
+    M.plastic_white.color.set(c('bike')); M.plastic_aqua.color.set(c('trim')); M.plastic_lime.color.set(c('trim')); M.rim.color.set(c('rim')); M.plate.emissiveIntensity = 0; M.plate.emissiveMap = null; const [r, m, g] = [[.19, 0, 1], [.72, 0, .12], [.27, .82, .9]][l.finish] || [.19, 0, 1]; for (const n of ['plastic_white', 'plastic_aqua', 'plastic_lime']) { M[n].roughness = r; M[n].metalness = m; } LOOK.uGl.value = g; this.gear.wear(l.helmet, l.armour); this.bare=l.helmet===4; this.showHead(); this.frame(l.frame || 0); this.cape?.wear(c('cape'), c('lining'), l.cut ?? 0);
   }
   // the second machine shares every joint with the first: its parts hang on the same axles, and only one set is drawn
   addRaw(G) {
-    if (this.raw) return; const A = this.fold, seen = {}; this.raw = []; this.enduro = []; this.bike.traverse(o => { if (o.isMesh) this.enduro.push(o); });
+    if (this.raw) return; const A = this.fold, seen = {}; this.raw = []; this.enduro = []; this.bike.traverse(o => { if (o.isMesh && !o.userData.kit) this.enduro.push(o); });
     for (const [n, to] of Object.entries(this.joint)) { const from = G.getObjectByName(n), L = from.isMesh ? [from] : [...from.children], still = n.startsWith('wheel'); for (const o of L) {
       if (o === from) o.position.set(0, 0, 0); to.add(o); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; if (still) fat(o, to, this.rad[n === 'wheel_front' ? 0 : 1]); pieces(o, this.bike, still); o.customDepthMaterial = this.foldShade; const k = o.material.name; this.raw.push(o);
-      if (RAWS[k]) { if (!seen[k]) { seen[k] = o.material; const x = morphing(A, false, { vhead: 'varying vec3 vP0;', begin: 'vec3 transformed=position; vP0=position;', fhead: RAW.head }); this.fix(o.material, 'raw', RAW.color, { ...x, tag: 'W', frag: RAW.frag, u: { ...A, uRw: { value: new T.Vector4(...RAWS[k]) } } }); } o.material = seen[k]; } else o.material = this.mats[k === 'plastic_black' && still ? 'rim' : k] || o.material; } }
+      if (RAWS[k]) { if (!seen[k]) { seen[k] = o.material; const x = morphing(A, { vhead: 'varying vec3 vP0;', begin: 'vec3 transformed=position; vP0=position;', fhead: RAW.head }); this.fix(o.material, 'raw', RAW.color, { ...x, tag: 'W', frag: RAW.frag, u: { ...A, uRw: { value: new T.Vector4(...RAWS[k]) } } }); } o.material = seen[k]; } else o.material = this.mats[k === 'plastic_black' && still ? 'rim' : k] || o.material; } }
     this.frame(this.want || 0);
   }
   frame(i) { this.want = i; if (i === 1 && !this.raw) { this.fetchRaw?.(); i = 0; } if (!this.raw || this.shown === i) return; this.shown = i; for (const o of this.enduro) o.visible = i === 0; for (const o of this.raw) o.visible = i === 1; }
   constructor(scene, bikeG, riderG) {
     const fix = (m, k, color = '', x = {}) => {
-      const coated = k.startsWith('c') || ['lid','visor','xboard','xpanel','xframe','xpackshell','xpackblade'].includes(k);
+      const coated = k.startsWith('c') || ['lid','visor','xkitshell','xkitski','xkitfin','xpanel','xframe','xpackshell','xpackblade'].includes(k);
       if (coated) m.roughness = Math.min(m.roughness, k === 'visor' ? .075 : .19);
       if (k === 'suit') { m.roughness = .88; m.metalness = 0; }
       m.envMapIntensity = k === 'suit' ? .21 : k === 'raw' ? .62 : k === 'gear' ? .57 : coated ? 1.18 : .86;
       return patch(m, { key: 'std'+k+(x.tag||''), mask: true, color, light: `
-        vec3 eyeDir=vViewPosition*inversesqrt(max(1.e-16,dot(vViewPosition,vViewPosition)));
-        float rm=1.-abs(dot(eyeDir,normal));
-        float edge=rm*rm;
-        outgoingLight+=diffuseColor.rgb*(uAmb*.21+.03+uNight*.12)*uToon;
-        outgoingLight+=${k === 'suit' ? 'diffuseColor.rgb*.19' : k === 'raw' ? '(diffuseColor.rgb*.5+.035)' : 'vec3(.62,.86,1.)'}*edge*(uSunC*.10+uAmb*.14+uNight*.17);
-        ${coated ? `
-          vec3 skyRay=inverseTransformDirection(reflect(-eyeDir,normal),viewMatrix);
-          float stripe=1.-smoothstep(.02,.095,abs(skyRay.y-.22));
-          outgoingLight+=(skyBase(skyRay)*(.035+.22*edge+.32*stripe)+uSunC*.46*pow(max(dot(skyRay,uSun),0.),54.))*${k[0] === 'c' ? 'uGl' : '1.'};
-        ` : ''}${x.tag ? FLASH : ''}`, ...x, uniforms: x.u ? { ...LOOK, ...x.u } : LOOK, fhead: LOOKG + (x.fhead || '') });
+        float gloss=${k==='suit'?'.09':coated?'uGl':'.37'};
+        ${cel}
+        outgoingLight+=totalEmissiveRadiance;
+        ${x.tag ? FLASH : ''}`, ...x, uniforms: x.u ? { ...LOOK, ...x.u } : LOOK, fhead: LOOKG + (x.fhead || '') });
     };
     this.fix = fix; const seen = new Set();
     this.bike = new T.Group(); scene.add(this.bike); const get = n => bikeG.getObjectByName(n), root = this.bike; bikeG.updateMatrixWorld(true);
     this.steerG = new T.Group(); this.steerG.position.copy(get('steer').position); this.swing = new T.Group(); this.swing.position.copy(get('swingarm').position);
     this.joint = {}; const put = (n, g) => { let o = get(n); const p = o.position.clone().sub(g === root ? v() : g.position); o.removeFromParent(); if (o.isMesh) { const h = new T.Group(); o.position.set(0, 0, 0); h.add(o); o = h; } g.add(o); o.position.copy(p); return this.joint[n] = o; };
     root.add(this.steerG, this.swing); put('body', root); put('shock', root); put('steer', this.steerG); this.fork = put('fork_lower', this.steerG); this.wf = put('wheel_front', this.steerG); put('swingarm', this.swing); this.wr = put('wheel_rear', this.swing); this.f0 = this.fork.position.clone(); this.r0 = this.wr.position.clone(); this.mats = {}; this.fold = folds(0, 0, .5); const shade = this.foldShade = shadowOf(this.fold), rolls = new Set(); for (const w of [this.wf, this.wr]) { w.rotation.order = 'ZYX'; w.traverse(o => rolls.add(o)); } this.rad = [this.wf, this.wr].map(w => { const s = new T.Box3().setFromObject(w).getSize(v()); return s.y / 2; }); this.xf = this.xr = 0; [this.wf, this.wr].forEach((w, i) => w.traverse(o => { if (o.isMesh) fat(o, w, this.rad[i]); }));
-    root.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; pieces(o, root, rolls.has(o)); o.customDepthMaterial = shade; if (o.material.name === 'plastic_black' && rolls.has(o)) o.material = this.mats.rim || (this.rimM ||= Object.assign(o.material.clone(), { name: 'rim', roughness: .24, metalness: .35 })); if (!seen.has(o.material)) { seen.add(o.material); this.mats[o.material.name] = o.material; fix(o.material, o.material.name.startsWith('plastic') || o.material.name === 'rim' ? 'c' + (o.material.clearcoat > 0) : o.material.name === 'plate' ? 'plate' : '', o.material.name === 'plate' ? 'vec2 pq=vec2(vP0.x/.175,(vP0.y-.80)/.100); float pd=uNumOn>.5?texture2D(uNumT,pq+.5).r:0.; diffuseColor.rgb=mix(vec3(.92),uR1,step(.44,max(abs(pq.x),abs(pq.y)))); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.02,.015,.05),step(.5,pd));' : '', o.material.name === 'plate' ? morphing(this.fold, false, { vhead: 'varying vec3 vP0;', begin: 'vec3 transformed=position; vP0=position;', fhead: 'varying vec3 vP0;' }) : morphing(this.fold, false)); } } });
+    root.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; pieces(o, root, rolls.has(o)); o.customDepthMaterial = shade; if (o.material.name === 'plastic_black' && rolls.has(o)) o.material = this.mats.rim || (this.rimM ||= Object.assign(o.material.clone(), { name: 'rim', roughness: .24, metalness: .35 })); if (!seen.has(o.material)) { seen.add(o.material); this.mats[o.material.name] = o.material; fix(o.material, o.material.name.startsWith('plastic') || o.material.name === 'rim' ? 'c' + (o.material.clearcoat > 0) : o.material.name === 'plate' ? 'plate' : '', o.material.name === 'plate' ? 'vec2 pq=vec2(vP0.x/.175,(vP0.y-.80)/.100); float pd=uNumOn>.5?texture2D(uNumT,pq+.5).r:0.; diffuseColor.rgb=mix(vec3(.92),uR1,step(.44,max(abs(pq.x),abs(pq.y)))); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.02,.015,.05),step(.5,pd));' : '', o.material.name === 'plate' ? morphing(this.fold, { vhead: 'varying vec3 vP0;', begin: 'vec3 transformed=position; vP0=position;', fhead: 'varying vec3 vP0;' }) : morphing(this.fold)); } } });
     this.tail = this.mats.taillight; this.head = this.mats.headlight;
     // rider skeleton
     this.hold = new T.Group(); this.hold.matrixAutoUpdate = false; scene.add(this.hold); this.rig = riderG; this.hold.add(riderG); this.wings(); riderG.updateMatrixWorld(true); this.B = {};
-    riderG.traverse(o => { if (o.isBone) this.B[o.name] = o; if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; const a = o.material.name === 'rider_hair'; if (a) { o.material.alphaTest = .35; o.material.transparent = false; o.material.side = T.DoubleSide; } if (o.material.name === 'rider_body') this.skin = o, fix(o.material, 'suit', `if(uMe>.5&&(length((vP0-vec3(0.,1.66,.02))*vec3(1.,.9,1.))<.26||(vP0.y>(uMe>1.5?-1.:1.02)&&abs(vP0.x)<(uMe>1.5?.30:.25)))) discard; float wl=clamp(.72+dot(diffuseColor.rgb,vec3(.33))*2.6,.68,1.28); vec3 p=vP0; float ax=abs(p.x),arm=step(.215,ax)*step(.95,p.y),al=length(p.xy-vec2(sign(p.x)*.21,1.43)); vec3 k1=vec3(.035,.03,.07),wh=vec3(.90),s; gCl=1.;
+    riderG.traverse(o => { if (o.isBone) this.B[o.name] = o; if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; const a = o.material.name === 'rider_hair'; if (a) { o.material.alphaTest = .35; o.material.transparent = false; o.material.side = T.DoubleSide; } if (o.material.name === 'rider_body') this.skin = o, fix(o.material, 'suit', `if(uNk>.5&&vP0.y>1.40&&(length((vP0.xz-vec2(0.,.018))/vec2(.086,.080))<1.&&vP0.y>1.40+.068*smoothstep(.02,.07,vP0.z)||vP0.z>.03&&abs(vP0.x)<.07&&vP0.y-1.418-1.05*abs(vP0.x)>0.)) discard; if(uMe>.5&&(length((vP0-vec3(0.,1.66,.02))*vec3(1.,.9,1.))<.26||(vP0.y>(uMe>1.5?-1.:1.02)&&abs(vP0.x)<(uMe>1.5?.30:.20)))) discard; float wl=clamp(.72+dot(diffuseColor.rgb,vec3(.33))*2.6,.68,1.28); vec3 p=vP0; float ax=abs(p.x),arm=step(.215,ax)*step(.95,p.y),al=length(p.xy-vec2(sign(p.x)*.21,1.43)); vec3 k1=vec3(.035,.03,.07),wh=vec3(.90),s; gCl=1.;
           if(p.y>.99||arm>.5){ s=jersey(p,arm,al);
             if(arm<.5){ float side=smoothstep(.150,.158,ax+.18*abs(p.y-1.23))*step(p.y,1.36); s=mix(s,k1*1.6,side); s*=1.-.55*(1.-smoothstep(.0,.004,abs(ax+.18*abs(p.y-1.23)-.150)))*step(p.y,1.36); }
             else { s=mix(s,k1*1.4,step(.500,al)*step(al,.522)); if(al>.522){ s=uR5; gCl=.35; s=mix(s,k1,step(abs(fract(al*26.)-.5),.06)*step(.60,al)); } } }
-          else { s=k1*2.4; float f=step(0.,p.z); s=mix(s,uR1,step(.118,ax)*step(.40,p.y)*step(p.y,.93-ax*.4)); s=mix(s,uR2,step(.118,ax)*step(.40,p.y)*step(abs(p.y-.70-ax*.5),.035)); s=mix(s,wh,step(abs(ax-.118),.004)*step(.40,p.y)*step(p.y,.93-ax*.4)); s=mix(s,k1*1.2,step(p.y,.60)*step(.40,p.y)*f*step(ax,.118)); s*=1.-.5*step(abs(p.y-.60),.003)*f; float rib=step(.5,fract(p.y*70.)); s=mix(s,k1*(1.2+.8*rib),(1.-f)*step(abs(p.y-.52),.07)); s=mix(s,k1,step(.972,p.y)); if(p.y<.36){ s=mix(uR6,k1,.35+.65*step(p.z,-.02)); gCl=.2; } } if(uPat>8.5) s=leather(p,arm,al); diffuseColor.rgb=textile(s,p,arm,al)*wl;`, { vhead: 'attribute vec3 aP0; varying vec3 vP0;', begin: 'vec3 transformed=position; vP0=aP0;', fhead: 'varying vec3 vP0; float gCl=0.;' + JERSEY, frag: f => f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          { vec3 p=vP0; float ax=abs(p.x),arm=step(.215,ax)*step(.95,p.y),al=length(p.xy-vec2(sign(p.x)*.21,1.43)); float hb=cloth(p,al,arm)*.009*gCl; vec3 vp=-vViewPosition,X=dFdx(vp),Y=dFdy(vp),r1=cross(Y,normal),r2=cross(normal,X); float det=dot(X,r1); vec3 gr=sign(det)*(dFdx(hb)*r1+dFdy(hb)*r2); vec3 raised=abs(det)*normal-gr; if(dot(raised,raised)>1.e-24)normal=raised*inversesqrt(max(1.e-24,dot(raised,raised))); }`) }); else { this.face = this.face || []; this.face.push(o); fix(o.material, a ? 'h' : 'r', 'if(uMe>.5) discard;'); } } });
+          else { s=k1*2.4; float f=step(0.,p.z); s=mix(s,uR1,step(.118,ax)*step(.40,p.y)*step(p.y,.93-ax*.4)); s=mix(s,uR2,step(.118,ax)*step(.40,p.y)*step(abs(p.y-.70-ax*.5),.035)); s=mix(s,wh,step(abs(ax-.118),.004)*step(.40,p.y)*step(p.y,.93-ax*.4)); s=mix(s,k1*1.2,step(p.y,.60)*step(.40,p.y)*f*step(ax,.118)); s*=1.-.5*step(abs(p.y-.60),.003)*f; float rib=step(.5,fract(p.y*70.)); s=mix(s,k1*(1.2+.8*rib),(1.-f)*step(abs(p.y-.52),.07)); s=mix(s,k1,step(.972,p.y)); if(p.y<.36){ s=mix(uR6,k1,.35+.65*step(p.z,-.02)); gCl=.2; } } if(uPat>8.5) s=leather(p,arm,al); diffuseColor.rgb=s;`, { vhead: 'attribute vec3 aP0; varying vec3 vP0;', begin: 'vec3 transformed=position; vP0=aP0;', fhead: 'varying vec3 vP0; float gCl=0.;' + JERSEY }); else { this.face = this.face || []; this.face.push(o); fix(o.material, a ? 'h' : 'r', 'if(uMe>.5) discard;'); } } });
     const B = this.B, P = n => B[n].getWorldPosition(v()), Q = n => B[n].getWorldQuaternion(new T.Quaternion()), up = v(0, 1, 0), fw = v(0, 0, 1), bk = v(0, 0, -1); this.S = {}; this.rp = {}; this.rq = {};
     for (const n in B) { this.rp[n] = P(n); this.rq[n] = Q(n); }
     // measured in the old body, then everything takes on the new build
+    this.skin.material.map=this.skin.material.normalMap=null;
     figure(this.skin.geometry, this.skin.skeleton.bones.map(b => b.name));
     this.gear = new Gear(this.skin, this.rp, fix(new T.MeshStandardMaterial({ roughness: .3, metalness: 0, side: T.DoubleSide }), 'gear', GEAR.color, GEAR));
     { const L = [this.skin, ...this.face], K = this.build = new Build(this.B, this.rp); for (const o of L) K.shape(o.geometry, o.skeleton.bones.map(b => b.name)); K.bones(this.B, new Set(L.map(o => o.skeleton))); for (const n in B) this.rp[n] = P(n); this.gear.fit(K); }
+    for(const part of this.face)part.visible=false;
+    this.portrait=faceHead(this)||animeHead(this);
     const seg = (n, dir, ref) => { this.S[n] = basis(dir, ref).invert().multiply(this.rq[n]); }, d = (a, b) => v().subVectors(this.rp[b], this.rp[a]);
     for (const n of ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head']) seg(n, up, fw);
     this.len = {}; for (const s of ['L', 'R']) {
@@ -108,8 +115,8 @@ export class RiderView {
       for (let f = 1; f <= 4; f++) for (const [j, a] of [['', 62], ['1', 88], ['2', 52]]) this.curl(s + '_Finger' + f + j, ax, a); this.curl(s + '_Finger0', v().addVectors(ax, hd.clone().multiplyScalar(s === 'L' ? .6 : -.6)).normalize(), 28); this.curl(s + '_Finger01', ax, 35); this.curl(s + '_Finger02', ax, 40);
     }
     const plain = { vhead: 'varying vec3 vP0;', begin: 'vec3 transformed=position; vP0=position;', fhead: 'varying vec3 vP0; uniform float uJet;' };
-    const RD = this.rides = new Rides((key, color, rough = .3, u = null, roll = false) => fix(new T.MeshStandardMaterial({ roughness: rough, metalness: 0, side: T.DoubleSide }), 'x' + key, color, u ? morphing(u, roll, plain) : plain), scene); this.hold.add(RD.pack); RD.pack.traverse(o => { o.userData.noGhost = true; });
-    this.folds = { bike: this.fold, board: RD.F.board, buggy: RD.F.buggy, boat: RD.F.boat, wing: RD.F.wing }; this.obj = { bike: this.bike, board: RD.board, buggy: RD.buggy, boat: RD.boat }; this.now = { p: v(), q: new T.Quaternion(), mode: '' }; this.mo = null; this.on = []; this.wq = {}; this.wp = {}; this.lookX = 0; this.nod = 0; this.rag = null; this.J = {}; this.cape = new Cape(scene, this); this.dress(LOOK0);
+    const paint = (key, color, rough = .3, u = null) => fix(new T.MeshStandardMaterial({ roughness: rough, metalness: 0, side: T.DoubleSide }), 'x' + key, color, u ? morphing(u, plain) : plain), RD = this.rides = new Rides(paint, scene); this.aqua = new Aqua(this, paint); this.hold.add(RD.pack); RD.pack.traverse(o => { o.userData.noGhost = true; });
+    this.folds = { bike: this.fold, buggy: RD.F.buggy, boat: RD.F.boat, wing: RD.F.wing }; this.obj = { bike: this.bike, buggy: RD.buggy, boat: RD.boat }; this.now = { p: v(), q: new T.Quaternion(), mode: '' }; this.mo = null; this.on = []; this.wq = {}; this.wp = {}; this.lookX = 0; this.nod = 0; this.rag = null; this.J = {}; this.cape = new Cape(scene, this); this.dress(LOOK0);
   }
   curl(n, axis, deg) { const b = this.B[n]; if (!b) return; const pq = this.rq[b.parent.name], ax = axis.clone().applyQuaternion(pq.clone().invert()); b.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(ax, deg * Math.PI / 180)); }
   set(n, dir, ref) { const w = (this.wq[n] = basis(dir, ref).multiply(this.S[n])), b = this.B[n], p = this.wq[b.parent.name]; b.quaternion.copy(p ? p.clone().invert().multiply(w) : b.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(w)); }
@@ -124,7 +131,17 @@ export class RiderView {
   leg(s, ankle, pole, foot, up) { const [, , a, b] = this.len[s], A = this.wp[s + '_Thigh'], r = ik(A, ankle, a, b, pole); this.set(s + '_Thigh', v().subVectors(r.mid, A), r.pole); this.wp[s + '_Calf'] = r.mid; this.set(s + '_Calf', v().subVectors(r.end, r.mid), r.pole); this.wp[s + '_Foot'] = r.end; this.set(s + '_Foot', foot, up); this.J['kn' + s] = r.mid; this.J['an' + s] = r.end; }
 
   // first person: the head is not drawn, but it keeps its shadow
-  eyes(q, free) { this.me = q; LOOK.uMe.value = q ? free ? 2 : 1 : 0; }   /* 2: only the arms, with nothing below to look into */
+  showHead(fall=false){
+    const head=this.portrait,expression=head.userData.expression;
+    head.visible=!this.me&&(this.bare||this.worn<.938); LOOK.uNk.value=head.visible&&expression.chest?1:0;
+    expression.blink.value=0;expression.alert.value=fall?1:0;for(const k of ['mad','joy','talk'])if(expression[k])expression[k].value=0;
+    if(!this.bare)head.scale.setScalar(1-.25*ss(.872,.942,this.worn??1));
+    else head.scale.setScalar(1);
+    if(this.big>1)head.scale.multiplyScalar(this.big);                 // the film: on the way out of the 8 bit picture he still has its big head
+  }
+  // the wind in his hair, seen from his own head; and he blinks now and then
+  breeze(b, dt) { const x = this.portrait.userData.expression, W = x.wind; if (!W || !this.portrait.visible) return; this.wk = (this.wk ?? 2) - dt; if (this.wk < 0) this.wk = 1.8 + 3.4 * Math.random(); if (this.wk < .15) x.blink.value = Math.max(x.blink.value, Math.sin(this.wk / .15 * Math.PI)); const w = this.wv ||= v(); w.copy(b.vel).multiplyScalar(-.105).add(gust0.set(1.1, .15, .5)).clampLength(0, 6.4).applyQuaternion(this.portrait.getWorldQuaternion(this.wh ||= new T.Quaternion()).invert()); W.lerp(w, 1 - Math.exp(-6 * dt)); this.B.Spine2.updateWorldMatrix(true, false); x.chest.copy(this.portrait.matrixWorld).invert().multiply(this.B.Spine2.matrixWorld).multiply(x.rest); }
+  eyes(q, free) { this.me = q; this.gear.firstPerson=q;this.gear.showBow(); this.portrait.visible=!q&&(this.bare||this.worn<.938); if(q)LOOK.uNk.value=0; LOOK.uMe.value = q ? free ? 2 : 1 : 0; }   /* 2: only the arms, with nothing below to look into */
   // first person: machine and arms are drawn turned up a little about the eye, so that they stay in the lower part of the view
   tilt(q, x, y, z) { const e = v(x, y, z); for (const G of this.on) { G.position.sub(e).applyQuaternion(q).add(e); G.quaternion.premultiply(q); } const H = this.hold; m4.makeRotationFromQuaternion(q).setPosition(v().copy(e).applyQuaternion(q).negate().add(e)); H.matrix.premultiply(m4); H.matrixWorldNeedsUpdate = true; }
   // seen from far away in the airliner's entrance, bike and rider are drawn larger so you never lose yourself
@@ -135,35 +152,40 @@ export class RiderView {
     const old = this.mo, N = this.now, T0 = this.quiet ? .26 : TIME[to], u0 = old && old.from === to ? 1 - old.t / old.T : 0, qi = b.q.clone().invert(), ki = this.kq.clone().invert(), snap = {}; for (const n in this.wq) snap[n] = this.B[n].quaternion.clone();
     return this.mo = { from, to, T: T0, t: u0 * T0, u0, snap, qo: qi.clone().multiply(N.q), po: N.p.clone().addScaledVector(b.vel, dt).sub(b.p).applyQuaternion(qi).clampLength(0, 3), hip: this.wp.Pelvis.clone().sub(this.kp).applyQuaternion(ki), hq: ki.multiply(this.wq.Pelvis) };
   }
+  // he has just sat down (mounting.js): the bike stands as it was parked, his body is already in the saddle. From there both go on without a jump
+  seated(P) { const N = this.now, O = this.O0; this.quiet = true; this.mo = null; N.mode = 'foot'; N.q.copy(P.q); N.p.copy(COM).applyQuaternion(P.q).add(P.p); this.kp = N.p.clone().sub(O); this.kq = N.q.clone(); }
   // where the bike's own zero point is
   base(b) { return COM.clone().negate().applyQuaternion(b.q).add(b.p); }
   // inside the drift car nobody sees the rider or the bike: they fold away when the car locks together round them
   update(b, O, dt, night) { b.body(this.hipAt ||= v(), this.chestAt ||= v()); const hide = b.free?.kind === 'drift' && b.free.build > .42; this.hold.visible = !hide; this.pose(b, O, dt, night); if (hide) for (const n in this.obj) if (this.obj[n]) this.obj[n].visible = false; }
   pose(b, O, dt, night) {
-    const S = b.suit, RD = this.rides, car = b.free?.kind === 'drift', mode = car ? 'bike' : b.free ? b.free.kind : S ? 'wing' : b.kind, N = this.now, I = this.qi ||= new T.Quaternion(); let M = this.mo;
+    const S = b.suit, RD = this.rides, car = b.free?.kind === 'drift', mode = car ? 'bike' : b.free ? b.free.kind : S ? 'wing' : b.kind === 'aqua' ? 'bike' : b.kind, N = this.now, I = this.qi ||= new T.Quaternion(); let M = this.mo;
     if (b.crashed) { M = this.mo = null; N.mode = ''; } else {
       const far = N.p.distanceTo(b.p) > 9 + b.vel.length() * dt * 2.5; if (far) M = this.mo = null;
-      if (mode === 'down' && N.mode !== mode) M = this.mo = null; else if (N.mode && N.mode !== mode && !far && this.wp.Pelvis && this.kp) { M = this.change(N.mode, mode, b, dt); this.begun?.(M.from, M.to, M.u0); }
+      if ((mode === 'down' || mode === 'bed' || mode === 'dream') && N.mode !== mode) M = this.mo = null; else if (N.mode && N.mode !== mode && !far && this.wp.Pelvis && this.kp) { M = this.change(N.mode, mode, b, dt); this.begun?.(M.from, M.to, M.u0); }
       if (M && (M.t += dt) >= M.T) { this.mo = null; this.locked?.(M.from, M.to); M = null; } N.mode = mode;
     }
     // where machine and body are drawn: the jump between the two seats is worn off along the way
     const u = M ? M.t / M.T : 1, k = M ? clamp((u - M.u0) / (1 - M.u0), 0, 1) : 1, slip = M ? 1 - ss(0, .6, k) : 0, hop = M ? Math.sin(Math.PI * k) * (M.to === 'wing' ? 0 : M.from === 'wing' ? .12 : this.quiet ? 0 : .24) : 0; if (!M) this.quiet = false; N.q.copy(b.q); N.p.copy(b.p); if (M) { N.q.multiply(I.clone().slerp(M.qo, slip)); N.p.addScaledVector(v().copy(M.po).applyQuaternion(b.q), slip); }
     // ---- machines ----
-    const eO = 1 - clamp(u / .78, 0, 1), eI = M ? clamp((u - .22) / .78, 0, 1) : 1, e = { bike: 0, board: 0, buggy: 0, boat: 0, wing: 0 }, into = { bike: '', board: '', buggy: '', boat: '', wing: '' }; if (mode in e) e[mode] = eI; if (S) e.wing *= 1 - ss(.15, .8, S.dk || 0); if (M && mode !== 'fall') { if (M.from in e && M.to !== 'wing') e[M.from] = eO; into[M.from] = M.to; into[M.to] = M.from; } this.on = []; if (this.keep) { e.bike = mode === 'bike' ? 1 : 0; into.bike = ''; }          /* a parked bike stays a bike */
+    const eO = 1 - clamp(u / .78, 0, 1), eI = M ? clamp((u - .22) / .78, 0, 1) : 1, e = { bike: 0, buggy: 0, boat: 0, wing: 0 }, into = { bike: '', buggy: '', boat: '', wing: '' }; if (mode in e) e[mode] = eI; if (S) e.wing *= 1 - ss(.15, .8, S.dk || 0); if (M && mode !== 'fall') { if (M.from in e && M.to !== 'wing') e[M.from] = eO; into[M.from] = M.to; into[M.to] = M.from; } this.on = []; if (this.keep) { e.bike = mode === 'bike' ? 1 : 0; into.bike = ''; }          /* a parked bike stays a bike */
     for (const n in e) { const F = this.folds[n], x = e[n], a = INTO[n][into[n]]; F.uMf.value = x; if (a) { F.uMs.value.set(a[0], a[1], a[2]); F.uMo.value.set(a[3], a[4], a[5]); } const G = this.obj[n]; if (!G) continue; G.visible = x > .002; if (!G.visible) continue; this.on.push(G); G.scale.setScalar(n === 'bike' ? 1 + (SIZE - 1) * x : 1); G.quaternion.copy(N.q); G.position.copy(COM).negate().applyQuaternion(N.q).add(N.p).sub(O); }
+    this.gear.packed=e.wing>.002;
+    this.gear.aiming=b.free?.kind==='foot' && b.free.arms?.bow>.002;
+    this.gear.showBow();
     RD.pack.visible = e.wing > .002; if (this.gear.sword) this.gear.sword.visible = this.gear.armed && !RD.pack.visible && (!this.me || !!this.gear.out);
-    if (RD.board.visible) { const t = SU.uT.value, f = b.grounded ? clamp(b.vel.length() / 40, 0, 1) : 0; RD.board.position.y += .02 + Math.sin(t * 5.3) * .025 * f; RD.board.rotateX(.05 * f + Math.sin(t * 4.1) * .018 * f); }
     if (mode === 'bike') { this.xf = (b.wheels[0].x - SAG) / SIZE; this.xr = (b.wheels[1].x - SAG) / SIZE; this.wf.rotation.x = -b.wheels[0].ang; this.wr.rotation.x = -b.wheels[1].ang; } else if (M) for (const w of [this.wf, this.wr]) w.rotation.x -= Math.min(b.vel.length(), 60) / .34 * dt;
     this.steerG.quaternion.setFromAxisAngle(FORK, -b.steer); this.fork.position.copy(this.f0).addScaledVector(FORK, this.xf); this.wf.position.copy(this.fork.position); this.wr.position.copy(this.r0); this.swing.rotation.x = -clamp(this.xr * .985 / .585, -.3, .5);
-    // the bike's two wheels: they split into the buggy's four, lie down into the board, or fly up into the pack
+    // the bike's two wheels: they split into the buggy's four, or fly up into the pack
     let bw = null; { const w = [this.wf, this.wr], bk = into.bike; if (bk === 'buggy') { const g = this.bike.scale.x; bw = [{ p: this.wf.position.clone().applyQuaternion(this.steerG.quaternion).add(this.steerG.position).multiplyScalar(g), r: this.rad[0] * g }, { p: this.wr.position.clone().applyQuaternion(this.swing.quaternion).add(this.swing.position).multiplyScalar(g), r: this.rad[1] * g }]; }
       w.forEach((o, i) => { const g = i ? this.swing : this.steerG, x = e.bike; o.visible = !(bk === 'buggy' && RD.buggy.visible); if (!M || !bk || bk === 'buggy') { o.scale.setScalar(1); o.rotation.z = 0; return; } const y = 1 - x, up = bk === 'wing', c = v(0, up ? .86 : .12, up ? (i ? .05 : -.30) : (i ? .45 : -.45)).sub(g.position).applyQuaternion(g.quaternion.clone().invert()), h = ss(0, 1, y); o.position.lerp(c, h); o.rotation.z = h * 1.5708 * (i ? 1 : -1); o.scale.setScalar(Math.max(.001, ss(0, .45, x))); }); }
+    this.aqua.step(b, mode === 'bike' && b.kind === 'aqua', e.bike, dt);
     RD.helm(b, e.boat); RD.update(b, e.buggy, into.buggy, into.buggy === 'bike' ? bw : null, e.buggy);
     this.tail.emissiveIntensity = (b.input.brake > .1 ? 9 : 2.2) * (.6 + .8 * night); this.head.emissiveIntensity = 1.2 + night * 9;
-    for (const o of this.face) o.visible = o.material.name !== 'rider_hair';
+    this.showHead(!!b.suit||!!b.free?.jump||b.vel?.y < -4); this.breeze(b, dt);
     if (b.crashed) { this.wing.visible = false; this.hold.matrix.identity(); this.hold.matrixWorldNeedsUpdate = true; this.ragdoll(b, O, dt); return; } this.rag = null; (this.O0 ||= v()).copy(O);   /* the pose below is measured from here; the world may move its centre before a crash */
     { const act = b.free?.act?.grip, A = !act && b.free?.kind === 'foot' ? b.free.arms : null; if (act) this.hands(1, act.R, act.L); else this.hands(lerp(this.loose || 0, b.free ? 1 : 0, 1 - Math.exp(-dt * 9)), A ? Math.max(A.sword > .5 ? 1 : 0, A.pull || 0) : 0, A ? Math.max(A.bow, (A.two || 0) * A.k) : 0); if (!A && this.gear.sword && this.gear.out) { this.gear.out = false; this.blade = null; this.gear.sword.matrix.copy(this.gear.home); this.gear.sword.matrixWorldNeedsUpdate = true; } } this.hold.matrix.identity(); this.hold.matrixWorldNeedsUpdate = true;
-    if (b.free && !car) this[b.free.kind](b, O, dt); else if (S) this.fly(b, O); else if (b.kind === 'board') this.surf(b, O, dt); else if (b.kind === 'buggy') this.drive(b, O, dt); else if (b.kind === 'boat') this.pilot(b, O, dt); else this.ride(b, O, dt);
+    if (b.free && !car) this[b.free.kind](b, O, dt); else if (S) this.fly(b, O); else if (b.kind === 'buggy') this.drive(b, O, dt); else if (b.kind === 'boat') this.pilot(b, O, dt); else this.ride(b, O, dt);
     if (M) this.blend(b, O, M, k, hop); this.kp = N.p.clone().sub(O); this.kq = N.q.clone();
     // wings and pack hang on the finished pose
     const aw = M ? (M.to === 'wing' ? [ss(.34, .74, u), ss(.48, .92, u)] : M.from === 'wing' ? [1 - ss(.05, .42, u), 1 - ss(0, .34, u)] : [0, 0]) : S ? [1, 1] : [0, 0]; const dkw = S ? 1 - ss(.05, .75, S.dk || 0) : 1; aw[0] *= dkw; aw[1] *= dkw; this.wing.visible = aw[0] + aw[1] > .01; if (this.wing.visible) this.cloth(N.q, aw[0], aw[1]); if (RD.pack.visible) this.wear(RD.pack);
@@ -181,7 +203,7 @@ export class RiderView {
     const q = b.q, F = v(0, 0, -1).applyQuaternion(q), R = v(1, 0, 0).applyQuaternion(q), U = v(0, 1, 0).applyQuaternion(q), W = p => p.clone().multiplyScalar(SIZE).sub(COM).applyQuaternion(q).add(b.p).sub(O);
     const K = this.build, t = SU.uT.value, go = b.vel.length(), tk = b.trickT * b.trickT * (3 - 2 * b.trickT), tr = b.trick, soft = r => 1 - Math.exp(-dt * r);
     // standing still he puts a foot on the ground and looks about; hard in a turn the inside leg comes off the peg and reaches forward
-    const still = this.still = lerp(this.still || 0, b.grounded && go < 1.4 && !b.boosting ? 1 : 0, soft(go < 1.4 ? 3.5 : 7)), bank = this.bank = lerp(this.bank || 0, b.grounded && go > 9 && !tr ? -R.y : 0, soft(7)), out = ss(.30, .56, Math.abs(bank));
+    const wet = b.kind === 'aqua', still = this.still = lerp(this.still || 0, !wet && b.grounded && go < 1.4 && !b.boosting ? 1 : 0, soft(go < 1.4 ? 3.5 : 7)), bank = this.bank = lerp(this.bank || 0, b.grounded && go > 9 && !tr ? -R.y : 0, soft(7)), out = wet ? 0 : ss(.30, .56, Math.abs(bank));
     const hip = this.hipAt.clone().sub(O).add(saddle.clone().applyQuaternion(q)).addScaledVector(U, (.012 + .05 * b.stand) * (1 - tk) - .035 * still - (tr === 'superman' ? .16 * tk : 0)).addScaledVector(F, tr === 'superman' ? .30 * tk : 0).addScaledVector(R, -.05 * still), Td = v().subVectors(this.chestAt, this.hipAt).normalize().addScaledVector(U, (.15 * (1 - tk) * (b.stand > 0 ? 1 - .25 * b.stand : 1) + .10 * still) * (1 - .9 * (this.fp || 0)) + Math.sin(t * 1.9) * (.006 + .010 * still)).normalize(); this.lookX = lerp(this.lookX, clamp(b.steer * 1.6 + b.input.steer * .35 - (this.gaze || 0) * .9 + still * .55 * Math.sin(t * .55) * Math.sin(t * .23 + 1), -1.05, 1.05), soft(6));
     const ref = v().crossVectors(Td, R).addScaledVector(R, this.lookX * .22).normalize(), pel = v().lerpVectors(U, Td, .62).normalize();
     const vh = b.vel.clone().normalize(), hf = F.clone().multiplyScalar(.8).addScaledVector(R, this.lookX * .7); hf.y = lerp(hf.y, b.grounded ? F.y * .6 - .06 : clamp(vh.y * .9, -.8, .2), .7); hf.normalize(); const acc = clamp((b.wheels[0].vx + b.wheels[1].vx) * .05, -.25, .5); this.nod = lerp(this.nod, acc, 1 - Math.exp(-dt * 14));
@@ -199,15 +221,6 @@ export class RiderView {
       if (out > .01 && k * bank > 0) { an.lerp(W(v(k * .40, .37, -.40)), out * .9); foot.lerp(F.clone().addScaledVector(U, .22).addScaledVector(R, k * .2), out); lp.lerp(F.clone().multiplyScalar(.7).addScaledVector(R, k * .55).addScaledVector(U, .5), out); }
       this.leg(s, an, lp, foot, U);
     }
-  }
-  // ---- on the board: side-on, knees bent, front arm leading, back arm out for balance ----
-  surf(b, O, dt) {
-    const q = b.q, F = v(0, 0, -1).applyQuaternion(q), R = v(1, 0, 0).applyQuaternion(q), U = v(0, 1, 0).applyQuaternion(q), W = p => p.clone().sub(COM).applyQuaternion(q).add(b.p).sub(O), t = SU.uT.value, lean = this.lean = lerp(this.lean || 0, clamp(b.roll, -1, 1), 1 - Math.exp(-dt * 8)), tk = b.trickT * b.trickT * (3 - 2 * b.trickT), air = b.grounded ? 0 : clamp(b.air * 2.5, 0, 1), bob = Math.sin(t * 5.3) * .02;
-    const hip = this.hipAt.clone().sub(O).addScaledVector(U, bob - Math.abs(lean) * .10 - air * .08).addScaledVector(R, -.05), Td = v().subVectors(this.chestAt, this.hipAt).normalize().addScaledVector(R, .24 + Math.abs(lean) * .16).normalize(), ref = v().copy(R).multiplyScalar(.80).addScaledVector(F, .62); ref.addScaledVector(Td, -ref.dot(Td)).normalize(); const hf = F.clone().addScaledVector(R, .20 + b.steerIn * .35).addScaledVector(U, -.08).normalize();
-    this.torso(hip, v().lerpVectors(U, Td, .6).normalize(), Td, ref, v(0, .8, 0).addScaledVector(Td, .6).addScaledVector(F, .06).normalize(), hf);
-    for (const s of ['L', 'R']) { const f = s === 'L', k = f ? 1 : -1, sh = this.wp[s + '_UpperArm'].clone(), w = Math.sin(t * 3.1 + (f ? 0 : 2)) * .04, down = f ? clamp(-lean, 0, 1) : clamp(lean, 0, 1); let wr = sh.clone().addScaledVector(F, f ? .44 : -.36).addScaledVector(R, f ? .06 : .20).addScaledVector(U, (f ? .02 : .10) + w + air * .22 - down * .38); if (!f && tk > .01) wr.lerp(W(v(.30, .16, .10)), tk); if (f && tk > .01) wr.lerp(sh.clone().addScaledVector(U, .46).addScaledVector(F, .22), tk);
-      this.arm(s, wr, U.clone().multiplyScalar(-.7).addScaledVector(R, -.5), v().subVectors(wr, sh).normalize().addScaledVector(U, .15).normalize(), f ? U.clone().addScaledVector(R, .4) : U);
-      this.leg(s, W(v(-.075, .205 + (f ? .02 : 0), f ? -.44 : .43)), R.clone().multiplyScalar(.95).addScaledVector(F, k * .42).addScaledVector(U, .25), R.clone().addScaledVector(F, f ? .42 : -.06).addScaledVector(U, -.12), U); }
   }
   // ---- in the buggy: strapped into the seat, hands on the wheel ----
   drive(b, O, dt) {
@@ -228,8 +241,8 @@ export class RiderView {
     const bx = this.me ? 0 : ss(0, 1, b.free.box || 0) * (1 - ss(0, 1, b.free.dk || 0)), lean = clamp((b.free.bank || 0) * -1.4, -1, 1);
     const q = this.me || b.q, F = v(0, 0, -1).applyQuaternion(q), R = v(1, 0, 0).applyQuaternion(q), U = v(0, 1, 0).applyQuaternion(q), t = SU.uT.value, w = b.free.wild ?? .5, dk = this.me ? 0 : ss(0, 1, b.free.dk || 0), B1 = v().copy(F).negate(), hip = b.p.clone().sub(O).addScaledVector(U, -.12), T1 = v().copy(U).addScaledVector(F, (.20 + .04 * Math.sin(t * .8)) * (1 - 1.3 * dk)) .addScaledVector(R, .05 * Math.sin(t * .6)).lerp(v().copy(U).addScaledVector(B1, .24), bx).normalize(), ref = v().copy(F).addScaledVector(T1, -F.dot(T1)).normalize();
     this.torso(hip, v().copy(U).addScaledVector(F, -.12).normalize(), T1, ref, v().copy(U).addScaledVector(F, -.10 - .25 * bx).normalize(), v().copy(F).addScaledVector(R, .22 * Math.sin(t * .5) * (1 - dk)).lerp(v().copy(U).addScaledVector(F, .28).addScaledVector(R, .4 * lean), bx).lerp(v().copy(U).addScaledVector(F, -.08), dk).normalize());
-    for (const s of ['L', 'R']) { const k = s === 'L' ? -1 : 1, a = t * (.55 + .5 * w) + (k > 0 ? 1.7 : 0), sh = this.wp[s + '_UpperArm'], y = .06 + .05 * Math.sin(a) * (.5 + w), wr = sh.clone().addScaledVector(R, k * .43).addScaledVector(U, y).addScaledVector(F, .17 + .05 * Math.cos(a)), eb = v().copy(F).multiplyScalar(-.6).addScaledVector(U, -.6); if (bx > 0) this.boxArm(sh, U, R, B1, k, wr, eb, bx, .014 * Math.sin(19 * t + 2.4 * k) + .018 * Math.sin(3.1 * t + k), lean); if (dk > 0) this.dartArm(sh, U, R, B1, k, wr, eb, dk, .02 * Math.sin(a * 2.2)); if (this.me) wr.copy(sh).addScaledVector(R, k * (.17 + .05 * Math.sin(a * .5))).addScaledVector(U, -.02 + .10 * Math.sin(a * .7) * (.5 + w)).addScaledVector(F, .47 + .06 * Math.cos(a * .6)); this.arm(s, wr, eb, v().subVectors(wr, sh).normalize().addScaledVector(U, .3 * (1 - dk)).normalize(), F);
-      const l = t * (.5 + .5 * w) + (k > 0 ? 3.1 : 0), an = hip.clone().addScaledVector(U, -.79 + .02 * Math.sin(l)).addScaledVector(R, k * (.19 + .04 * w)).addScaledVector(F, -.16 + .07 * Math.sin(l)); if (bx > 0) this.boxLeg(hip, U, R, B1, k, an, bx, .012 * Math.sin(17 * t - k) + .02 * Math.sin(2.7 * t + k), lean); if (dk > 0) this.dartLeg(hip, U, R, B1, k, an, dk, .01 * Math.sin(l * 2)); this.leg(s, an, v().copy(F).addScaledVector(R, k * .5 * (1 - .8 * dk)), v().copy(U).multiplyScalar(-.75 - .25 * dk).addScaledVector(F, .35 - .25 * dk), v().copy(F).addScaledVector(U, .3)); }
+    for (const s of ['L', 'R']) { const k = s === 'L' ? -1 : 1, a = t * (.55 + .5 * w) + (k > 0 ? 1.7 : 0), sh = this.wp[s + '_UpperArm'], y = .06 + .05 * Math.sin(a) * (.5 + w), wr = sh.clone().addScaledVector(R, k * .43).addScaledVector(U, y).addScaledVector(F, .17 + .05 * Math.cos(a)), eb = v().copy(F).multiplyScalar(-.6).addScaledVector(U, -.6); if (bx > 0) this.boxArm(sh, U, R, B1, k, wr, eb, bx, .014 * Math.sin(19 * t + 2.4 * k) + .018 * Math.sin(3.1 * t + k), lean); if (dk > 0) this.dartArm(sh, U, R, B1, k, wr, eb, dk, .02 * Math.sin(a * 2.2)); if (this.me) wr.copy(sh).addScaledVector(R, k * (.17 + .05 * Math.sin(a * .5))).addScaledVector(U, -.02 + .10 * Math.sin(a * .7) * (.5 + w)).addScaledVector(F, .47 + .06 * Math.cos(a * .6)); if (this.me) this.arm(s, wr, eb, v().subVectors(wr, sh).normalize().addScaledVector(U, .3 * (1 - dk)).normalize(), F); else { limb.frame(T1, ref); limb.arm(this, s, wr, { turn: lerp(lerp(.35 + .2 * Math.sin(a * .8), .85, bx), .25, dk), bend: .14 + .16 * Math.sin(a - 1.1) * w * (1 - bx) * (1 - dk), out: .1 * bx }); }
+      const l = t * (.5 + .5 * w) + (k > 0 ? 3.1 : 0), an = hip.clone().addScaledVector(U, -.79 + .02 * Math.sin(l)).addScaledVector(R, k * (.19 + .04 * w)).addScaledVector(F, -.16 + .07 * Math.sin(l)); if (bx > 0) this.boxLeg(hip, U, R, B1, k, an, bx, .012 * Math.sin(17 * t - k) + .02 * Math.sin(2.7 * t + k), lean); if (dk > 0) this.dartLeg(hip, U, R, B1, k, an, dk, .01 * Math.sin(l * 2)); this.leg(s, an, v().copy(F).addScaledVector(R, k * .5 * (1 - .8 * dk)), v().copy(U).multiplyScalar(-.75 - .25 * dk).addScaledVector(F, .35 - .25 * dk), v().copy(F).addScaledVector(U, .3)); if (!this.me) { limb.frame(U, F); limb.leg(this, s, an, { point: lerp(.66 + .12 * Math.sin(l + 1), 1, dk), out: .12 * bx }); } }
   }
   // ---- landed out of the sky: a fist, a knee and a foot in the ground, the other arm swung up behind; then up on one knee, and
   // standing. Measured from the point on the ground below the rider: forward, up, sideways. Three poses in a row ----
@@ -331,10 +344,20 @@ export class RiderView {
       this.loose=rest;
     }
   }
+  // how much of his armour he wears, 0: only his sleeping clothes, 1: everything (story, the fall out of the dream)
+  wear(k) {
+    // The same entry point is also called with the wingsuit pack.
+    if (k?.isObject3D) { const D = k;  const w = this.wp, up = v().subVectors(w.Neck, w.Pelvis).normalize(), x = v().subVectors(w.R_UpperArm, w.L_UpperArm); x.addScaledVector(up, -x.dot(up)).normalize(); const z = up.clone().negate(), y = v().crossVectors(z, x); D.quaternion.setFromRotationMatrix(m4.makeBasis(x, y, z)); D.position.copy(w.Neck).addScaledVector(up, -.20).addScaledVector(y, .13);  return; }
+    this.worn = clamp(k, 0, 1);
+    this.gear.dressDream(this, this.worn);
+    this.showHead(this.worn>0&&this.worn<.85);
+  }
+  // asleep in his bed (story.js)
+  bed(b, O) { sleep(this, b, O, SU.uT.value); }
   // ---- on foot: walk, run, jump, or stand and breathe. The feet follow the ground they are over ----
   foot(b, O, dt) {
     const M = this.moves, w = b.free, B = this.B, air = w.airK || 0, sp = Math.abs(w.sp), back = w.sp < 0, F = v(-Math.sin(w.yaw), 0, -Math.cos(w.yaw)), R = v(Math.cos(w.yaw), 0, -Math.sin(w.yaw)), U = v(0, 1, 0), G = b.p.clone().sub(O).addScaledVector(U, -.55), go = clamp(sp / 1.4, 0, 1), run = ss(2.4, 6, sp);
-    const q = M.pose(sp, w.ph / 6.28318, SU.uT.value, air), face = new T.Quaternion().setFromAxisAngle(U, w.yaw + (w.whirl || 0) + Math.PI), tip = new T.Quaternion().setFromAxisAngle(R, -(w.push * .09 + (back ? -.05 : 0))).premultiply(new T.Quaternion().setFromAxisAngle(F, w.turn * lerp(.03, .15, run) * go));
+    const q = M.pose(sp, w.ph / 6.28318, SU.uT.value, air), face = new T.Quaternion().setFromAxisAngle(U, w.yaw + (w.whirl || 0) + Math.PI), tip = new T.Quaternion().setFromAxisAngle(R, -(w.push * .09 + (back ? -.05 : 0) + .24 * ss(10, 25, sp) * (1 - .6 * air))).premultiply(new T.Quaternion().setFromAxisAngle(F, w.turn * lerp(.03, .15, run) * go));
     // how the ground lies under each foot, compared with the ground under the middle
     const gy = P => clamp(land(P.x + O.x, P.z + O.z, b.p.y) - O.y - G.y, -.45, .45) * (1 - air), hip = M.pos.clone().multiplyScalar(this.build.hip); hip.applyQuaternion(face);
     // head and shoulders turn to what you look at
@@ -347,13 +370,14 @@ export class RiderView {
       const on = (1 - ss(.02, .14, up)) * (1 - air), d = .12, n = v(land(want.x + O.x - d, want.z + O.z, b.p.y) - land(want.x + O.x + d, want.z + O.z, b.p.y), 2 * d, land(want.x + O.x, want.z + O.z - d, b.p.y) - land(want.x + O.x, want.z + O.z + d, b.p.y)).normalize(), tilt = new T.Quaternion().setFromUnitVectors(U, n), lie = new T.Quaternion().slerp(tilt, on);
       // the ball of a foot that carries weight stays where it was put down while the heel lifts off. In the air again, the foot swings back into the recorded step
       { const L = (this.foots ||= {})[s] ||= { off: v(), at: v(), on: false, x: null }, T0 = this.wp[s + '_Toe0'], X = v().subVectors(T0, an).applyQuaternion(lie).add(want), hi = T0.y - G.y - w.drop, x = v().subVectors(T0, G).dot(F) * (back ? -1 : 1), push = L.x === null ? 0 : (L.x - x) / Math.max(dt, .002), hold = air < .05 && hi < (L.on ? .075 : .045) && (sp < .25 || push > sp * (L.on ? .30 : .42)); L.x = x; X.add(O);
-        if (hold && !L.on) { L.at.copy(X).add(L.off); L.on = true; } if (L.on) { L.off.subVectors(L.at, X).setY(0); if (!hold || L.off.length() > .30 + .03 * sp) L.on = false; } if (!L.on) L.off.multiplyScalar(Math.exp(-dt * 12)); if (this.pin !== false) want.add(L.off); }
+        if (hold && !L.on) { L.at.copy(X).add(L.off); L.on = true; } if (L.on) { L.off.subVectors(L.at, X).setY(0); if (!hold || L.off.length() > .30 + .03 * sp) L.on = false; if (L.off.lengthSq() > 2) L.off.set(0, 0, 0); }          // put into another place: no leg reaches back for the old one
+         if (!L.on) L.off.multiplyScalar(Math.exp(-dt * 12)); if (this.pin !== false) want.add(L.off); }
       const r = ik(this.wp[s + '_Thigh'], want, this.len[s][2], this.len[s][3], pole.normalize()); this.set(s + '_Thigh', v().subVectors(r.mid, this.wp[s + '_Thigh']), r.pole); this.wp[s + '_Calf'] = r.mid; this.set(s + '_Calf', v().subVectors(r.end, r.mid), r.pole); this.wp[s + '_Foot'] = r.end;
       const qf = lie.clone().multiply(foot);
       this.wq[s + '_Foot'] = qf; B[s + '_Foot'].quaternion.copy(this.wq[s + '_Calf'].clone().invert().multiply(qf)); if (B[s + '_Toe0']) { this.at(s + '_Toe0'); this.wq[s + '_Toe0'] = new T.Quaternion().slerp(tilt, on).multiply(toe); B[s + '_Toe0'].quaternion.copy(qf.clone().invert().multiply(this.wq[s + '_Toe0'])); }
       this.J['kn' + s] = r.mid; this.J['an' + s] = r.end; this.J['el' + s] = this.wp[s + '_Forearm']; this.J['ha' + s] = this.wp[s + '_Hand'];
     }
-    w.drop += w.low || 0; if (w.act) { const S0 = this.gear.sword; if (S0 && this.gear.out) { S0.matrix.copy(this.gear.home); S0.matrixWorldNeedsUpdate = true; } this.gear.out = false; this.blade = null; if (w.act.u < 1) swing(this, w, O, w.act, (x, z) => land(x + O.x, z + O.z, b.p.y) - O.y, SIZE); } else stance(this, w, b, O);
+    w.drop += w.low || 0; if (w.act) { const S0 = this.gear.sword; if (S0 && this.gear.out) { S0.matrix.copy(this.gear.home); S0.matrixWorldNeedsUpdate = true; } this.gear.out = false; this.blade = null; if (w.act.u < 1) swing(this, w, O, w.act, (x, z) => land(x + O.x, z + O.z, b.p.y) - O.y, SIZE); } else { soar(this, w, b, O, dt); stance(this, w, b, O); }
   }
   // hands hold a grip on a machine and hang loose on foot. gr, gl: the right or left one is closed round a hilt or a bow
   hands(k, gr = 0, gl = 0) { const g0 = this.grips ||= [0, 0]; if (!this.moves || Math.abs(k - (this.loose || 0)) < .002 && Math.abs(gr - g0[0]) < .002 && Math.abs(gl - g0[1]) < .002) return; this.loose = k; g0[0] = gr; g0[1] = gl; this.moves.fingers.forEach((n, i) => { const b = this.B[n]; if (!b) return; this.fist ||= {}; this.fist[n] ||= b.quaternion.clone(); b.quaternion.copy(this.fist[n]).slerp(this.moves.ease[i], k * (1 - (n[0] === 'R' ? gr : gl))); }); }

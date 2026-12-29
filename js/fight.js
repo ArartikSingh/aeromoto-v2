@@ -1,16 +1,20 @@
 // Blade and bow, on foot. The moves themselves are lists of poses (stance.js); here is when they start, whom they hit, how he steps
 // into them, the white arc a blade leaves, the arrows, and the five hearts.
 import * as T from '../vendor/three.module.min.js';
-import { patch, keepAlpha, LITE } from './shared.js';
-import { height } from './terrain.js';
+import { U, patch, keepAlpha, LITE } from './shared.js';
+import { Surge } from './surge.js';
+import { height as ground, stage } from './terrain.js';
+const height = (x, z) => stage.on ? stage.on.y : ground(x, z);
 import { MOVES, moment } from './stance.js';
 import { blend } from './deeds.js';
 import { Arms, SIZE } from './arms.js';
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, k) => a + (b - a) * k, ss = (a, b, x) => { x = cl((x - a) / (b - a)); return x * x * (3 - 2 * x); }, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), R1 = Math.random, D2 = Math.PI / 180, UP = v(0, 1, 0), pick = L => L[R1() * L.length | 0];
 const HP = 5, SPEED = 78, DROP = 5.5, NA = 40, ARC = 44, FIRE = [0xfff2a0, 0xffc21a, 0xff6a10, 0xd42a08, 0x3a1430];
+const SUPER = 55;           // metres a second in the super sprint: half of what the bike does
 export class Fight {
   constructor(near, h) {
     this.h = h; this.hp = HP; this.t = 0; this.m = null; this.q = null; this.arms = { k: 0, key: null, two: 0, sword: 0, bow: 0, draw: 0, pull: 0, after: 0, hip: 0, aim: v(0, 0, -1), s: 1, bl: 0, bt: 0 }; this.key = new Array(9).fill(0); this.idle = 99; this.held = false; this.drawn = 0; this.aimK = 0; this.safe = 0; this.combo = 0; this.comboT = 0; this.fell = 0; this.arrows = []; this.seg = []; this.pose = new Float32Array(57); this.calm = new Float32Array(57); this.way = 0; this.heat = 0; this.sky = []; this.mv = { x: 0, z: 0, yaw: 0, sp: 0, k: 20 };
+    this.surged = new Surge(near); this.foot = v(); this.way1 = v(); this.fast = 0;
     // the arc of the blade: a white crescent, thick where it is new
     { const g = new T.BufferGeometry(), I = []; g.setAttribute('position', new T.BufferAttribute(new Float32Array(ARC * 6), 3).setUsage(T.DynamicDrawUsage)); g.setAttribute('aE', new T.BufferAttribute(new Float32Array(ARC * 4), 2).setUsage(T.DynamicDrawUsage)); for (let i = 0; i < ARC - 1; i++) { const a = i * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } g.setIndex(I);
       this.arc = new T.Mesh(g, new T.ShaderMaterial({ ...keepAlpha, side: T.DoubleSide, depthWrite: false, uniforms: { uK: { value: v(1, 1, 1) } }, vertexShader: 'attribute vec2 aE; varying vec2 e; void main(){ e=aE; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 e; uniform vec3 uK; void main(){ float a=clamp(e.x,0.,1.),in_=mix(.18,1.,pow(a,.55)),w=fwidth(e.y)*1.2+.01; float k=smoothstep(in_-w,in_+w,e.y); vec3 c=mix(uK*.80,vec3(1.35),smoothstep(in_,1.,e.y)); float hot=smoothstep(.0,.35,a); gl_FragColor=vec4(c,k*(1.-a*a)*mix(.96,.7,hot)); if(gl_FragColor.a<.01) discard; }' })); this.arc.frustumCulled = false; this.arc.visible = false; this.arc.renderOrder = 6; this.arc.layers.set(1); near.add(this.arc); }
@@ -25,7 +29,7 @@ export class Fight {
   get on() { return !!this.w; }
   start(n, yaw) {
     const M = MOVES[n], b = this.h.bike, w = this.w, W = this.h.wilds(); this.m = { ...M, n, t: 0, i: 0, yaw, dir: yaw, len: M.step, was: { ...this.arms }, k0: this.arms.k }; this.from = this.key.slice(); this.old = this.pose.slice(); this.way = 0; this.idle = 0; this.stop = 0; if (M.clip && this.deeds) { this.m.lead = Math.max(0, this.deeds.play(M.clip, M.go[1], this.calm)[1] * this.leg); this.m.all = M.step; }
-    if (M.hit && M.step) { const f = W?.aim?.(b.p, yaw, M.far ? 9 : 4.6, n === 'spin' ? 3.2 : 1.7, 1.3); if (f) { this.m.yaw = this.m.dir = Math.atan2(-(f.x - b.p.x), -(f.z - b.p.z)); this.m.len = cl(f.d - (f.e.nest === undefined ? 1.15 : 2.1), M.far ? 1.2 : -.1, M.step * (M.far ? 1.6 : 1.7)); } }
+    if (M.hit && M.step) { const f = W?.aim?.(b.p, yaw, (M.far ? 9 : 4.6) * (this.quick ? 1.6 : 1), n === 'spin' ? 3.2 : 1.7, 1.3); if (f) { this.m.yaw = this.m.dir = Math.atan2(-(f.x - b.p.x), -(f.z - b.p.z)); this.m.len = cl(f.d - (f.e.nest === undefined ? 1.15 : 2.1), M.far ? 1.2 : -.1, M.step * (M.far ? 1.6 : 1.7) * (this.quick ? 2.4 : 1)); } }
     if (M.snd) this.h.snd.play(M.snd[0], M.snd[1], M.snd[2], Math.max(0, (M.cut[0] ?? .1) - .13)); if (n === 'draw' || M.out && !this.arms.sword) this.h.snd.play('unsheath', .45, 1.35); this.seg.length = 0; w.arms = this.arms;
   }
   get leg() { const L = this.h.rider()?.len?.L; return L ? L[2] + L[3] : .9; }
@@ -33,25 +37,42 @@ export class Fight {
     const w = this.w, I = this.h.bike.input, q = this.q, air = w.jump && w.airK > .3, sx = I.fx || 0, sy = I.fy || 0, on = Math.hypot(sx, sy) > .3, want = w.fp ? w.yaw : on ? w.cy - Math.atan2(sx, sy) : this.w.lt < 1.2 ? w.cy : w.yaw; this.q = null; if (this.comboT <= 0) this.chain = 0;
     if (q === 'duck') { const d = w.fp ? w.yaw - Math.atan2(sx, sy) : on ? want : w.yaw + Math.PI, roll = !w.fp && on; this.start(roll ? 'duck' : 'hop', w.yaw); this.m.dir = d; if (roll || Math.abs(wrap(d - w.yaw)) < 2) this.m.yaw = d; this.safe = roll ? .52 : .40; this.held = false; this.h.snd.play('cloth', .5, 1.25); return; }
     if (air) return this.start('fall', want); const out = this.arms.sword > .5;
-    if (q === 'light') { if (w.sp > 4.6) { this.chain = 1; return this.start('dash', w.yaw); } const L = out ? ['l1', 'l2', 'l3'] : ['draw', 'l2', 'l3']; let i = (this.chain || 0) % 3; this.start(i === 0 && out && this.chain ? 'l1' : L[i], want); this.chain = (this.chain || 0) + 1; }
+    if (q === 'light') { if (w.sp > (this.quick ? 7.5 : 4.6)) { this.chain = 1; return this.start('dash', w.yaw); } const L = out ? ['l1', 'l2', 'l3'] : ['draw', 'l2', 'l3']; let i = (this.chain || 0) % 3; this.start(i === 0 && out && this.chain ? 'l1' : L[i], want); this.chain = (this.chain || 0) + 1; }
     else { const c = this.chain || 0; this.start(c >= 1 ? 'lift' : 'spin', want); this.chain = 0; }
     this.last = this.m.n; this.comboT = 1.1;
+  }
+  // the sprint button. Held he sprints. Two quick taps are a dash; keep the second one down: super sprint, out in the open. The jump button held with it: one great leap after the other
+  surge(w, b, dt) {
+    const I = b.input, go = !!I.boost, h = this.h, H = h.wilds()?.here, top = H && H.d < H.c.R ? 26 : SUPER; if (go && !this.go0) { const twice = this.t - (this.tapT ?? -9) < .42; this.tapT = twice ? -9 : this.t; this.arm = twice ? .19 : 0; if (twice) this.zip(w, b); } this.go0 = go; if (!go) this.arm = 0; else if (this.arm > 0 && (this.arm -= dt) <= 0 && !this.quick && !this.quiet && !w.act) this.sup = true;
+    // on the phone the thumb has to leave the sprint button for the jump button: there he keeps going for as long as the stick is pushed
+    const C = document.body.classList, thumb = !go && this.sup && C.contains('touch') && !C.contains('pad') && Math.hypot(I.fx || 0, I.fy || 0) > .3; if (thumb) I.boost = true;
+    if (!go && !thumb || this.quick || this.quiet || this.held || w.act || this.m && !this.m.zip) this.sup = false; const on = this.sup && Math.hypot(I.fx || 0, I.fy || 0) > .3, was = w.super; w.super = on ? top : 0;
+    if (on && !was) { h.snd.play('whoosh', .9, .8); h.snd.play('jet', .35, 1.5); h.kick(.8); h.shake(.25); h.impact?.(.6); }
+    if (w.jump !== this.up0) { this.up0 = w.jump; if (w.big) { if (w.jump && w.jt < .1) { this.foot.copy(b.p); this.foot.y -= .5; this.surged.crown(this.foot, 1.15); h.snd.play('whoosh', .8, 1.2); h.kick(.45); } else if (!w.jump) { this.foot.copy(b.p); this.foot.y -= .5; this.surged.crown(this.foot, Math.min(1.7, .8 + (w.lp?.fell || 0) * .02)); h.snd.play('land', .5, 1.15); h.shake(.22); } } }
+    if (w.kicked) { this.foot.copy(b.p); this.foot.y -= .5; this.surged.crown(this.foot, .9 + .5 * w.kicked); h.snd.play('jet', .4, 1.3); h.snd.play('whoosh', .9, .9); h.kick(.8); w.kicked = 0; }          // a ramp has thrown him
+    this.fast = w.super && !w.jump ? ss(13, 24, Math.abs(w.sp)) : 0;
+  }
+  zip(w, b) {
+    if (this.zipT > 0 || this.quiet || w.act || this.m?.n === 'knee' || w.jump && this.flew) return; const I = b.input, sx = I.fx || 0, sy = I.fy || 0, on = Math.hypot(sx, sy) > .3, d = w.fp ? w.yaw - Math.atan2(sx, sy) : on ? w.cy - Math.atan2(sx, sy) : w.yaw, h = this.h, p = v(b.p.x, b.p.y - .5, b.p.z);
+    this.start('zip', w.yaw); this.m.dir = d; if (!w.fp) this.m.yaw = d; this.safe = Math.max(this.safe, .32); this.zipT = .55; this.flew = !!w.jump; this.q = null; h.snd.play('cloth', .6, 1.4); h.kick(.22);
   }
   // before the body moves
   step(dt) {
     const h = this.h, b = h.bike, w = b.free?.kind === 'foot' ? b.free : null, A = this.arms; this.t += dt; if (w !== this.w) { this.w = w; this.m = null; this.q = null; this.held = false; this.aimK = this.drawn = 0; Object.assign(A, { k: 0, two: 0, sword: 0, bow: 0, pull: 0, draw: 0, after: 0, hip: 0, bl: 0, bt: 0 }); this.heat = 0; if (w) { w.arms = A; w.tw = w.tp = w.low = 0; } }
     this.hurtT = Math.max(0, (this.hurtT || 0) - dt); this.safe = Math.max(0, this.safe - dt); if (this.comboT > 0) this.comboT -= dt; if (this.hp < HP && this.hurtT <= 0) this.hp = Math.min(HP, this.hp + dt / 4.5); if (!w) { this.hp = HP; return; }
+    // sprint, freshly pressed: a dash. Kept pressed he runs on out of it
+    this.zipT = Math.max(0, (this.zipT || 0) - dt); if (!w.jump) this.flew = false; this.surge(w, b, dt);
     this.idle += dt; if (this.q && (this.qt -= dt) < 0) this.q = null; const m = this.m, st = this.stop > 0 ? .06 : 1; this.stop = Math.max(0, (this.stop || 0) - dt); const V = this.mv; w.mv = null; A.s = 1.06;
     // ready for the next one?
     if (this.q && !this.held && (!m || m.t > m.cancel && !(m.n === 'knee'))) this.next();
     const M = this.m; if (M) {
-      const t0 = M.t; M.t += dt * st; const t = M.t; if (M.n === 'fall') { if (!w.jump || M.t > 3.5) { this.start('slam', w.yaw); return this.step(0); } if (w.vy < 1) w.vy -= 26 * dt; } else if (w.jump && M.n === 'slam') M.t = Math.max(M.t, .3);
-      const D = this.deeds, air = 1 - (M.n === 'fall' ? 1 : w.airK || 0); if (M.clip && D) {
+      const qk = this.quick || 1, t0 = M.t; M.t += dt * st * (M.zip ? 1 : qk); const t = M.t; if (M.zip && w.jump && t < .22) w.vy = Math.max(w.vy, .2); if (M.n === 'fall') { if (!w.jump || M.t > 3.5) { this.start('slam', w.yaw); return this.step(0); } if (w.vy < 1) w.vy -= 26 * dt; } else if (w.jump && M.n === 'slam') M.t = Math.max(M.t, .3);
+      const D = this.deeds, air = M.zip ? 1 : 1 - (M.n === 'fall' ? 1 : w.airK || 0); if (M.clip && D) {
         // the whole body follows the recording; it also says how far he gets with it, the rest is made up by a push
         D.play(M.clip, t, this.pose); const way = this.pose[1] * this.leg, vs = dt > 0 ? cl((way - this.way) / dt, -14, 16) : 0, back = M.step < 0, k = back ? 0 : M.lead > .05 ? cl(M.len / M.lead) : 0, [g0, g1] = M.go, more = back ? M.len : M.len - M.lead * k, push = t > g0 && t < g1 ? more / (g1 - g0) * 1.5 * (1 - ((t - g0) / (g1 - g0) * 2 - 1) ** 2) : 0; this.way = way;
         const e = ss(M.T - .24, M.T, t), out = A.sword > .5, up = ss(0, .07, t); if (M.was.bt > .15) blend(this.old, this.pose, ss(0, M.roll ? .07 : .06, t), this.pose); if (e > 0 && out) blend(this.pose, D.at('guard', this.t, this.calm, true), e, this.pose); A.body = this.pose; const fade = out ? 1 : 1 - e; A.bl = Math.max(M.was.bl * (1 - up), up) * fade * air; A.bt = Math.max(M.was.bt * (1 - up), up) * fade; A.k *= Math.exp(-dt * 26); A.two *= Math.exp(-dt * 20); if (!M.roll && M.n !== 'ouch') A.sword = 1;
         const q = 1 - Math.exp(-dt * 20); w.tw = lerp(w.tw || 0, 0, q); w.tp = lerp(w.tp || 0, 0, q); w.low = lerp(w.low || 0, 0, q); w.whirl = M.whirl ? 6.28318 * ss(M.whirl[0], M.whirl[1], t) : 0;
-        if (!(t > M.cancel) || !this.wants(w, b)) { const sp = vs * (back ? 0 : t < g1 ? k : 1) + push; V.x = -Math.sin(M.dir) * sp; V.z = -Math.cos(M.dir) * sp; V.yaw = M.yaw; V.sp = 0; V.k = M.roll ? 30 : 24; w.mv = V; } else if (t > M.cancel + .02) { this.m = null; w.whirl = 0; }
+        if (!(t > M.cancel) || !this.wants(w, b)) { const sp = vs * (back ? 0 : t < g1 ? k : 1) + push * (M.zip ? 1 : qk); V.x = -Math.sin(M.dir) * sp; V.z = -Math.cos(M.dir) * sp; V.yaw = M.yaw; V.sp = M.zip && this.wants(w, b) ? (w.pace?.fast || 9.5) * .9 : 0; V.k = M.zip ? 45 : M.roll ? 30 : 24; w.mv = V; } else if (t > M.cancel + .02) { this.m = null; w.whirl = 0; }
       } else {
       A.bl = Math.max(0, A.bl - dt * 7) ; A.bt = Math.max(0, A.bt - dt * 14); if (/draw|sheath/.test(M.n) && D && w.sp < 1.5) { blend(this.pose, D.at('guard', this.t, this.calm, true), 1 - Math.exp(-dt * 14), this.pose); A.body = this.pose; A.bl = Math.min(1, A.bl + dt * (M.n === 'draw' ? 16 : 7)) * air * (M.n === 'sheath' ? 1 - ss(.35, .6, t) : 1); }
       moment(M.k, t, this.key); if (w.fp && !M.soft) { this.key[2] += .17; this.key[1] += .07; } const inn = M.soft ? 0 : ss(0, M.n === 'draw' ? .07 : .09, t), end = M.n === 'fall' ? 1 : 1 - ss(M.T - .22, M.T, t); A.key = this.key; A.k = M.soft ? A.k * Math.exp(-dt * 14) : Math.max(M.k0 * (1 - inn), inn) * (this.q ? 1 : end); if (M.k0 > .3 && t < .10) for (let j = 0; j < 9; j++) this.key[j] = lerp(this.from[j], this.key[j], ss(0, .10, t));
@@ -61,7 +82,7 @@ export class Fight {
       }
       while (M.i < M.cut.length && t >= M.cut[M.i]) { this.bite(M); M.i++; } if (t0 < .02 && M.n === 'slam') this.slam();
       if (t >= M.T && this.m === M) { this.m = null; A.k = 0; w.whirl = 0; if (M.back) A.sword = 0; }
-    } else { A.k *= Math.exp(-dt * 12); A.two *= Math.exp(-dt * 14); const e = 1 - Math.exp(-dt * 10); w.tw = lerp(w.tw || 0, 0, e); w.tp = lerp(w.tp || 0, 0, e); w.low = lerp(w.low || 0, 0, e); w.whirl = 0; if (A.sword > .5 && this.idle > 5 && !this.near(16) && w.sp < 3) { this.start('sheath', w.yaw); this.h.snd.play('unsheath', .25, 1.7); } }
+    } else { A.k *= Math.exp(-dt * 12); A.two *= Math.exp(-dt * 14); const e = 1 - Math.exp(-dt * 10); w.tw = lerp(w.tw || 0, 0, e); w.tp = lerp(w.tp || 0, 0, e); w.low = lerp(w.low || 0, 0, e); w.whirl = 0; this.restT = Math.abs(w.sp) < .6 ? (this.restT || 0) + dt : 0; if (A.sword > .5 && this.idle > 5 && this.restT > 2.2 && !this.near(16)) { this.start('sheath', w.yaw); this.h.snd.play('unsheath', .25, 1.7); } }
     this.archer(dt, w, b, A); if (!this.m) this.ready(dt, w, A); this.rainStep(dt);
   }
   wants(w, b) { const I = b.input; return Math.hypot(I.fx || 0, I.fy || 0) > .3; }
@@ -178,10 +199,10 @@ export class Fight {
 
   // ---- after the body has moved ----
   draw(dt, org) {
-    const r = this.h.rider(), A = this.arms, w = this.w, M = this.m; if (dt) this.arrowStep(dt);
+    const r = this.h.rider(), A = this.arms, w = this.w, M = this.m; if (dt) this.arrowStep(dt); { const S1 = this.surged, B1 = this.h.bike, go = w ? (w.jump && w.big ? 0 : this.fast || 0) : 0, up = w?.jump && w.big ? 1 : 0; this.way1.set(w ? -Math.sin(w.yaw) : 0, 0, w ? -Math.cos(w.yaw) : 1); S1.update(dt, org, this.h.cam?.().position || U.uCam.value, B1.p, this.way1, go, up); }
     // the arc: tip and guard of the blade, a smooth curve laid through them
-    if (w && M?.trail && r?.blade && M.t > M.trail[0] && M.t < M.trail[1] + .02) this.seg.push({ a: r.blade.a.clone(), b: r.blade.b.clone(), t: 0 }); let n = 0; for (const s of this.seg) s.t += dt; while (this.seg.length && this.seg[0].t > .19) this.seg.shift(); const S = this.seg; this.arc.visible = S.length > 2;
-    if (this.arc.visible) { const P = this.arc.geometry.attributes.position, E = this.arc.geometry.attributes.aE, m = S.length - 1, cr = (a, b, c, d, t) => .5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t); for (let i = 0; i < ARC; i++) { const x = i / (ARC - 1) * m, j = Math.min(m - 1, x | 0), t = x - j, q = [S[Math.max(0, j - 1)], S[j], S[j + 1], S[Math.min(m, j + 2)]], g = k => ax => cr(q[0][k][ax], q[1][k][ax], q[2][k][ax], q[3][k][ax], t), a = g('a'), c = g('b'); P.setXYZ(i * 2, a('x') - org.x, a('y') - org.y, a('z') - org.z); P.setXYZ(i * 2 + 1, c('x') - org.x, c('y') - org.y, c('z') - org.z); const age = lerp(q[1].t, q[2].t, t) / .19, thin = Math.max(age, 1 - Math.min(1, (ARC - 1 - i) / 3 + .4)); E.setXY(i * 2, thin, 0); E.setXY(i * 2 + 1, thin, 1); } P.needsUpdate = E.needsUpdate = true; }
+    if (w && M?.trail && r?.blade && M.t > M.trail[0] && M.t < M.trail[1] + .02) this.seg.push({ a: r.blade.a.clone(), b: r.blade.b.clone(), t: 0 }); if (w && M?.zip && M.t < .25) { const p = this.h.bike.p; this.seg.push({ a: v(p.x, p.y + .02, p.z), b: v(p.x, p.y + .36, p.z), t: 0 }); } let n = 0; for (const s of this.seg) s.t += dt; while (this.seg.length && this.seg[0].t > .19) this.seg.shift(); const S = this.seg; this.arc.visible = S.length > 2;
+    if (this.arc.visible) { const P = this.arc.geometry.attributes.position, E = this.arc.geometry.attributes.aE, m = S.length - 1, cr = (a, b, c, d, t) => .5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t); for (let i = 0; i < ARC; i++) { const x = i / (ARC - 1) * m, j = Math.min(m - 1, x | 0), t = x - j, q = [S[Math.max(0, j - 1)], S[j], S[j + 1], S[Math.min(m, j + 2)]], g = k => ax => cr(q[0][k][ax], q[1][k][ax], q[2][k][ax], q[3][k][ax], t), a = g('a'), c = g('b'); P.setXYZ(i * 2, a('x') - org.x, a('y') - org.y, a('z') - org.z); P.setXYZ(i * 2 + 1, c('x') - org.x, c('y') - org.y, c('z') - org.z); const age = lerp(q[1].t, q[2].t, t) / .19, thin = Math.max(age, 1 - Math.min(1, (ARC - 1 - i) / 3 + .4), this.zipT > 0 ? 1 - i / (ARC - 1) : 0); E.setXY(i * 2, thin, 0); E.setXY(i * 2 + 1, thin, 1); } P.needsUpdate = E.needsUpdate = true; }
     // the bow, the arrow on it, and those on their way
     const q=A.bowAt,gun=this.gun;
     if(w&&q&&A.bow>.04){

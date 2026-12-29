@@ -75,7 +75,7 @@ export class Sound {
   drive(dt, s) {
     if (!this.on || (this.tick = (this.tick || 0) + dt) < .024) return; this.tick = 0; const G = this.g, F = this.f, T = this.o ||= {}, sl = .5 + .5 * s.slow, air = !s.ground, ride = !s.suit && !s.crash, L = s.load;
     /* engine: one note, carried by whichever recordings lie nearest to it. It drops on every gear change and screams on nitro. */
-    const car = s.kind === 'buggy', eng = ride && s.kind !== 'board'; let f = (car ? 17 + 62 * s.rpm : 19 + 96 * s.rpm ** 1.15) * (1 + (s.boost ? .20 : 0) + (air ? .05 * L : 0)); f *= sl;
+    const car = s.kind === 'buggy', eng = ride; let f = (car ? 17 + 62 * s.rpm : 19 + 96 * s.rpm ** 1.15) * (1 + (s.boost ? .20 : 0) + (air ? .05 * L : 0)); f *= sl;
     let e = eng ? (.15 + .27 * L + (s.boost ? .10 : 0)) * (s.inside ? 1.2 : 1) : 0, sum = 0; const w = {}; for (const n of ['eng1', 'eng2', 'eng3', 'eng4']) { const d = Math.abs(Math.log2(f / LOOP[n][1])); w[n] = Math.max(0, 1 - d / 1.05) ** 1.4; sum += w[n] * w[n]; }
     for (const n in w) { this.to(G[n].v.gain, e * w[n] / Math.sqrt(sum || 1), .035, T, n); if (G[n].s) this.to(G[n].s.playbackRate, cl(f / LOOP[n][1], .35, 2.6), .03, T, n + 'r'); }
     this.to(F.eng.frequency, (650 + 3600 * L * (.4 + .6 * s.rpm) + (s.boost ? 2600 : 0)) * sl, .06, T, 'fe');
@@ -86,10 +86,10 @@ export class Sound {
     const ri = s.rise || 0, wi = ri ? .02 + .86 * ri ** 1.7 : s.fall ? .34 * up(s.fall, 20, 110) : s.crash ? 0 : s.suit ? .20 + .42 * up(s.v, 30, 110) : air ? .34 * up(s.v, 38, 125) : .13 * up(s.v, 70, 130); const gw = s.crash ? .5 * (s.blow || 0) : s.blow || 0; this.to(G.wind.v.gain, Math.max(wi, .62 * gw), .22, T, 'wind'); this.to(G.rain.v.gain, .13 * (s.rain || 0) * (s.inside ? .25 : 1), .5, T, 'rain'); this.to(F.air.frequency, ri ? 240 * 26 ** ri : (380 + 1900 * Math.max(up(s.v, 30, 130), .45 * gw)) * sl, .2, T, 'fw'); if (G.wind.s) this.to(G.wind.s.playbackRate, ri ? .55 + 1.75 * ri * ri : (.85 + .5 * up(s.v, 30, 130)) * sl, .2, T, 'rw');
     this.to(G.gale.v.gain, ri ? 1.15 * up(ri, .12, 1) ** 1.3 : 0, ri ? .25 : .10, T, 'gale'); this.to(F.gale.frequency, 420 * 11 ** ri, .2, T, 'fga'); if (G.gale.s) this.to(G.gale.s.playbackRate, .62 + 2.3 * ri ** 2.2, .2, T, 'rga');
     this.to(G.flap.v.gain, s.suit ? .18 + .34 * up(s.v, 40, 110) : 0, .1, T, 'flap'); if (G.flap.s) this.to(G.flap.s.playbackRate, (.9 + .6 * up(s.v, 30, 110)) * sl, .15, T, 'rf');
-    /* tyres on dirt, sand or snow, or the board on water */
-    const on = s.ground && !s.suit, go = up(s.v, 3, 60), sk = cl(s.slip * 2.2); this.to(G.roll.v.gain, on && s.kind !== 'board' ? (s.crash ? .5 : 1) * go * (s.road ? .07 : s.inside ? .10 : .26 + .30 * sk + .10 * cl(s.rough / 6)) : 0, .05, T, 'roll');
+    /* tyres on dirt, sand or snow, or ski and floats on water */
+    const on = s.ground && !s.suit, go = up(s.v, 3, 60), sk = cl(s.slip * 2.2); this.to(G.roll.v.gain, on && s.kind !== 'aqua' ? (s.crash ? .5 : 1) * go * (s.road ? .07 : s.inside ? .10 : .26 + .30 * sk + .10 * cl(s.rough / 6)) : 0, .05, T, 'roll');
     this.to(F.roll.frequency, (s.sand > .5 ? 900 : s.snow > .5 ? 1300 : 2100) * (.6 + .5 * go + .5 * sk) * sl, .1, T, 'fr'); if (G.roll.s) this.to(G.roll.s.playbackRate, (.75 + .7 * go) * (s.sand > .5 ? .8 : 1) * sl, .08, T, 'rr');
-    this.to(G.water.v.gain, on && s.kind === 'board' ? .16 + .5 * go + .3 * sk : on && s.road ? .13 * go : 0, .07, T, 'water'); if (G.water.s) this.to(G.water.s.playbackRate, (.8 + .7 * go) * sl, .1, T, 'rwa'); this.to(F.water.frequency, (1400 + 4200 * go) * sl, .1, T, 'fwa');
+    this.to(G.water.v.gain, on && s.kind === 'aqua' ? .16 + .5 * go + .3 * sk : on && s.road ? .13 * go : 0, .07, T, 'water'); if (G.water.s) this.to(G.water.s.playbackRate, (.8 + .7 * go) * sl, .1, T, 'rwa'); this.to(F.water.frequency, (1400 + 4200 * go) * sl, .1, T, 'fwa');
     /* between the two colliding worlds the traffic loses its mind: horns and brakes, a little way off and never in front of the music. Its horns sink in pitch as the ground closes in */
     const mad = cl(s.traffic || 0); this.to(G.shore.v.gain, .55 * cl(s.shore || 0), .5, T, 'shore'); this.to(G.traffic.v.gain, .62 * mad, mad ? .5 : .12, T, 'traffic'); this.to(F.traffic.frequency, (1500 + 2100 * mad) * sl, .3, T, 'ftr'); if (G.traffic.s) this.to(G.traffic.s.playbackRate, (1.04 - .12 * mad) * sl, .3, T, 'rtr');
     /* the drift car's tyres: they cry louder and higher the further the tail hangs out */

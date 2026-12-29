@@ -18,7 +18,7 @@ export function sail(b, dt) {
   b.tick = (b.tick | 0) + 1; const air = !b.grounded, s0 = Math.hypot(V.x, V.z), top = KNOTS.top(b);
   // ---- helm ----
   const st = b.steerIn || 0, w = clamp(I.steer, -1, 1), d = dt * (w * st >= 0 && Math.abs(w) > Math.abs(st) ? 5.2 : 9); b.steerIn = st + clamp(w - st, -d, d);
-  const go = !air && I.brake > .2 && Math.abs(b.steerIn) > (b.sliding ? .12 : .4) && s0 > 18; if (go) { if (!b.sliding) b.slideT = 0; b.slideT += dt; } else if (b.sliding && b.slideT > .7) b.events.push({ t: 'slide', time: b.slideT }); b.sliding = go; b.slide = lerp(b.slide || 0, go ? 1 : 0, ease(6, dt)); b.hold = lerp(b.hold ?? 1, air && b.air > .2 ? .40 : 1, ease(12, dt));
+  const go = !air && I.drift && Math.abs(b.steerIn) > (b.sliding ? .10 : .25) && s0 > 12; if (go) { if (!b.sliding) b.slideT = 0; b.slideT += dt; } else if (b.sliding && b.slideT > .7) b.events.push({ t: 'slide', time: b.slideT }); b.sliding = go; b.slide = lerp(b.slide || 0, go ? 1 : 0, ease(6, dt)); b.hold = lerp(b.hold ?? 1, air && b.air > .2 ? .40 : 1, ease(12, dt));
   b.turn = b.steerIn * 80 / (s0 + 16) * clamp(s0 / 6, 0, 1) * b.hold * (1 + .9 * clamp((s0 - 60) / 90, 0, 1)) * (1 + .55 * b.slide); H.yaw -= b.turn * dt; b.steer = b.steerIn * .45;
   const fx = -Math.sin(H.yaw), fz = -Math.cos(H.yaw), rx = -fz, rz = fx;
   // ---- the engines, and water that lets the hull slip sideways a little before it bites ----
@@ -30,14 +30,14 @@ export function sail(b, dt) {
   if (!air) { if (I.brake > .1) f -= (f > 0 ? 78 * (1 - .75 * b.slide) : 10) * I.brake * dt; if (I.gas < .05 && !nitro) f -= f * .32 * dt; f = Math.max(f, -9); } else f *= 1 - .00012 * f * dt;
   V.x = fx * f + rx * l; V.z = fz * f + rz * l;
   // ---- water, ramps and air ----
-  const x = b.p.x + V.x * dt, z = b.p.z + V.z * dt, y0 = b.p.y - .55, hard = solid(x, z) > .02 || b.wet < .5; b.p.x = x; b.p.z = z;
-  const calm = 1 / (1 + (s0 / 105) ** 2), S = surf(x, z, y0), sw = hard ? 0 : calm * swell(x, z, U.uT.value - b.acc, b.wet, g), top_ = S + sw + DRAFT; surfNormal(x, z, S, hard ? 1.2 : 3, n); let sx = -n.x / n.y, sz = -n.z / n.y; { const m = Math.hypot(sx, sz); if (hard && m > .55) { sx *= .55 / m; sz *= .55 / m; } } if (!hard) { sx += g.x * calm; sz += g.z * calm; }
+  const x = b.p.x + V.x * dt, z = b.p.z + V.z * dt, y0 = b.p.y - .55; if (!(b.tick % 3)) b.wet = seaAt(x, z, b.p.y);          /* asked often: at full speed the shore is only a moment away */ let hard = solid(x, z) > .02 || b.wet < .5; b.p.x = x; b.p.z = z;
+  const calm = 1 / (1 + (s0 / 105) ** 2), S = surf(x, z, y0); surfNormal(x, z, S, hard ? 1.2 : 3, n); if (n.y < .88) hard = true;          /* water never stands this steep: that is a bank */ const sw = hard ? 0 : calm * swell(x, z, U.uT.value - b.acc, b.wet, g), top_ = S + sw + DRAFT; let sx = -n.x / n.y, sz = -n.z / n.y; { const m = Math.hypot(sx, sz); if (hard && m > .55) { sx *= .55 / m; sz *= .55 / m; } } if (!hard) { sx += g.x * calm; sz += g.z * calm; }
   let vs = sx * V.x + sz * V.z + (hard ? 0 : g.y * calm); if (hard) vs = Math.min(vs, 66 + .06 * s0);      /* ramps throw high, but not into space */ const over = b.p.y - top_, rel = V.y - vs; let on = over < (air ? 0 : .30) && (rel < 6 || over < -.05);
   if (hard && over < -1.6) { b.p.y += (8 + .62 * s0) * dt - V.y * dt; V.y = Math.max(V.y, Math.min(60, .4 * s0)); on = true; }          /* the back of a ramp: up and over it, not straight to the top */
   else if (hard && over <= .02) { if (rel < -3 && air) b.events.push({ t: 'land', v: -rel, front: false, air: b.air }); if (rel < 0) V.y = vs; b.p.y = top_; on = true; if (!H.hard) b.rough = 2; }
   else if (over < 0 || !air) { const up = clamp(240 * -over - 25 * rel + G, 0, 5200); if (air && over < 0 && rel < -3) { b.events.push({ t: 'land', v: -rel, front: false, air: b.air }); H.wd -= clamp(-rel * .07, 0, 3.2); if (rel < -16 && s0 > 60) V.y += -rel * .10; } V.y += (up - G) * dt; }
   else V.y -= G * (1 + .5 * clamp(b.air - .8, 0, 1)) * dt;
-  H.hard = hard; b.p.y += V.y * dt; if (over < -3) { b.p.y = top_ - 3; if (V.y < vs) V.y = vs; }
+  H.hard = hard; V.y = Math.min(V.y, 66 + .06 * s0); b.p.y += V.y * dt; if (over < -3) { b.p.y = top_ - 3; if (V.y < vs) V.y = vs; }
   // a hop: hold it to press the hull down, let go and it jumps
   if (I.preload && on) H.pre = Math.min(1, H.pre + dt * 3); else { if (H.pre > .15 && on) { V.y = Math.max(V.y, vs) + 17 * H.pre; on = false; b.events.push({ t: 'pop', k: H.pre }); } H.pre = 0; } b.pre = H.pre;
   // ---- attitude ----

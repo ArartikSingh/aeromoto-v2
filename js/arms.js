@@ -316,3 +316,25 @@ export class Arms {
     ink.finish();
   }
 }
+
+// The travelling bow and its four arrows share a single rigid draw. Both
+// are authored in the same bind coordinates as the sword on Spine2. The sword lies on his back from the left shoulder to the
+// right hip, the cape falls over it, and these two hang outside the cape on the right, steep enough to stay clear of the blade.
+export function slungBow(build){
+  const bow=recurve().rotateY(Math.PI/2).rotateZ(.17).scale(.70,.70,.70).translate(-.250,1.425,-.375);
+  const tube=quiver().rotateZ(.17).scale(.72,.72,.72).translate(-.165,1.75,-.385);
+  const g=new T.BufferGeometry(),offset=bow.attributes.position.count;
+  for(const key of ['position','normal','aInlay']){
+    const a=bow.attributes[key],b=tube.attributes[key],data=new Float32Array(a.array.length+b.array.length);
+    data.set(a.array);data.set(b.array,a.array.length);
+    g.setAttribute(key,new T.BufferAttribute(data,a.itemSize));
+  }
+  g.setIndex([...bow.index.array,...Array.from(tube.index.array,i=>i+offset)]);
+  build.shape(g,null,'Spine2');
+  const m=new T.Mesh(g,metal('slungSun',{uHeat:{value:0},uDraw:{value:0}},'',
+    'outgoingLight+=vMetal.rgb*(.23+.44*vMetal.a);'));
+  g.computeBoundingBox();m.userData.box=g.boundingBox;          // the cape stays on the body's side of this box (cape.js)
+  m.name='slungBow';m.userData.noGhost=true;m.matrixAutoUpdate=false;
+  m.frustumCulled=false;m.castShadow=m.receiveShadow=true;
+  return m;
+}

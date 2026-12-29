@@ -62,7 +62,25 @@ const east = () => {
   const T4 = [[31, 33, 14, 21], [25, 27, 42, 16], [19, 21, 63, 14], [13, 15, 82, 12]]; T4.forEach(([w, d, y, h], i) => { P.add('tier', { u: 0, v: 28, w, d, y, h, rise: 8 - i * .6, over: 8 - i, top: i === 3, open: i === 0 }); P.walls.push({ u0: -w, v0: 28 - d, u1: w, v1: 28 - d, y, h, gates: i ? [] : [[w, 26, 19]], L: 2 * w }, { u0: -w, v0: 28 + d, u1: w, v1: 28 + d, y, h, gates: i ? [] : [[w, 26, 40]], L: 2 * w }, { u0: -w, v0: 28 - d, u1: -w, v1: 28 + d, y, h, gates: [], L: 2 * d }, { u0: w, v0: 28 - d, u1: w, v1: 28 + d, y, h, gates: [], L: 2 * d }); });
   for (const [u, v] of [[-a, -96], [a, -96], [a, 98], [-a, 98]]) for (const [i, w] of [[0, 11], [1, 8]]) P.add('tier', { u, v, w, d: w, y: i ? 25 : 0, h: i ? 9 : 19, rise: 6, over: 5, top: i === 1 }); both(s => P.deck(s * 68 - 7, s * 68 + 7, -58, -14, 0, 14)); P.add('cherry', { u: -66, v: 52, s: 1.5 }).add('cherry', { u: 64, v: 30, s: 1.25 }).add('cherry', { u: 38, v: -62, s: 1.1 }).add('cherry', { u: -40, v: -70, s: 1.2 }); return P;
 };
-export const PLANS = [fairy(), fort(), ruin(), ice(), sun(), east()], byId = Object.fromEntries(PLANS.map((p, i) => [p.id, i]));
+// what stands on top of the walls: cones, domes, gables, curved roofs, bridges, crystals, trees. in(u, v, y) says whether a point is inside. Only for what flies or falls into it
+const shell = P => {
+  const L = [], put = (u, v, r, y0, y1, k, f) => L.push({ u, v, r, y0, y1, k, in: f }), round = (u, v, f) => (a, b, y) => Math.hypot(a - u, b - v) < f(y);
+  for (const w of P.parts) {
+    if (w.t === 'tower' && w.rh && !/flat|broken/.test(w.roof)) { const { r, h, rh } = w, k = w.wide ? 1.35 : 1.2; put(w.u, w.v, r * 1.6, h - 1.5, h + rh, 'roof', round(w.u, w.v, w.roof === 'dome' ? y => r * 1.18 * Math.sqrt(Math.max(0, 1 - ((y - h) / rh) ** 2)) : y => { const t = Math.max(0, (y - h) / rh); return r * k * (1 - t) ** (w.roof === 'spike' ? 1.15 : 1.05); })); }
+    if (w.t === 'house' && w.roof !== 'flat') { const m = (w.u0 + w.u1) / 2, a = (w.u1 - w.u0) / 2 + 2.6, y0 = w.y + w.h - 1.4, H = w.rh + 1.4, c = (w.v0 + w.v1) / 2, b = (w.v1 - w.v0) / 2 + 2.2; put(m, c, Math.hypot(a, b), y0, y0 + H, 'roof', (u, v, y) => Math.abs(v - c) < b && Math.abs(u - m) < a * (1 - (y - y0) / H)); }
+    if (w.t === 'tier') { const y0 = w.y + w.h - 1, H = w.top ? w.rise * 1.9 : w.rise, A = w.w + w.over, B = w.d + w.over, a = w.top ? w.w * .62 : w.w - 5, b = w.top ? .3 : w.d - 5; put(w.u, w.v, Math.hypot(A, B), y0, y0 + H + 1, 'roof', (u, v, y) => { const t = Math.sqrt(Math.min(1, Math.max(0, (y - y0) / H))); return Math.abs(u - w.u) < A + (a - A) * t && Math.abs(v - w.v) < B + (b - B) * t; }); }
+    if (w.t === 'gateroof') { const A = w.w + 4, B = w.d; put(w.u, w.v, Math.hypot(A, B), w.y - 1.8, w.y + w.rise, 'roof', (u, v, y) => { const t = Math.sqrt(Math.max(0, (y - w.y) / w.rise)); return Math.abs(u - w.u) < A + (w.w * .7 - A) * t && Math.abs(v - w.v) < B * (1 - t) + .3; }); }
+    if (w.t === 'bridge') { const l = Math.hypot(w.u1 - w.u0, w.v1 - w.v0), eu = (w.u1 - w.u0) / l, ev = (w.v1 - w.v0) / l; put((w.u0 + w.u1) / 2, (w.v0 + w.v1) / 2, l / 2 + 3, w.y - 1.5, w.y + 2.8, 'bridge', (u, v) => { const s = (u - w.u0) * eu + (v - w.v0) * ev; return s > 0 && s < l && Math.abs(-(u - w.u0) * ev + (v - w.v0) * eu) < 2.8; }); }
+    if (w.t === 'arch') { const a = w.w / 2, sp = w.h * .56, pr = (s, H) => sp + (H - sp) * Math.sqrt(Math.max(0, 1 - s * s)); put(0, w.v, a + 5, 0, w.h + 6, 'bridge', (u, v, y) => { const s = Math.abs(u) / a; return Math.abs(v - w.v) < 1.7 && !(w.half && u * w.half < -a * .15) && (s < 1 ? y > pr(s, w.h) && y < pr(s, w.h) + 4.5 : Math.abs(u) < a + 4 && y < sp + 7); }); }
+    if (w.t === 'pier') put(w.u, w.v, Math.hypot(w.w, w.d) / 2, 0, w.h, 'bridge', (u, v) => Math.abs(u - w.u) < w.w / 2 && Math.abs(v - w.v) < w.d / 2);
+    if (w.t === 'buttress') put(w.u + w.s * 9.7, w.v, 2.6, 0, w.h * .62, 'bridge', (u, v) => Math.abs(u - w.u - w.s * 9.7) < 1.7 && Math.abs(v - w.v) < 1.4);
+    if (w.t === 'crystal') put(w.u, w.v, w.r * 1.2, 0, w.h, 'crystal', (u, v, y) => { const k = .16 * y; return Math.hypot(u - w.u - Math.cos(w.lean) * k, v - w.v - Math.sin(w.lean) * k) < w.r * (y < w.h * .74 ? 1 : (w.h - y) / (w.h * .26)); });
+    if (w.t === 'cherry') { const s = w.s; put(w.u, w.v, 5 * s, 0, 14 * s, 'tree', (u, v, y) => Math.hypot(u - w.u, v - w.v) < (y < 6.5 * s ? .8 * s : 4.6 * s * Math.sqrt(Math.max(0, 1 - ((y - 9.7 * s) / (4 * s)) ** 2)))); }
+    if (w.t === 'foot') { const { u0, u1, v0, v1 } = w; for (const [a, b, c, d] of [[u0, v0, u1, v0], [u1, v0, u1, v1], [u1, v1, u0, v1], [u0, v1, u0, v0]]) P.walls.push({ u0: a, v0: b, u1: c, v1: d, y: 0, h: w.h - .2, gates: [], L: Math.hypot(c - a, d - b) }); }
+  }
+  P.shell = L; return P;
+};
+export const PLANS = [fairy(), fort(), ruin(), ice(), sun(), east()].map(shell), byId = Object.fromEntries(PLANS.map((p, i) => [p.id, i]));
 // a place in the world seen from the castle, and back
 export const inCastle = (c, x, z, o) => { const dx = x - c.x, dz = z - c.z; o.u = dx * c.c - dz * c.s; o.v = -dx * c.s - dz * c.c; return o; };
 export const outCastle = (c, u, v) => ({ x: c.x + u * c.c - v * c.s, z: c.z - u * c.s - v * c.c });
@@ -80,6 +98,7 @@ export function castleHit(c, p, o, f) {
   inCastle(c, o.x, o.z, a); inCastle(c, p.x, p.z, b); const P = PLANS[c.k], y0 = o.y - c.y, y1 = p.y - c.y; if (Math.hypot(b.u, b.v) > P.R + 40) return;
   for (const w of P.walls) { const ex = w.u1 - w.u0, ey = w.v1 - w.v0, nx = -ey / w.L, ny = ex / w.L, da = (a.u - w.u0) * nx + (a.v - w.v0) * ny, db = (b.u - w.u0) * nx + (b.v - w.v0) * ny; if (da * db > 0 || da === db) continue; const t = da / (da - db), u = a.u + (b.u - a.u) * t, v = a.v + (b.v - a.v) * t, s = ((u - w.u0) * ex + (v - w.v0) * ey) / w.L, y = y0 + (y1 - y0) * t; if (s < 0 || s > w.L || y < w.y - 1 || y > w.y + w.h) continue; const g = w.gates.find(g => Math.abs(s - g[0]) < g[1] / 2 && y - w.y < g[2]); f(g ? g[3] ? 'glass' : 'gate' : 'wall', u, v, y + c.y); }
   for (const r of P.rounds) { const A = Math.hypot(a.u - r.u, a.v - r.v) < r.r, B = Math.hypot(b.u - r.u, b.v - r.v) < r.r; if (A !== B && y1 > r.y - 1 && y1 < r.y + r.h) f('wall', b.u, b.v, p.y); }
+  const n = Math.min(8, Math.max(1, Math.ceil(Math.hypot(b.u - a.u, b.v - a.v, y1 - y0) / 1.6))); for (const s of P.shell) { if (Math.min(y0, y1) > s.y1 || Math.max(y0, y1) < s.y0 || Math.hypot(b.u - s.u, b.v - s.v) > s.r + 14) continue; const at = i => { const t = i / n, y = y0 + (y1 - y0) * t; return y > s.y0 && y < s.y1 && s.in(a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t, y); }; let was = at(0); for (let i = 1; i <= n; i++) { const now = at(i); if (now !== was) { const t = (i - .5) / n; f(s.k, a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t, y0 + (y1 - y0) * t + c.y, now); break; } was = now; } }
 }
 // the same walls for somebody on foot: p is moved out of them. Open gates let him through
 export function castlePush(c, p, r, tall) {

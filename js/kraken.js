@@ -72,13 +72,15 @@ void armAt(float t,float ang,out vec3 P,out vec3 N,out float R){ float f=t*${NJ 
   get busy() { return this.st >= 2; }
   // the free camera while it has you, or nothing
   get view() { return this.eye?.k ? this.eye : null; }
-  put(m, x, z, h, yaw = 0, k = 1) { const O = this.h.org(), c = Math.cos(yaw) * k, s = Math.sin(yaw) * k; m.matrix.set(c, 0, s, x - O.x, SLOPE * -s, k, SLOPE * c, h + sea(z) - O.y, -s, 0, c, z - O.z, 0, 0, 0, 1); m.matrixWorldNeedsUpdate = true; }
-  splash(x, z, k, ring = true) { const p = v(x, sea(z) + 1, z); this.h.spray(p, k); for (let i = 0, n = k > .8 ? 3 : 2; i < n; i++) { const J = this.jets.reduce((a, b) => b.t / b.T > a.t / a.T ? b : a), w = i * 2.4 + x, d = i ? 13 * k : 0; Object.assign(J, { t: -.07 * i, T: 1.5 + .6 * k + .2 * i, x: x + Math.cos(w) * d, z: z + Math.sin(w) * d, r: (i ? 21 : 32) * k }); } if (ring) { const R = this.rings.reduce((a, b) => b.t / b.T > a.t / a.T ? b : a); Object.assign(R, { t: 0, T: 1.3 + .7 * k, x, z, r: 26 + 60 * k }); } }
+  // in the last fight the arms come up beside the king's phone, wherever that hangs. stand: { x, z, y, k } height of the water there, and its slope
+  lvl(z) { const S = this.stand; return S ? S.y + S.k * (z - S.z) : sea(z); }
+  put(m, x, z, h, yaw = 0, k = 1) { const O = this.h.org(), c = Math.cos(yaw) * k, s = Math.sin(yaw) * k, L = this.stand ? this.stand.k : SLOPE; m.matrix.set(c, 0, s, x - O.x, L * -s, k, L * c, h + this.lvl(z) - O.y, -s, 0, c, z - O.z, 0, 0, 0, 1); m.matrixWorldNeedsUpdate = true; }
+  splash(x, z, k, ring = true) { const p = v(x, this.lvl(z) + 1, z); this.h.spray(p, k); for (let i = 0, n = k > .8 ? 3 : 2; i < n; i++) { const J = this.jets.reduce((a, b) => b.t / b.T > a.t / a.T ? b : a), w = i * 2.4 + x, d = i ? 13 * k : 0; Object.assign(J, { t: -.07 * i, T: 1.5 + .6 * k + .2 * i, x: x + Math.cos(w) * d, z: z + Math.sin(w) * d, r: (i ? 21 : 32) * k }); } if (ring) { const R = this.rings.reduce((a, b) => b.t / b.T > a.t / a.T ? b : a); Object.assign(R, { t: 0, T: 1.3 + .7 * k, x, z, r: 26 + 60 * k }); } }
   // ---- the arms: a chain of joints, bent anew in every picture ----
-  raise(a, x, z, mode = 'sway', life = 5, L = 1) { Object.assign(a, { on: 1, up: 0, x, z, mode, life, L, t: 0, bend: 0, hit: 0, yaw: Math.atan2(this.h.bike.p.x - x, this.h.bike.p.z - z) }); this.splash(x, z, .9 * L); const d = Math.hypot(x - this.h.bike.p.x, z - this.h.bike.p.z); if (d < 700) { this.h.snd.play('splash', clamp(1.1 - d / 600, .2, .9), .42); this.h.shake(clamp(.8 - d / 500, .05, .6)); } }
+  raise(a, x, z, mode = 'sway', life = 5, L = 1) { Object.assign(a, { on: 1, up: 0, x, z, mode, life, L, t: 0, bend: 0, hit: 0, aim: null, yaw: Math.atan2(this.h.bike.p.x - x, this.h.bike.p.z - z) }); this.splash(x, z, .9 * L); const d = Math.hypot(x - this.h.bike.p.x, z - this.h.bike.p.z); if (d < 700) { this.h.snd.play('splash', clamp(1.1 - d / 600, .2, .9), .42); this.h.shake(clamp(.8 - d / 500, .05, .6)); } }
   pose(a, dt) {
     const { J, R, L } = a, b = this.h.bike.p; a.t += dt; const t = a.t, out = a.life && t > a.life; a.up = lerp(a.up, out ? 0 : 1, ease(out ? 2.2 : 3.0, dt)); if (out && a.up < .03) { a.on = 0; return; }
-    const want = Math.atan2(b.x - a.x, b.z - a.z); a.yaw += Math.atan2(Math.sin(want - a.yaw), Math.cos(want - a.yaw)) * ease(a.mode === 'slam' && t > a.at ? .2 : 1.4, dt); const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw), len = LONG * L, st = len / (NJ - 1);
+    const A = a.aim || b, want = Math.atan2(A.x - a.x, A.z - a.z); a.yaw += Math.atan2(Math.sin(want - a.yaw), Math.cos(want - a.yaw)) * ease(a.mode === 'slam' && t > a.at ? .2 : 1.4, dt); const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw), len = LONG * L, st = len / (NJ - 1);
     let bend = 0; if (a.mode === 'slam') { const s = t - a.at; bend = s < 0 ? -.55 * ss(-.9, 0, s) : s < 2.2 ? lerp(-.55, 1.46, ss(0, .42, s) ** 1.6) : lerp(1.46, 0, ss(2.2, 3.6, s)); if (s > .36 && !a.hit) { a.hit = 1; this.slam(a, fx, fz, len); } }
     let x = 0, y = -30 * L - (1 - a.up) * (len + 6), z = 0; for (let i = 0; i < NJ; i++) {
       const s = i / (NJ - 1), k = a.ph; J[i].set(x, y, z); R[i] = FAT * L * (.10 + .90 * (1 - s) ** .85) * (1 + .05 * Math.sin(s * 40 + t * 3 + k));
@@ -134,9 +136,9 @@ void armAt(float t,float ang,out vec3 P,out vec3 N,out float R){ float f=t*${NJ 
   release(b, dive) {
     const f = this.free, V = b.vel, sp = Math.max(40, V.length()); b.free = null; this.free = null; b.suit = { t: 1, yaw: Math.atan2(-V.x, -V.z), pitch: Math.asin(clamp(V.y / sp, -.95, .95)), bank: 0, sp: dive ? sp : Math.min(sp, 150), air0: 0, from: b.p.clone(), dive, dk: dive ? 1 : .6, hk: f?.dk || 0, head: dive && f?.dk > .5, fresh: true }; b.air = 1; b.grounded = false; b.kicks = 1; b.airTop = b.p.y; b.takeP = b.p.clone(); b.takeoffY = b.p.y; b.trick = null; if (!dive) { V.multiplyScalar(b.suit.sp / sp); this.h.snd.play('chute', .8); } this.eye.out = 1.1; this.st = 4; this.t = 0;
   }
-  clear() { if (!this.st && !this.g.visible) return; const b = this.h.bike; if (b.free?.beast) b.free = null; this.free = null; this.st = 0; this.t = 0; this.eye = null; for (const a of this.arms) a.on = 0; this.g.visible = false; U.uKr.value.w = 0; this.warned = 0; }
+  clear() { this.stand = null; if (!this.st && !this.g.visible) return; const b = this.h.bike; if (b.free?.beast) b.free = null; this.free = null; this.st = 0; this.t = 0; this.eye = null; for (const a of this.arms) a.on = 0; this.g.visible = false; U.uKr.value.w = 0; this.warned = 0; }
   update(dt, live, tall) {
-    const h = this.h, b = h.bike; if (!coast.on || h.where() !== 'bliss') return this.clear(); if (!live) return; const s = shoreS(b.p.x, b.p.z), K = U.uKr.value; this.t += dt; this.o = this.o || { x: 0, z: 0 };
+    const h = this.h, b = h.bike; if (this.stand) { this.t += dt; U.uKr.value.w = 0; this.o = this.o || { x: 0, z: 0 }; this.o.x = this.stand.x; this.o.z = this.stand.z; return this.show(dt); } if (!coast.on || h.where() !== 'bliss') return this.clear(); if (!live) return; const s = shoreS(b.p.x, b.p.z), K = U.uKr.value; this.t += dt; this.o = this.o || { x: 0, z: 0 };
     if (this.st < 2) {
       const able = !b.crashed && !b.free && !b.aboard, V = b.vel, hi = b.p.y - sea(b.p.z);
       if (s < DEEP.warn - 500 || !able) { if (this.st) { this.st = 0; this.warned = 0; for (const a of this.arms) if (a.on) a.life = Math.min(a.life || 9, a.t); } K.w = Math.max(0, K.w - dt * .7); }
@@ -154,12 +156,15 @@ void armAt(float t,float ang,out vec3 P,out vec3 N,out float R){ float f=t*${NJ 
     } else { K.w = Math.max(0, K.w - dt * .4); if (this.st === 4 && this.t > 1.6 && !this.arms.some(a => a.on) && !this.eye?.k) { this.st = 0; this.warned = this.roared = this.wound = 0; } }
     if (this.free && b.free !== this.free) { this.free = null; this.st = 4; this.t = 0; if (this.eye) this.eye.out = .6; }
     this.o.x = Math.round(b.p.x / 256) * 256; this.o.z = Math.round(b.p.z / 256) * 256;
+    this.show(dt); this.eye?.step(dt, tall); if (this.eye && this.eye.out && !this.eye.k) this.eye = null; this.aim(dt, b);
+  }
+  // everything that is up at the moment
+  show(dt) {
     let any = false; const F = this.fa.array, G = this.fb.array, foam = (i, x, z, r, a, ring) => { F[i * 4] = x - this.o.x; F[i * 4 + 1] = z - this.o.z; F[i * 4 + 2] = r; F[i * 4 + 3] = a; G[i * 2] = r; G[i * 2 + 1] = ring; };
     for (const a of this.arms) { if (a.on) a.mode === 'grip' ? this.grip(a, dt) : this.pose(a, dt); if (a.on) { any = true; foam(a.i, a.x, a.z, 24 * Math.min(a.L, 1.6), .95 * a.up, 0); } else { const o = a.i * 2 * NJ * 4; for (let i = 0; i < NJ; i++) { this.data[o + i * 4 + 1] = -900; this.data[o + i * 4 + 3] = 0; } F[a.i * 4 + 3] = 0; } }
     this.rings.forEach((r, i) => { r.t += dt; const k = r.t / r.T; if (k < 1) { any = true; foam(NT + i, r.x, r.z, r.r * (.15 + .85 * Math.sqrt(k)), 1 - k * k, 1); } else F[(NT + i) * 4 + 3] = 0; });
     for (const j of this.jets) { j.t += dt; if (j.t < j.T) any = true; }
     if (this.g.visible = any) { { const Z = this.sa.array; this.jets.forEach((j, i) => { Z[i * 4] = j.x - this.o.x; Z[i * 4 + 1] = j.z - this.o.z; Z[i * 4 + 2] = j.r; Z[i * 4 + 3] = clamp(j.t / j.T, 0, 1); }); this.sa.needsUpdate = true; this.put(this.spout, this.o.x, this.o.z, 0); } this.tex.needsUpdate = true; this.fa.needsUpdate = this.fb.needsUpdate = true; this.put(this.arm, this.o.x, this.o.z, 0); this.put(this.foam, this.o.x, this.o.z, 0); }
-    this.eye?.step(dt, tall); if (this.eye && this.eye.out && !this.eye.k) this.eye = null; this.aim(dt, b);
   }
   // where the free camera looks: at its face, then along the way through the air
   aim(dt, b) {

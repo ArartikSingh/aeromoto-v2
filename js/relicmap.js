@@ -2,18 +2,33 @@
 // Consecutive deck chords meet at their centreline, including on the helix.
 const {sin,cos,PI,hypot,atan2}=Math;
 export const RELIC=[];
+// The road as it is driven and drawn: every corner of the plan, uphill or sideways, is rounded off, and the foot comes up from deep
+// under the grass, so that it meets it wherever the ground really lies. n: pieces to a corner. Neighbours share the slanted line between them (m0, m1), so the surface has no steps at all.
+function rounded(w,points,n){
+  const P=points.map(p=>[p[0],p[1],p[2]]),out=[],last=P.length-1,dir=i=>{const a=P[i],b=P[i+1],l=hypot(b[0]-a[0],b[1]-a[1]);return{l,x:(b[0]-a[0])/l,z:(b[1]-a[1])/l,h:(b[2]-a[2])/l};};
+  const bow=(a,c,b)=>{for(let i=0;i<=n;i++){const t=i/n,p=(1-t)*(1-t),q=2*t*(1-t),r=t*t;out.push([0,1,2].map(k=>p*a[k]+q*c[k]+r*b[k]));}},on=(p,d,r)=>[p[0]+d.x*r,p[1]+d.z*r,p[2]+d.h*r];
+  {const d=dir(0),r=Math.min(16,d.l*.45);if(P[0][2]<1){const a=.17;bow([P[0][0]-d.x*14,P[0][1]-d.z*14,P[0][2]-14*a],P[0],on(P[0],d,r));}else out.push(P[0]);}const low=out.length>1?out.length:0;
+  let kick=0;for(let i=1;i<last;i++){const a=dir(i-1),b=dir(i),turn=a.x*b.x+a.z*b.z<.999,r=Math.min(a.l*.46,b.l*.46,turn?20:b.h>a.h?14:8);if(i===last-1)kick=out.length+n;bow(on(P[i],a,-r),P[i],on(P[i],b,r));}
+  out.push(P[last]);const boost=points[last][3]||0,D=[];
+  for(let i=1;i<out.length;i++){const[x,z,h0]=out[i-1],[X,Z,h1]=out[i],d=hypot(X-x,Z-z);if(d<.02)continue;const a=atan2(X-x,Z-z);D.push({t:'top',u:(x+X)/2,v:(z+Z)/2,a,s:sin(a),c:cos(a),w,d,h0,h1,p:1,boost:i>kick?boost:0,foot:i<low?1:0,m0:0,m1:0});}
+  for(let i=1;i<D.length;i++)D[i-1].m1=-(D[i].m0=Math.tan((D[i-1].a-D[i].a)/2));
+  return D;
+}
 function site(id,R,tall,build){
-  const solid=[],decks=[];
+  const solid=[],decks=[],way=[],mid=[];
   const box=(u,v,w,d,y1,y0=-14,a=0)=>solid.push({u,v,a,w,d,r:0,y0,y1});
   const drum=(u,v,r,y1,y0=-14)=>solid.push({u,v,a:0,w:0,d:0,r,y0,y1});
   const road=(w,...points)=>{
+    way.push(...rounded(w,points,5));mid.push(...rounded(w,points,2));
     for(let i=1;i<points.length;i++){
       const [x,z,h0]=points[i-1],[X,Z,h1,boost=0]=points[i];
       decks.push({t:'top',u:(x+X)/2,v:(z+Z)/2,a:atan2(X-x,Z-z),w,d:hypot(X-x,Z-z),h0,h1,p:1,boost});
     }
   };
   build(road,box,drum);
-  RELIC.push({id,R,tall,solid,decks});
+  // not drawn: the tops of its walls, for whoever falls on them where no road runs
+  const caps=solid.filter(s=>(s.r?s.r*2:Math.min(s.w,s.d))>5).map(s=>({t:'cap',u:s.u,v:s.v,a:s.a,w:s.r?s.r*1.7:s.w,d:s.r?s.r*1.7:s.d,h0:s.y1,h1:s.y1,p:1,boost:0}));
+  RELIC.push({id,R,tall,solid,decks,caps,way,mid});
 }
 site('ring',98,64,(road,box)=>{
   // Split halo. The launch ends just before the plane of the aperture.

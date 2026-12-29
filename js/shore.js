@@ -60,7 +60,11 @@ export { G as SLOPE, sm };
 
 export const SHORE = /* glsl */`
 /* the coast of the green world (js/shore.js has the same). uCo: a point of the waterline and the way out to sea. uCo2: is there one, how far inland it reaches */
-uniform vec4 uCo,uLev,uKr; uniform vec2 uCo2; uniform vec3 uLevP;      /* uLev: how level the world is drawn, the slope that is taken out, and for vehicles: the sine they are turned by, the slope they are kept from */
+uniform vec4 uCo,uLev,uKr; uniform vec2 uCo2;
+#ifdef HILL
+#define uCo2 vec2(0.,850.)
+#endif
+ uniform vec3 uLevP;      /* uLev: how level the world is drawn, the slope that is taken out, and for vehicles: the sine they are turned by, the slope they are kept from */
 float coBays(float u){ return 70.*sin(u*.00164+.8)+38.*sin(u*.00429+2.1)+11.*sin(u*.01408+.5); }
 float coTurn(float u){ return .1148*cos(u*.00164+.8)+.16302*cos(u*.00429+2.1)+.15488*cos(u*.01408+.5); }
 float coS(vec2 w){ if(uCo2.x<.5) return -1e5; vec2 p=w-uCo.xy; return dot(p,uCo.zw)+coBays(dot(p,vec2(-uCo.w,uCo.z))); }

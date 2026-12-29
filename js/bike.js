@@ -31,21 +31,24 @@ export const SPINE = .42;
 const HULL = [v(.40, 1.12, -.30), v(-.40, 1.12, -.30), v(0, 1.0, .86), v(0, 1.06, -.50), v(.2, .4, .14), v(-.2, .4, .14)].map(p => p.sub(COM));
 const BELLY = [v(0, .22, -.24).sub(COM), v(0, .22, .10).sub(COM)];
 
-// The three things you can ride. Same rigid body and the same rider masses, on other feet:
-// the board carves on the water, the buggy stands on four sprung wheels and does not lean.
+// What you can ride. Same rigid body and the same rider masses, on other feet: aqua is the bike with its water kit (aqua.js),
+// carried by ski and floats, the buggy stands on four sprung wheels and does not lean.
 const BW = (x, z, front) => ({ c: v(x, front ? .40 : .43, z).sub(COM), a: v(0, 1, 0), r: front ? .40 : .43, k: 8000, cc: 760, cr: 980, front, share: .5 });
 export const KITS = {
   bike: { wheels: WHEELS, inv: INV_I, L, sit: SIT, stand: STAND, seat: SEAT_Y, hull: HULL, belly: BELLY, body: 1, mu: 1, g: [1, 1, 1] },
-  board: { wheels: WHEELS, inv: INV_I, L, sit: { h: v(0, .80, .06), lean: 16 }, stand: { h: v(0, .92, .05), lean: 20 }, seat: .30, hull: [], belly: [v(0, .02, -.9).sub(COM), v(0, .02, .8).sub(COM)], body: 1, mu: 1.22, g: [1, 1, 1] },
+  aqua: { wheels: WHEELS, inv: INV_I, L, sit: SIT, stand: STAND, seat: SEAT_Y, hull: [], belly: [v(0, .02, -.9).sub(COM), v(0, .02, .8).sub(COM)], body: 1, mu: 1.22, g: [1, 1, 1] },
   boat: { wheels: WHEELS, inv: INV_I, L, sit: { h: v(0, 1.17, .62), lean: 17 }, stand: { h: v(0, 1.17, .62), lean: 17 }, seat: .30, hull: [], belly: [], body: 0, mu: 1, g: [1, 1, 1] },
   buggy: { wheels: [BW(-.80, -1.12, true), BW(-.84, 1.02, false), BW(.80, -1.12, true), BW(.84, 1.02, false)], inv: new V3(1 / 36, 1 / 42, 1 / 24), L: 2.14, sit: { h: v(0, .64, .26), lean: -13 }, stand: { h: v(0, .64, .26), lean: -13 }, seat: .62, hull: [v(.52, 1.62, .1), v(-.52, 1.62, .1), v(0, .62, -1.55), v(.45, .95, 1.3), v(-.45, .95, 1.3)].map(p => p.sub(COM)), belly: [v(0, .24, -.7).sub(COM), v(0, .24, .7).sub(COM)], body: 0, mu: 1.04, g: [1.7, 2.2, 3.2] },
 };
 
 const t1 = v(), t2 = v(), t3 = v(), t4 = v(), t5 = v(), f_ = v(), r_ = v(), u_ = v(), n_ = v(), q1 = new Q4(), qi = new Q4(), MX = new Matrix4();
 
+const TAIL = .66, BACK = 8.5;          // how far the tail steps out in a drift (radians), how fast it rolls backwards (metres a second)
 export const CRUISE = 115;           // metres a second without boost: how fast every road and hill is ridden. 111 is 400 km/h, and that is what level ground gives
 const TRACK = 92;                     // the same on the roads through space, the tunnels and the crater, which are built for it
 export class Bike {
+  // tank: how long the nitro lasts. may: what the story has not unlocked yet (endless mode: everything is allowed)
+  tank = 1; may = () => true;
   constructor() {
     this.p = v(); this.q = new Q4(); this.vel = v(); this.w = v();
     this.hip = { p: v(), v: v() }; this.chest = { p: v(), v: v() };
@@ -62,19 +65,19 @@ export class Bike {
     this.hip.v.copy(this.vel); this.chest.v.copy(this.vel); this.trick = null; this.trickT = 0; if (kind === 'buggy') { this.w.multiplyScalar(.3); } this.events.push({ t: 'kit', kind, from }); return true;
   }
   // the sand buggy is your choice, and only out in the sand
-  canBuggy() { return !this.crashed && !this.suit && !this.aboard && !this.inside && this.wet < .3 && this.sand > .5; }
+  canBuggy() { return this.may('buggy') && !this.crashed && !this.suit && !this.aboard && !this.inside && this.wet < .3 && this.sand > .5; }
   // the speedboat too: on any water, for as long as you like
-  canBoat() { return !this.crashed && !this.suit && !this.aboard && !ride.on && !realm.on && this.kind === 'board' && this.wet > .6 && (this.grounded || this.air < .5); }
-  ship() { if (this.kind === 'boat') { this.sea = ''; return this.swap('board'); } if (!this.canBoat()) return false; this.sea = 'boat'; return this.swap('boat'); }
+  canBoat() { return this.may('boat') && !this.crashed && !this.suit && !this.aboard && !ride.on && !realm.on && this.kind === 'aqua' && this.wet > .6 && (this.grounded || this.air < .5); }
+  ship() { if (this.kind === 'boat') { this.sea = ''; return this.swap('aqua'); } if (!this.canBoat()) return false; this.sea = 'boat'; return this.swap('boat'); }
   buggy() { return this.kind === 'buggy' ? this.swap('bike') : this.canBuggy() && this.swap('buggy'); }
-  suits() {                             // the board comes and goes by itself with the water; the buggy stays in the desert
+  suits() {                             // the water kit comes and goes by itself with the water; the buggy stays in the desert
     if (this.crashed || this.aboard) { if (this.aboard && this.kind !== 'bike') this.swap('bike'); return; } const near = this.grounded || this.eta < .45, wet = this.grounded ? this.wet : this.landWet ?? this.wet;
-    if (this.kind === 'board' && this.sea === 'boat' && lev.k > .5 && this.grounded && this.wet > .6 && !this.inside) { this.swap('boat'); return; } if (this.kind !== 'board' && this.kind !== 'boat') { if (near && wet > .6 && !this.inside) this.swap(this.sea === 'boat' && lev.k > .5 ? 'boat' : 'board'); else if (this.kind === 'buggy' && this.grounded && this.sand < .3) this.swap('bike'); } else if (near && (wet < .3 || this.inside)) this.swap('bike');
+    if (this.kind === 'aqua' && this.sea === 'boat' && lev.k > .5 && this.grounded && this.wet > .6 && !this.inside) { this.swap('boat'); return; } if (this.kind !== 'aqua' && this.kind !== 'boat') { if (near && wet > .6 && !this.inside) this.swap(this.sea === 'boat' && lev.k > .5 ? 'boat' : 'aqua'); else if (this.kind === 'buggy' && this.grounded && this.sand < .3) this.swap('bike'); } else if (near && (wet < .3 || this.inside)) this.swap('bike');
   }
   // the rider sits on the seat and moves along with the bike
   seat() { const q = this.K.sit, la = q.lean * D2R; this.world(t1.copy(q.h).sub(COM), this.hip.p); this.world(t1.set(0, q.h.y + SPINE * Math.cos(la), q.h.z - SPINE * Math.sin(la)).sub(COM), this.chest.p); this.hip.v.copy(this.vel); this.chest.v.copy(this.vel); }
   reset(x, z, yaw = 0, speed = 0, y = -1e9) {
-    { const air = y > -1e8 && (deck.on && deckTop(x, z, y) > -1e8 || climb.on && climb.top(x, z, y) > -1e8), wet = air ? 0 : seaAt(x, z, y > -1e8 ? y : undefined); this.sand = air ? 0 : sandAt(x, z); this.hull = null; this.fit(wet > .6 && !towerAt(x, z) ? this.sea === 'boat' && lev.k > .5 ? 'boat' : 'board' : this.kind === 'buggy' && this.sand > .5 && !air ? 'buggy' : 'bike'); }
+    { const air = y > -1e8 && (deck.on && deckTop(x, z, y) > -1e8 || climb.on && climb.top(x, z, y) > -1e8), wet = air ? 0 : seaAt(x, z, y > -1e8 ? y : undefined); this.sand = air ? 0 : sandAt(x, z); this.hull = null; this.fit(wet > .6 && !towerAt(x, z) ? this.sea === 'boat' && lev.k > .5 ? 'boat' : 'aqua' : this.kind === 'buggy' && this.sand > .5 && !air ? 'buggy' : 'bike'); }
     const Y = surf(x, z, y); surfNormal(x, z, Y, .8, n_); this.q.setFromAxisAngle(t1.set(0, 1, 0), yaw);
     f_.set(0, 0, -1).applyQuaternion(this.q); r_.crossVectors(f_, n_).normalize(); f_.crossVectors(n_, r_);
     this.q.setFromRotationMatrix(new Matrix4().makeBasis(r_, n_, t1.copy(f_).negate()));
@@ -104,18 +107,11 @@ export class Bike {
   arcade(dt) {
     const I = this.input, s = this.vel.length(), a = this.steerIn || 0, w = clamp(I.steer, -1, 1), more = w * a >= 0 && Math.abs(w) > Math.abs(a), d = dt * (more ? 6.5 : 13); this.steerIn = a + clamp(w - a, -d, d);
     const near = this.grounded || this.air < .22;                                      // small hops do not switch the steering off
-    // brake and steer together: the tail steps out and the bike carves tighter; let go and it snaps back straight
-    const go = near && I.brake > .2 && Math.abs(this.steerIn) > (this.sliding ? .12 : .4) && s > (this.sliding ? 9 : 15) && !this.aboard;
+    // Space and steer: the tail steps out and the bike carves tighter; let go and it snaps back straight
+    const go = near && I.drift && Math.abs(this.steerIn) > (this.sliding ? .10 : .25) && s > (this.sliding ? 5 : 8) && !this.aboard;
     if (go) { if (!this.sliding) this.slideT = 0; this.slideT += dt; } else if (this.sliding && this.slideT > .7) this.events.push({ t: 'slide', time: this.slideT }); this.sliding = go;
     this.slide = lerp(this.slide || 0, go ? 1 : 0, 1 - Math.exp(-dt * (go ? 9 : 7))); this.hold = lerp(this.hold ?? 1, near ? 1 : .36, 1 - Math.exp(-dt * 14));
-    // Rolling from rail to rail takes longer than deflecting a bar.
-    let helm=this.steerIn;
-    if(this.kind==='board'){
-      const aim=.69*helm+.31*clamp(this.roll*1.55,-1,1);
-      this.carve=lerp(this.carve||0,aim,1-Math.exp(-dt*8.6));
-      helm=.25*helm+.75*this.carve;
-    }
-    const turn = this.turn = helm * 54 / (s + 12) * clamp(s / 7, 0, 1) * this.hold * (this.kind === 'board' ? 1.08 : 1) * (1 + .45 * this.slide) * (1 + .6 * clamp((s - 58) / (this.top > 90 ? 60 : 90), 0, 1)) + (realm.on ? realm.on.turn(this) : 0); if (near) this.straight(dt, s); if (Math.abs(turn) < 1e-4) return;
+    const turn = this.turn = this.steerIn * 54 / (s + 12) * clamp(s / 7, 0, 1) * this.hold * (this.kind === 'aqua' ? 1.08 : 1) * (1 + .62 * this.slide) * (this.rev ? -.8 : 1) * (1 + .6 * clamp((s - 58) / (this.top > 90 ? 60 : 90), 0, 1)) + (realm.on ? realm.on.turn(this) : 0); if (near) this.straight(dt, s); if (Math.abs(turn) < 1e-4) return;
     q1.setFromAxisAngle(near ? this.gn : t1.set(0, 1, 0), -turn * dt); for (const o of [this.vel, this.hip.v, this.chest.v]) o.applyQuaternion(q1); if (!near) return;
     this.q.premultiply(q1).normalize(); this.w.applyQuaternion(q1); for (const o of [this.hip, this.chest]) o.p.sub(this.p).applyQuaternion(q1).add(this.p);
   }
@@ -124,7 +120,7 @@ export class Bike {
   // the more firmly the nose is held on the way it is travelling (or on the drift you asked for).
   straight(dt, s) {
     const k = clamp((s - 62) / 45, 0, 1); if (!k || this.crashed) return; const g = this.gn, f = f_.set(0, 0, -1).applyQuaternion(this.q), a = t1.copy(this.vel); f.addScaledVector(g, -f.dot(g)); a.addScaledVector(g, -a.dot(g)); if (f.lengthSq() < .05 || a.lengthSq() < 1) return;
-    const e = Math.atan2(t2.crossVectors(f, a).dot(g), f.dot(a)) - this.steerIn * .52 * this.slide, h = 1 - Math.exp(-dt * 16 * k); this.w.addScaledVector(g, -this.w.dot(g) * h); q1.setFromAxisAngle(g, clamp(e, -1, 1) * h); this.q.premultiply(q1).normalize(); for (const o of [this.hip, this.chest]) o.p.sub(this.p).applyQuaternion(q1).add(this.p);
+    const e = Math.atan2(t2.crossVectors(f, a).dot(g), f.dot(a)) - this.steerIn * TAIL * this.slide, h = 1 - Math.exp(-dt * 16 * k); this.w.addScaledVector(g, -this.w.dot(g) * h); q1.setFromAxisAngle(g, clamp(e, -1, 1) * h); this.q.premultiply(q1).normalize(); for (const o of [this.hip, this.chest]) o.p.sub(this.p).applyQuaternion(q1).add(this.p);
   }
 
   step(dt) {
@@ -143,9 +139,9 @@ export class Bike {
     this.steer = lerp(this.steer, easy ? clamp(this.steerIn * (.05 + 1.6 / (vv + 4)), -.5, .5) - this.steerIn * .55 * sl : clamp(Math.atan(K0.L * kTurn), -.62, .62), 1 - Math.exp(-dt * 22));
     // ---- wheels ----
     let on = 0, drive = 0; const NG = car ? v() : null;
-    const gas = this.crashed ? 0 : I.gas * (this.aboard && !this.pad ? clamp((ROOF - speed) / 6, 0, 1) : 1), brk = this.crashed ? .15 : I.brake * (1 - .85 * sl), nitro = this.wantBoost(I) && !this.crashed, gift = !nitro && this.burst > 0 && !this.crashed, boosting = nitro || gift; this.burst = Math.max(0, this.burst - dt); if (this.grounded) { this.plunge = false; this.kicks = 0; }
-    if (nitro) this.boost = Math.max(0, this.boost - dt / 1.25); else if (this.grounded) { this.boost = Math.min(1, this.boost + dt * .10 + (this.bank || 0)); this.bank = 0; } this.nitroT = Math.max(0, (this.nitroT || 0) - dt); if (nitro && !this.wasOn && !this.nitroT && this.vel.length() < this.top + 80) { this.nitroT = 1.1; F0.set(0, 0, -1).applyQuaternion(this.q); if (!this.grounded) F0.setY(0).normalize(); for (const o of [this.vel, this.hip.v, this.chest.v]) o.addScaledVector(F0, (this.grounded ? 30 : 12) * Math.min(1, .35 + this.boost)); F0.set(fx, fy, fz); this.events.push({ t: 'nitro' }); } this.wasOn = nitro; this.clear();
-    const afloat=this.kind==='board'&&!this.aboard&&!ride.on;
+    const gas = this.crashed ? 0 : I.gas * (this.aboard && !this.pad ? clamp((ROOF - speed) / 6, 0, 1) : 1), rev = this.rev = easy && !!I.back && I.brake > .1 && I.gas < .05 && this.grounded && !ride.on && speed < (this.rev ? 2.5 : .7), brk = this.crashed ? .15 : rev ? 0 : I.brake * (1 - .85 * sl), nitro = this.wantBoost(I) && !this.crashed, gift = !nitro && this.burst > 0 && !this.crashed, boosting = nitro || gift; this.burst = Math.max(0, this.burst - dt); if (this.grounded) { this.plunge = false; this.kicks = 0; }
+    if (nitro) this.boost = Math.max(0, this.boost - dt / (1.25 * this.tank)); else if (this.grounded) { this.boost = Math.min(1, this.boost + dt * .10 + (this.bank || 0)); this.bank = 0; } this.nitroT = Math.max(0, (this.nitroT || 0) - dt); if (nitro && !this.wasOn && !this.nitroT && this.vel.length() < this.top + 80) { this.nitroT = 1.1; F0.set(0, 0, -1).applyQuaternion(this.q); if (!this.grounded) F0.setY(0).normalize(); for (const o of [this.vel, this.hip.v, this.chest.v]) o.addScaledVector(F0, (this.grounded ? 30 : 12) * Math.min(1, .35 + this.boost)); F0.set(fx, fy, fz); this.events.push({ t: 'nitro' }); } this.wasOn = nitro; this.clear();
+    const afloat=this.kind==='aqua'&&!this.aboard&&!ride.on;
     const waterTime=seaClock.uT.value-this.acc;
     const water=afloat?seaAt(this.p.x,this.p.z,this.p.y):0;
     for (const W of this.wheels) {
@@ -184,7 +180,7 @@ export class Bike {
       // tyre
       const lon = hd.clone().addScaledVector(n, -hd.dot(n)).normalize(), lat = v().crossVectors(lon, n);
       const vl = vc.dot(lon), vs = vc.dot(lat); W.dirt = this.tick & 7 ? W.dirt : dirt(P.x, P.z, P.y);
-      if (NG) NG.add(n); const sh = d.share || 1; const mu = (d.front ? 1.62 : 1.56) * (this.wet > .5 ? .8 : 1) * K0.mu * (this.kind === 'board' && !d.front ? .93 : 1), cap = mu * N, side1 = 1 - .9 * sl;
+      if (NG) NG.add(n); const sh = d.share || 1; const mu = (d.front ? 1.62 : 1.56) * (this.wet > .5 ? .8 : 1) * K0.mu * (this.kind === 'aqua' && !d.front ? .93 : 1), cap = mu * N, side1 = 1 - .9 * sl;
       let Tq = 0;
       if (!d.front) { const e = this.engine(W.spin * d.r, gas) * sh; drive = e; Tq += e * d.r; Tq -= sh * brk * 520 * Math.sign(W.spin) * Math.min(1, Math.abs(W.spin) / 4); }
       else Tq -= sh * brk * 640 * Math.sign(W.spin) * Math.min(1, Math.abs(W.spin) / 4);
@@ -205,7 +201,7 @@ export class Bike {
     // rocket boost pushes in the air too; ramps with painted arrows throw you up to launch speed
     if (!(this.tick % 12)) { this.pad = on ? boostAt(this.p.x, this.p.z, this.p.y) : 0; this.wet = seaAt(this.p.x, this.p.z, this.p.y); this.sand = sandAt(this.p.x, this.p.z); this.ground = height(this.p.x, this.p.z); this.inside = towerAt(this.p.x, this.p.z) && plat(this.p.x, this.p.z, this.p.y) > this.ground ? 1 : 0; if (ride.on) { this.pad = on ? ride.on.boost(this.p.x, this.p.z) : 0; this.wet = this.sand = this.inside = 0; this.ground = ride.on.y + ride.on.q.h; } if (this.aboard) { this.pad = on ? deckPad(this.p.x, this.p.z) : 0; this.wet = this.inside = this.sand = 0; } if (on && this.inside && !this.pad) this.pad = floorRamp(this.p.x, this.p.z, this.p.y); if (this.pad) this.lift(speed, fx, fy, fz); else this.padWas = 0; if (!(this.tick % 24)) this.suits(); }
     if (on) { const g = this.gn; g.set(0, 0, 0); for (const W of this.wheels) if (W.on) g.add(W.n); g.normalize(); }
-    if (!this.crashed) { const top = ride.on ? Math.min(this.top, TRACK) : this.cap ? Math.min(this.top, this.cap) : this.top, slow = this.cap && !ride.on ? 4600 : 2600; let push = gift ? (on || realm.on ? 0 : speed < this.most() + 10 ? 2600 : 0) : boosting ? (ride.on ? 14500 : this.cap && speed > top + 32 ? 0 : on ? 20000 : 5200) : on && !this.pad && !this.inside && !ride.on && speed > top ? -slow * Math.min(1, (speed - top) / 18) : 0; if (this.aboard && on && !this.pad) push = speed > ROOF ? -3000 * Math.min(1, (speed - ROOF) / 6) : gas > .1 ? 4300 * gas * Math.min(1, (ROOF - speed) / 8) : 0; else if (on && gas > .1 && speed < top - 3) push += (easy ? 3000 * Math.min(1, (top - 3 - speed) / 5) : 1500) * gas * (1 + Math.max(0, top - 58) / 28); if (easy && on && brk > .1 && speed > 2) push -= 2800 * brk * Math.min(1, speed / 6); if (this.pad && speed > 4 && speed < this.most()) push += this.pad === 2 ? 9000 : 7000; if (this.inside && on && gas > .1 && speed < 108) push += 4200; if (push) { const D0 = on ? F0 : t2.set(fx, 0, fz).normalize(); for (const o of [this.vel, this.hip.v, this.chest.v]) o.addScaledVector(D0, push / M * dt); } }
+    if (!this.crashed) { const top = ride.on ? Math.min(this.top, TRACK) : this.cap ? Math.min(this.top, this.cap) : this.top, slow = this.cap && !ride.on ? 4600 : 2600; let push = gift ? (on || realm.on ? 0 : speed < this.most() + 10 ? 2600 : 0) : boosting ? (ride.on ? 14500 : this.cap && speed > top + 32 ? 0 : on ? 20000 : 5200) : on && !this.pad && !this.inside && !ride.on && speed > top ? -slow * Math.min(1, (speed - top) / 18) : 0; if (this.aboard && on && !this.pad) push = speed > ROOF ? -3000 * Math.min(1, (speed - ROOF) / 6) : gas > .1 ? 4300 * gas * Math.min(1, (ROOF - speed) / 8) : 0; else if (on && gas > .1 && speed < top - 3) push += (easy ? 3000 * Math.min(1, (top - 3 - speed) / 5) : 1500) * gas * (1 + Math.max(0, top - 58) / 28); if (easy && on && brk > .1 && speed > .2) push -= M * (I.back ? 27 : 14) * brk * Math.min(1, speed / 4); if (this.pad && speed > 4 && speed < this.most()) push += this.pad === 2 ? 9000 : 7000; if (this.inside && on && gas > .1 && speed < 108) push += 4200; if (rev && on) push = clamp(-(speed + BACK) * 5, -24, 24) * M * I.brake;          /* S from a standstill: slowly backwards */ if (push) { const D0 = on ? F0 : t2.set(fx, 0, fz).normalize(); for (const o of [this.vel, this.hip.v, this.chest.v]) o.addScaledVector(D0, push / M * dt); } }
     for (const b of this.K.belly) { const P = this.world(b, v()), h = surf(P.x, P.z, P.y) + (afloat?swell(P.x,P.z,waterTime,water):0) - P.y; if (h > 0) { const vc = this.velAt(P, v()); surfNormal(P.x, P.z, P.y, .3, n_); const N = clamp(38000 * h - 900 * vc.dot(n_), 0, 16000); this.force(t3.copy(n_).multiplyScalar(N).addScaledVector(vc, -.25 * N / (vc.length() + 1)), P); } }
     for (const b of this.K.hull) {
       const P = this.world(b, v()), h = surf(P.x, P.z, P.y) - P.y; if (h <= 0) continue;
@@ -223,12 +219,12 @@ export class Bike {
       if (on) {
         if (car) { NG.normalize(); const rel = -Math.asin(clamp(R0.dot(NG), -1, 1)); this.relRoll = rel; this.T.addScaledVector(F0, -(rel - this.steerIn * -.05) * (this.assist ? 5200 : 1500) - wr * 420); }
         else if (easy) {                 // the lean is measured from the ground, not from the sky, so a side slope can never add up to a fall
-          const g = this.gn, rel = Math.atan2(-R0.dot(g), U0.dot(g)), slope = this.roll - rel, k = this.leanK = this.kind === 'board' ? clamp(leanT * 1.1 - .5 * clamp(slope, -.7, .7), -.74, .74) : .60 * Math.tanh((leanT * (slope * leanT < 0 ? 1 - .75 * Math.min(1, Math.abs(slope)) : 1) - .42 * clamp(slope, -.7, .7)) / .60), over = Math.abs(rel) - .82; this.relRoll = rel;
+          const g = this.gn, rel = Math.atan2(-R0.dot(g), U0.dot(g)), slope = this.roll - rel, k = this.leanK = .60 * Math.tanh((leanT * (slope * leanT < 0 ? 1 - .75 * Math.min(1, Math.abs(slope)) : 1) - .42 * clamp(slope, -.7, .7)) / .60), over = Math.abs(rel) - .82; this.relRoll = rel;
           this.T.addScaledVector(F0, (k - rel) * 17500 - wr * 1850 - (over > 0 ? Math.sign(rel) * Math.min(over, .6) * 26000 : 0));
-        } else this.T.addScaledVector(F0, (leanT * (this.kind === 'board' ? 1.1 : 1) - this.roll) * 6600 - wr * 1250);
-        if (easy) { if (vv > 3 && speed > 0) { const c = Math.atan2(-this.vel.x, -this.vel.z) - Math.atan2(-F0.x, -F0.z), dy = Math.atan2(Math.sin(c), Math.cos(c)); this.T.addScaledVector(U0, 19 * gk[1] * (clamp(dy - this.steerIn * .52 * sl, -.7, .7) * 190 - wy * 24)); } else this.T.addScaledVector(U0, -wy * 60 * gk[1]); }        // the nose follows the way you are going, or points into the slide
+        } else this.T.addScaledVector(F0, (leanT - this.roll) * 6600 - wr * 1250);
+        if (easy) { if (vv > 3 && speed > 0) { const c = Math.atan2(-this.vel.x, -this.vel.z) - Math.atan2(-F0.x, -F0.z), dy = Math.atan2(Math.sin(c), Math.cos(c)); this.T.addScaledVector(U0, 19 * gk[1] * (clamp(dy - this.steerIn * TAIL * sl, -.8, .8) * 190 - wy * 24)); } else this.T.addScaledVector(U0, -wy * 60 * gk[1]); }        // the nose follows the way you are going, or points into the slide
         else if (vv > 2) this.T.addScaledVector(U0, (-kTurn * speed * Math.cos(this.roll) - wy) * 55 * gk[1] * Math.min(on, 1.5));
-        if (this.kind === 'board' && vv > 6 && !easy) { const c = Math.atan2(-this.vel.x, -this.vel.z) - Math.atan2(-F0.x, -F0.z), d = Math.atan2(Math.sin(c), Math.cos(c)), o = Math.abs(d) - .22; if (o > 0) this.T.addScaledVector(U0, Math.sign(d) * Math.min(o, .8) * 1500 - wy * 60); }        // the fins: the tail slides a little, then holds
+        if (this.kind === 'aqua' && vv > 6 && !easy) { const c = Math.atan2(-this.vel.x, -this.vel.z) - Math.atan2(-F0.x, -F0.z), d = Math.atan2(Math.sin(c), Math.cos(c)), o = Math.abs(d) - .22; if (o > 0) this.T.addScaledVector(U0, Math.sign(d) * Math.min(o, .8) * 1500 - wy * 60); }        // the floats' fins: the tail slides a little, then holds
         if (this.assist) this.T.addScaledVector(R0, -wp * 26 - (car ? 0 : I.lean > 0 ? I.lean * 60 : I.lean * 170));
         if (easy) this.level(F0, I, speed, gk[0]);
       } else {
@@ -287,12 +283,12 @@ export class Bike {
     if (wasPre > .15 && !this.pre && on && !I.preload) { this.pop = .20; this.popK = wasPre; this.events.push({ t: 'pop', k: wasPre }); }
     if (this.pop > 0) { this.pop -= dt; if (on) { const hop = (this.assist ? 26 : 15) * this.popK * dt; for (const o of [this.vel, H.v, C.v]) o.addScaledVector(U0, hop); } }
     this.leanF = lerp(this.leanF, I.lean, 1 - Math.exp(-dt * 7)); this.leanS = lerp(this.leanS, I.side || 0, 1 - Math.exp(-dt * 7));
-    const tr = !on && I.trick && !(this.assist && this.eta < .36) ? this.kind === 'board' ? 'grab' : this.kind === 'buggy' ? 'nohand' : I.trick : null; if (tr) { this.trick = tr; this.trickT = Math.min(1, this.trickT + dt * 3.6); } else { this.trickT = Math.max(0, this.trickT - dt * 4.2); if (!this.trickT) this.trick = null; }
+    const tr = !on && I.trick && !(this.assist && this.eta < .36) ? this.kind === 'buggy' ? 'nohand' : I.trick : null; if (tr) { this.trick = tr; this.trickT = Math.min(1, this.trickT + dt * 3.6); } else { this.trickT = Math.max(0, this.trickT - dt * 4.2); if (!this.trickT) this.trick = null; }
     const s = this.stand, lf = clamp(this.leanF + (this.boosting && on ? .55 : 0), -1, 1), tk = this.trickT * this.trickT * (3 - 2 * this.trickT);
-    const h = t1.copy(KT.sit.h).lerp(KT.stand.h, s); h.y -= (this.pre * .13 + Math.max(lf, 0) * .02 + Math.max(-lf, 0) * .10 * s) * by; h.y += this.pop > 0 ? .10 * by : 0; const deckK = this.kind === 'board' ? .55 : by;
-    h.z += (lf > 0 ? -lf * .20 : -lf * .27) * deckK; h.x += this.leanS * .13 * by;
+    const h = t1.copy(KT.sit.h).lerp(KT.stand.h, s); h.y -= (this.pre * .13 + Math.max(lf, 0) * .02 + Math.max(-lf, 0) * .10 * s) * by; h.y += this.pop > 0 ? .10 * by : 0;
+    h.z += (lf > 0 ? -lf * .20 : -lf * .27) * by; h.x += this.leanS * .13 * by;
     let lean = lerp(KT.sit.lean, KT.stand.lean, s) + by * (lf * (lf > 0 ? 6 : 13) + this.pre * 12 - (I.gas > .5 && on ? -3 : 0));
-    if (this.trick === 'superman') { h.y += .40 * tk; h.z += .72 * tk; lean += 34 * tk; } else if (this.trick === 'nohand') { h.y += .03 * tk * by; lean -= 42 * tk * by; } else if (this.trick === 'grab') { h.y -= .20 * tk; lean += 30 * tk; } else if (this.trick === 'cancan') { h.x -= .14 * tk; h.y += .06 * tk; } else if (this.trick === 'heel') { h.y += .20 * tk; lean += 8 * tk; }
+    if (this.trick === 'superman') { h.y += .40 * tk; h.z += .72 * tk; lean += 34 * tk; } else if (this.trick === 'nohand') { h.y += .03 * tk * by; lean -= 42 * tk * by; } else if (this.trick === 'cancan') { h.x -= .14 * tk; h.y += .06 * tk; } else if (this.trick === 'heel') { h.y += .20 * tk; lean += 8 * tk; }
     // the body stays more upright than the bike in a turn; leans in when asked
     const cr = ((on ? -.42 : -.25) * clamp(this.roll, -1.1, 1.1) + this.leanS * .28) * by, la = lean * D2R;
     const tors = t2.set(Math.sin(cr) * Math.cos(la), Math.cos(cr) * Math.cos(la), -Math.sin(la)).multiplyScalar(SPINE), ct = t3.copy(h).add(tors).sub(COM);
@@ -390,6 +386,9 @@ export class Bike {
     this.vel.y += 9 * .4 ** this.kicks++; this.p.y += .5; this.trick = null; this.trickT = 0; this.aim = null; this.boosting = false; this.events.push(left); return true;      /* pushing off lifts him, but only once per jump: nobody climbs by changing over and over */
   }
   // wings away: a plain free fall, flat on the air. Pushing forward tips him over into a dive, head first; letting go levels him out again
+  // out of his own jump, on foot: everything a flight needs to know, as if he had just left the ground here
+  leap(yaw) { const V = this.vel, p = this.p; this.free = null; this.grounded = this.crashed = false; for (const o of [this.hip, this.chest]) { o.p.copy(p); o.v.copy(V); } this.q.setFromAxisAngle(t1.set(0, 1, 0), yaw); this.w.set(0, 0, 0); this.air = 0; this.kicks = 0; this.takeP = p.clone(); this.airTop = this.takeoffY = p.y; this.suit = { t: 0, yaw, from: p.clone() }; }
+  spread(yaw) { const V = this.vel; V.y = Math.max(V.y, -30) + 9; const s = Math.max(V.length(), 26); this.p.y += .3; this.trick = this.aim = null; this.trickT = 0; this.boosting = false; this.suit = { t: 0, yaw, pitch: Math.asin(clamp(V.y / s, -.9, .9)), bank: 0, sp: s, air0: 0, from: this.p.clone(), foot: true }; this.kicks = 1; this.events.push({ t: 'spread' }); }
   dive(on = !this.suit?.dive) { const S = this.suit; if (!S || S.t < .15 || !!S.dive === on) return false; S.dive = on; S.head = S.fresh = false; this.events.push({ t: on ? 'dive' : 'wings' }); return true; }
   fly(dt) {
     const S = this.suit, I = this.input; if (S.done) return; S.t += dt; const dk = S.dk = (S.dk || 0) + ((S.dive ? 1 : 0) - (S.dk || 0)) * (1 - Math.exp(-dt * (S.dive ? 5 : 4))); this.tick = (this.tick | 0) + 1; this.air += dt; this.grounded = false; this.pre = 0;
@@ -440,7 +439,7 @@ export class Bike {
     const lie=dk*(1-hk); if(lie>.001) { this.q.copy(q1).multiply(qi.setFromAxisAngle(t1.set(1, 0, 0), S.pitch+(-.10+.30*Math.max(0,-lean)-S.pitch)*lie)).multiply(qi.setFromAxisAngle(t1.set(0, 0, 1), -S.bank*(1-.62*lie))); f_.set(0, 0, -1).applyQuaternion(this.q); u_.set(0, 1, 0).applyQuaternion(this.q); } /* it carries you for as long as you like */ this.p.addScaledVector(this.vel, dt); this.w.set(0, 0, 0); this.roll = S.bank; this.hip.p.copy(this.p); this.hip.v.copy(this.vel); this.chest.p.copy(this.p).addScaledVector(f_, SPINE * .97).addScaledVector(u_, SPINE * .16); this.chest.v.copy(this.vel); this.airTop = Math.max(this.airTop, this.p.y);
     if (!(this.tick % 12)) { this.wet = seaAt(this.p.x, this.p.z, this.p.y); this.spot(); }
     /* he falls several metres between two pictures, so what lies between the last place and this one counts too: no roof is fallen through */
-    const top = surf(this.p.x, this.p.z, Math.max(this.p.y, Math.min(S.py ?? -1e9, this.p.y + 14))); S.py = this.p.y; if (this.p.y - top < 1.5 + Math.max(0, -this.vel.y) * .012) { const up = top + .4 - this.p.y; if (up > 0) for (const p of [this.p, this.hip.p, this.chest.p]) p.y += up; if (S.dive && S.dk > .2 && S.t > .35) { S.done = true; this.events.push({ t: 'hero', v: this.vel.length() }); } else this.mount(true); }
+    const top = surf(this.p.x, this.p.z, Math.max(this.p.y, Math.min(S.py ?? -1e9, this.p.y + 14))); S.py = this.p.y; if (this.p.y - top < 1.5 + Math.max(0, -this.vel.y) * .012) { const up = top + .4 - this.p.y; if (up > 0) for (const p of [this.p, this.hip.p, this.chest.p]) p.y += up; if (S.dive && S.dk > .2 && S.t > .35) { S.done = true; this.events.push({ t: 'hero', v: this.vel.length() }); } else if (S.foot && !S.done && S.t > .2) { S.done = true; this.events.push({ t: 'feet', v: Math.max(0, -this.vel.y) }); } else if (!S.done) this.mount(true); }
   }
   mount(ground) {                       // back on the bike, on the ground or in mid air
     const S = this.suit; if (!S) return; if (ground) this.kicks = 0; const keep = { boost: this.boost, air: this.air, takeP: this.takeP, airTop: this.airTop, takeoffY: this.takeoffY }, V = this.vel.clone(), P = this.p.clone(), dist = Math.hypot(P.x - S.from.x, P.z - S.from.z);
