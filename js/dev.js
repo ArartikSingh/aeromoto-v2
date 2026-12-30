@@ -46,7 +46,7 @@ export class Dev {
     if (this.state !== 'list') return; const A = window.aero, S = A.story(), B = this.menu.B, my = ++this.n, last = k >= FIGHT, at = last ? 16 : k;
     try {
       if (B.contains('play')) A.toMenu(); this.menu.open('dev'); this.state = 'wait'; if (B.contains('nav')) this.$('devback').focus(); await nap(60);
-      if (k !== OWN) { await S.make(S.h.ready); if (at >= 14) await A.openSpace(); if (last) await S.lastFight(); } if (my !== this.n) return; this.state = 'go';
+      if (k !== OWN) { A.load.full = true; try { await A.worlds(); if (last) await S.lastFight(); } finally { A.load.full = false; } } if (my !== this.n) return; this.state = 'go';
       if (k === OWN) { if (!this.restore(S)) { this.state = 'list'; this.back(); return; } } else this.aside(S, k ? { step: at, n: 0, has: HAS(at), code: CODE(at), ck: 'hill', seed: S.own.seed } : { step: 0, n: 0, has: {} });
       A.tale(); for (let i = 0; S.busy || !S.on; i++) { if (i > 1500) throw new Error('the story did not start'); await nap(60); }
       if (last) await this.fight(S, k === ENDING); else if (k > 0) this.place(A, S, k); B.remove('dev');

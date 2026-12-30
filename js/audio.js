@@ -11,18 +11,25 @@ const HILL = Object.keys(SONGS).filter(k => k.startsWith('hill')), BEAT = 60 / 6
 const cl = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x, up = (x, a, b) => { x = cl((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 // Breaking glass is quiet and muffled, as if heard through the helmet: loudness, and everything above this pitch is taken off
 const SOFT = { blow: [1.35, 430], smash: [.5, 1100], tinkle: [.45, 3000] };
+const PHONE = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent);
+// a moment of nothing. On a phone every player is woken by the first tap with this, and gets its song only when that is due: five songs loading at once cost a ride dearly
+const hush = () => { const n = 1600, b = new Uint8Array(44 + n), d = new DataView(b.buffer), t = (o, s) => [...s].forEach((c, i) => b[o + i] = c.charCodeAt(0)); t(0, 'RIFF'); d.setUint32(4, 36 + n, true); t(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); t(36, 'data'); d.setUint32(40, n, true); b.fill(128, 44); return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); };
 export class Sound {
   constructor() { this.on = false; this.muted = false; this.buf = {}; this.last = {}; this.raw = {}; for (const n of [...ONCE, ...Object.keys(LOOP)]) this.raw[n] = fetch(`sfx/${n}.mp3`).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null); }
   start() {
     if (this.on) return; const C = new (window.AudioContext || window.webkitAudioContext)(); C.resume(); this.wire(C);
-    this.mus = C.createGain(); this.mus.connect(this.master); this.now = this.heard = ''; this.held = false; this.no = 0; this.fresh = true; this.songs = {};
+    this.mus = C.createGain(); this.mus.connect(this.master); this.now = this.heard = ''; this.held = false; this.no = 0; this.fresh = true; this.songs = {}; const none = PHONE && hush();
     // phones only allow a song that was started by a tap: every song starts here, silent, and rests until its world comes
     for (const [k, [file, , , from]] of Object.entries(SONGS)) {
-      const el = new Audio(file), g = C.createGain(), lp = C.createBiquadFilter(), list = HILL.length > 1 && HILL.includes(k); g.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 20000; lp.Q.value = .5; el.loop = !list; el.preload = 'auto'; C.createMediaElementSource(el).connect(g); g.connect(lp); lp.connect(this.mus);
-      const s = this.songs[k] = { el, g: g.gain, f: lp.frequency, off: 0, held: false }; el.play().then(() => { if (this.now !== k) { el.pause(); el.currentTime = from; } }).catch(() => { });
-      if (list) el.addEventListener('timeupdate', () => { if (this.now === k && !s.off && el.duration - el.currentTime < TAIL) { this.no++; this.next = true; this.music('hill'); } });          // the next song of the hill, before this one has quite run out
+      const el = new Audio(none || file), g = C.createGain(), lp = C.createBiquadFilter(), list = HILL.length > 1 && HILL.includes(k); g.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 20000; lp.Q.value = .5; el.loop = !list; el.preload = 'auto'; C.createMediaElementSource(el).connect(g); g.connect(lp); lp.connect(this.mus);
+      const s = this.songs[k] = { el, due: none ? file : '', g: g.gain, f: lp.frequency, off: 0, held: false }; el.play().then(() => { if (this.now !== k) { el.pause(); el.currentTime = from; } }).catch(() => { });
+      if (list) el.addEventListener('timeupdate', () => { if (this.now === k && !s.due && el.duration - el.currentTime < 45) this.prime(HILL[(this.no + 1) % HILL.length]); if (this.now === k && !s.due && !s.off && el.duration - el.currentTime < TAIL) { this.no++; this.next = true; this.music('hill'); } });          // the next song of the hill, before this one has quite run out
     }
   }
+  // gives a player its song, if it does not have it yet
+  prime(k) { const s = this.songs?.[k]; if (!s?.due) return; s.el.src = s.due; s.due = ''; s.el.currentTime = SONGS[k][3]; }
+  // the recordings are unpacked while the menu is up, one after another, not at the moment the ride begins
+  async early() { if (this.dec || !window.OfflineAudioContext) return; this.dec = {}; const O = new OfflineAudioContext(1, 1, 48000); for (const n in this.raw) { if (this.on) return; const b = await this.raw[n]; if (b && !this.on) await (this.dec[n] = O.decodeAudioData(b.slice(0)).catch(() => null)); } }
   wire(C) {
     for (const n of ['pointerdown', 'touchend', 'keydown']) addEventListener(n, () => this.watch(true), { passive: true });
     this.c = C; this.on = true; this.master = C.createGain(); this.master.gain.value = this.muted ? 0 : .8; this.master.connect(C.destination); this.all = C.createGain(); this.all.connect(this.master);
@@ -32,7 +39,7 @@ export class Sound {
     for (const n in LOOP) { const g = G[n] = { v: C.createGain(), s: null, to: {} }; g.v.gain.value = 0; g.v.connect(n.startsWith('eng') ? this.f.eng : n === 'wind' || n === 'flap' ? this.f.air : this.f[n]); }
     { const g = G.gale = { v: C.createGain(), s: null }; g.v.gain.value = 0; g.v.connect(this.f.gale); }        // the second wind in the golden rooms: the same recording, from another place in it, thin and high
     { const g = G.rain = { v: C.createGain(), s: null }, q = C.createBiquadFilter(); q.type = 'highpass'; q.frequency.value = 1500; q.Q.value = .4; g.v.gain.value = 0; g.v.connect(q); q.connect(this.bed); }        // rain: the running water recording without its low part
-    return this.ready = Promise.all(Object.keys(this.raw).map(n => this.raw[n].then(b => b && C.decodeAudioData(b.slice(0))).then(b => { if (!b) return; this.buf[n] = b; const l = LOOP[n]; if (!l) return; const s = G[n].s = C.createBufferSource(); s.buffer = b; s.loop = true; s.loopStart = .1; s.loopEnd = .1 + l[0]; s.connect(G[n].v); s.start(0, .1); if (n === 'wind') { const s2 = G.gale.s = C.createBufferSource(); s2.buffer = b; s2.loop = true; s2.loopStart = .1; s2.loopEnd = .1 + l[0]; s2.connect(G.gale.v); s2.start(0, 2.9); } if (n === 'water') { const s2 = G.rain.s = C.createBufferSource(); s2.buffer = b; s2.loop = true; s2.loopStart = .1; s2.loopEnd = .1 + l[0]; s2.playbackRate.value = 1.45; s2.connect(G.rain.v); s2.start(0, 1.7); } }).catch(() => { })));
+    return this.ready = Promise.all(Object.keys(this.raw).map(n => this.raw[n].then(async b => b && (await this.dec?.[n] || C.decodeAudioData(b.slice(0)))).then(b => { if (!b) return; this.buf[n] = b; const l = LOOP[n]; if (!l) return; const s = G[n].s = C.createBufferSource(); s.buffer = b; s.loop = true; s.loopStart = .1; s.loopEnd = .1 + l[0]; s.connect(G[n].v); s.start(0, .1); if (n === 'wind') { const s2 = G.gale.s = C.createBufferSource(); s2.buffer = b; s2.loop = true; s2.loopStart = .1; s2.loopEnd = .1 + l[0]; s2.connect(G.gale.v); s2.start(0, 2.9); } if (n === 'water') { const s2 = G.rain.s = C.createBufferSource(); s2.buffer = b; s2.loop = true; s2.loopStart = .1; s2.loopEnd = .1 + l[0]; s2.playbackRate.value = 1.45; s2.connect(G.rain.v); s2.start(0, 1.7); } }).catch(() => { })));
   }
   // how loud the music and everything else should be, how many seconds it takes, and when it starts. The music goes first
   hush(mus, fx, secs, wait = 0) { if (!this.on) return; const t = this.c.currentTime, go = (p, v, w) => { if (!p) return; const now = p.value; p.cancelScheduledValues(t); p.setValueAtTime(now, t); p.setTargetAtTime(v, t + w, secs / 3); if (!v) p.linearRampToValueAtTime(0, t + w + secs * 2.5); }; if (mus !== null) go(this.mus?.gain, mus, wait * .1); go(this.all.gain, fx, wait); }
@@ -45,7 +52,7 @@ export class Sound {
     const go = () => {
       if (this.now !== k) return; const t = this.c.currentTime, set = (p, v) => { p.cancelScheduledValues(t); p.setValueAtTime(v, t); }, end = jump ? .5 : over ? 2.4 : 6; if (over) this.thud(t);
       if (old) { set(old.g, old.g.value); old.g.linearRampToValueAtTime(0, t + end); if (over) { set(old.f, 9000); old.f.exponentialRampToValueAtTime(240, t + .7); } this.rest(was, end * 1000 + 400); }
-      if (!s) return; s.done = false; const [, loud, soft, from] = SONGS[k], w = jump ? 0 : over ? .5 : .3, hill = HILL.includes(k); clearTimeout(s.off); s.off = 0; set(this.mus.gain, 1); set(s.g, 0); set(s.f, over ? 260 : 20000); if (over) { s.f.setValueAtTime(260, t + w); s.f.exponentialRampToValueAtTime(20000, t + w + 3); }
+      if (!s) return; this.prime(k); if (k === 'space') this.prime('clash'); s.done = false; const [, loud, soft, from] = SONGS[k], w = jump ? 0 : over ? .5 : .3, hill = HILL.includes(k); clearTimeout(s.off); s.off = 0; set(this.mus.gain, 1); set(s.g, 0); set(s.f, over ? 260 : 20000); if (over) { s.f.setValueAtTime(260, t + w); s.f.exponentialRampToValueAtTime(20000, t + w + 3); }
       if (hill ? first || this.next : Math.abs(s.el.currentTime - from) > .02) s.el.currentTime = from; this.next = false; this.roll(s); s.g.setTargetAtTime(loud, t + w, soft);
     };
     if (jump) { const two = BEAT * 2, x = (((ON - old.el.currentTime) % two) + two) % two; this.turn = setTimeout(go, Math.max(0, x * 1000 - 25)); } else go();

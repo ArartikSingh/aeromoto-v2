@@ -1,5 +1,6 @@
 // Story mode. It starts with the opening film and then with next to nothing: the hill, the bike and him. Everything else is earned from the people
 // of his dream, one errand after the other. The endless mode knows nothing of all this: there "can" always says yes.
+import { rest } from './calm.js';
 import * as T from '../vendor/three.module.min.js';
 import { height, surf, seaAt, jumpsNear, roadAt, towerAt, houseAt, HOUSE, summitX, world, sandAt, cityMask, peakAt, wildsNear } from './terrain.js';
 import { Camps, Ideas } from './camp.js';
@@ -34,7 +35,7 @@ export class Story {
   // ---- beginning and leaving ----
   // everything the story needs, made quietly beforehand
   async make(ready) {
-    if (this.making) return this.making; return this.making = (async () => { this.film = new Opening(window.aero, this.near, await import('./terrain.js')); const C = new Camps(this.near); for (const _ of C.parts()) await nap(LITE ? 30 : 8); this.ideas = new Ideas(this.near); this.rally = new Rally(this.near, { house: (x, z) => this.house(x, z), snd: this.h.snd }); this.king = new Race(this.near);
+    if (this.making) return this.making; return this.making = (async () => { this.film = new Opening(window.aero, this.near, await import('./terrain.js')); const C = new Camps(this.near); for (const _ of C.parts()) await rest(LITE ? 30 : 8); this.ideas = new Ideas(this.near); this.rally = new Rally(this.near, { house: (x, z) => this.house(x, z), snd: this.h.snd }); this.king = new Race(this.near);
       const warm = async m => { if (!ready) return; const s = m.visible, n = m.count; m.visible = true; if (m.isInstancedMesh) m.count = 1; await ready(m, this.near); m.visible = s; if (m.isInstancedMesh) m.count = n; }; for (const k in C.groups) await warm(C.groups[k][0].m); await warm(this.ideas.mesh); this.ideas.mesh.count = 0; await warm(this.rally.rings.m[0].m); this.rally.hide(); this.camps = C; })();
   }
   async play(fresh = false) {
@@ -202,8 +203,8 @@ export class Story {
   // made ready piece by piece while he is on his way to the last race, so that the fight begins the moment the race is won
   lastFight() {
     return this.prep ||= (async () => {
-      const W = window.aero, [{ Boss }, { Finale }] = await Promise.all([import('./boss.js'), import('./finale.js')]); await W.openSpace(); const t0 = performance.now(), B = this.boss = new Boss(W, this.near); await nap(60); this.last = new Finale(B, this.film); this.made = Math.round(performance.now() - t0); const seen = new Set();
-      const all = function* (F) { yield* B.parts(); yield* F.parts(); }; for (const o of all(this.last)) { if (!o?.material) { await nap(16); continue; } const k = (o.material?.uuid || '') + !!o.isInstancedMesh; if (seen.has(k)) continue; seen.add(k); await W.warm(o, this.near); } return B;
+      const W = window.aero, [{ Boss }, { Finale }] = await Promise.all([import('./boss.js'), import('./finale.js')]); await W.openSpace(); const t0 = performance.now(), B = this.boss = new Boss(W, this.near); await rest(60); this.last = new Finale(B, this.film); this.made = Math.round(performance.now() - t0); const seen = new Set();
+      const all = function* (F) { yield* B.parts(); yield* F.parts(); }; for (const o of all(this.last)) { if (!o?.material) { await rest(16); continue; } const k = (o.material?.uuid || '') + !!o.isInstancedMesh; if (seen.has(k)) continue; seen.add(k); await W.warm(o, this.near); } return B;
     })();
   }
   finale() { this.last.play(() => this.win()); }

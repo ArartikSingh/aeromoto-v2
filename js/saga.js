@@ -1,5 +1,6 @@
 // The story on foot: brings together the living places (wilds.js), their people (folk.js), the fighting (fight.js), the talking
 // (talk.js) and the errands (quests.js), so that main.js only needs one line for all of it.
+import { rest } from './calm.js';
 import { Bathers } from './bathers.js';
 import * as T from '../vendor/three.module.min.js';
 import { LITE } from './shared.js';
@@ -13,7 +14,7 @@ import { castlePush } from './castlemap.js';
 import { Talk } from './talk.js';
 import { Town } from './town.js';
 import { Quests } from './quests.js';
-const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), nap = ms => new Promise(ok => setTimeout(ok, ms)), $ = id => document.getElementById(id), R1 = Math.random, pick = L => L[R1() * L.length | 0], cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), NIL = v();
+const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), nap = rest, $ = id => document.getElementById(id), R1 = Math.random, pick = L => L[R1() * L.length | 0], cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), NIL = v();
 const GIANT = { ring: 'It opened once', hand: 'Still waiting to be held', dish: 'It listened to the stars', spine: 'Something walked here', drill: 'It dug until it slept', walker: 'It knelt and never rose', mast: 'Wind all the way up', pods: 'They never woke', skull: 'Nobody remembers its name', block: 'It held back a sea', skeleton: 'It came from the ocean' };
 export class Saga {
   // h: bike, store, snd, fx(), cam(), org(), rider(), seed(), trip(), shake(k), kick(k), word(text, p), add(points, style, label), slam(...), note(...), flash(k), soft() (aiming help), dust(p), playing()
