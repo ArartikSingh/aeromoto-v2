@@ -1,6 +1,7 @@
 // Through the sea and into the night: a tunnel mouth on the hill, the glass tunnel under water, the launch out of the sea,
 // and the drift down the night hill to the tunnel home. Claude's half: riding, driving, camera and changes of place.
 // What it all looks like is Astra's: seatube.js, nighthill.js, driftcar.js. The lines come from tools/make_night.py.
+import { kb, gp } from './keys.js';
 import * as T from '../vendor/three.module.min.js';
 import { U, LITE, keepAlpha } from './shared.js';
 import { Way, ride } from './climb.js';
@@ -108,7 +109,7 @@ export class Night {
   drive(dt, playing) {
     const h = this.h, b = h.bike, f = b.free; this.t += dt; if (this.t < 7.5 && this.where === 'night') this.land.arrive(this.t); if (f?.kind !== 'drift') return this.run(playing); if (!f.fly && f.s > 40) this.prepare(); this.cam(dt);
     if (!this.turned && f.build > .35) { this.turned = true; h.snd.play('wreck', .22, 1.7); h.snd.play('rev', .8, .8); h.kick(.5); } if (!this.shut && f.build >= 1) { this.shut = true; h.snd.play('land', .7, 1.4); h.snd.play('ignite', .6, 1.1); h.shake(.4); } if (!this.told && this.t > 3.4) { this.told = true; h.place('neon', 'Midnight Hill', 'First one down wins'); }
-    if (f.fly) return; if (f.t2 > 1.6 && !this.hint) { this.hint = 1; h.note('Steer and tap Space', 'Kick the tail out'); } if (this.hint === 1 && f.t2 > 7) { this.hint = 2; h.note('Steer against it', 'Catch the car'); } if (f.wrong > 1.6) { f.wrong = -3; h.note('Wrong way', 'R puts you back'); }
+    if (f.fly) return; if (f.t2 > 1.6 && !this.hint) { this.hint = 1; h.note(`Steer and tap ${document.body.classList.contains('pad') ? gp(0) : document.body.classList.contains('touch') ? 'Drift' : kb('Space')}`, 'Kick the tail out'); } if (this.hint === 1 && f.t2 > 7) { this.hint = 2; h.note('Steer against it', 'Catch the car'); } if (f.wrong > 1.6) { f.wrong = -3; h.note('Wrong way', document.body.classList.contains('pad') || document.body.classList.contains('touch') ? 'Turn round' : kb('KeyR') + ' puts you back'); }
     // rubber, smoke, clipping points, the other car
     const at = [-1, 1].map(s => v(s * .78, 0, 1.31).applyQuaternion(b.q).add(b.p)); for (const p of at) { p.y = b.p.y - .55; p.x -= this.hill.x; p.y -= this.hill.y; p.z -= this.hill.z; } this.skids.lay(at, Math.max(f.smoke, b.input.brake > .5 && f.sp > 12 ? .5 : 0));
     if (f.smoke > .1 && (this.puff = (this.puff || 0) - dt) < 0) { this.puff = .020; for (const s of [-1, 1]) h.fx().add(10, t1.set(s * .74, -.38, 1.35).applyQuaternion(b.q).add(b.p), t2.copy(b.vel).multiplyScalar(.16).add(v(0, .7, 0)), .30 + .42 * f.smoke, 1.25, 1, 2.0); }
@@ -197,16 +198,21 @@ export class Night {
 const CX = 2600, CZ = 4100;
 export class Mouths {
   constructor() { this.at = new Map(); this.show = []; this.near = 1e9; }
-  clear() { this.at.clear(); this.show = []; this.px = undefined; }
-  cell(i, j) {
-    const key = i * 100003 + j; let p = this.at.get(key); if (p !== undefined) return p; p = null; const first = i === 0 && j === -1, z0 = first ? -1480 : (j + .7 + .6 * hash(i, j, 302)) * CZ;
-    raw(() => { for (let k = 0, z = z0; k < (first ? 50 : 26) && !p; k++, z -= 42) for (const o of first ? [130, -130, 200, -200, 300, -300, 420, -420] : [0, 160, -160, 320, -320, 640, -640]) {     // the first one stands beside the way to the first city, not in it
+  clear() { this.at.clear(); this.show = []; this.px = undefined; this.job = null; this.todo = []; }
+  cell(i, j) { const p = this.at.get(i * 100003 + j); if (p !== undefined) return p; const g = this.find(i, j); let q; while (!(q = g.next()).done); return q.value; }
+  // looks for a good place, row by row, so the search can be spread over many pictures
+  *find(i, j) {
+    const key = i * 100003 + j; let p = null; const first = i === 0 && j === -1, z0 = first ? -1480 : (j + .7 + .6 * hash(i, j, 302)) * CZ;
+    for (let k = 0, z = z0; k < (first ? 50 : 26) && !p; k++, z -= 42) { raw(() => { for (const o of first ? [130, -130, 200, -200, 300, -300, 420, -420] : [0, 160, -160, 320, -320, 640, -640]) {     // the first one stands beside the way to the first city, not in it
       const x = (first ? summitX(z) : (i + (hash(i, j, 301) - .5) * .7) * CX) + o, L = lane(x, z).i, X = laneX(L, z); if (Math.abs(z - wallZ(X, wallBefore(z))) < 260 || towerAt(X, z) || seaAt(X, z - 30) > .02 || cityMask(X, z) > .06 || peakAt(X, z).h > (first ? 260 : 60)) continue;
-      const y = height(X, z), s = Math.max(Math.abs(height(X - 11, z) - y), Math.abs(height(X + 11, z) - y)), a = height(X, z + 26) - y, d = height(X, z - 14) - y; if (s > (first ? 6 : 4.5) || a > (first ? 20 : 14) || a < -4 || d > 1.5 || d < (first ? -10 : -8)) continue; const dx = laneX(L, z - 12) - laneX(L, z + 12); p = { x: X, y, z, yaw: Math.atan2(-dx, 24), slope: d / 14 }; break; } }); if (this.at.size > 400) this.at.clear(); this.at.set(key, p); return p;
+      const y = height(X, z), s = Math.max(Math.abs(height(X - 11, z) - y), Math.abs(height(X + 11, z) - y)), a = height(X, z + 26) - y, d = height(X, z - 14) - y; if (s > (first ? 6 : 4.5) || a > (first ? 20 : 14) || a < -4 || d > 1.5 || d < (first ? -10 : -8)) continue; const dx = laneX(L, z - 12) - laneX(L, z + 12); p = { x: X, y, z, yaw: Math.atan2(-dx, 24), slope: d / 14 }; break; } }); if (!p) yield; } if (this.at.size > 400) this.at.clear(); this.at.set(key, p); return p;
   }
+  pickOut(b) { const L = []; for (const [i, j] of this.want) { const p = this.at.get(i * 100003 + j); if (p) L.push(p); } const far = q => Math.hypot(q.x - b.p.x, (q.z - b.p.z) * (q.z > b.p.z + 60 ? 3 : 1)), was = this.show; this.show = L.sort((a, c) => far(a) - far(c)).slice(0, 3); if (this.show.length !== was.length || this.show.some((p, i) => p !== was[i])) this.fresh = true; }
   // returns the mouth the rider has just gone into
   update(b, on) {
-    this.near = 1e9; if (!on) { if (this.show.length) this.show = []; this.px = undefined; return null; } if (this.px === undefined || Math.hypot(b.p.x - this.px, b.p.z - this.pz) > 150) { this.px = b.p.x; this.pz = b.p.z; const L = []; for (let i = Math.floor(b.p.x / CX) - 1; i <= Math.floor(b.p.x / CX) + 2; i++) for (let j = Math.floor(b.p.z / CZ) - 3; j <= Math.floor(b.p.z / CZ) + 1; j++) { const p = this.cell(i, j); if (p) L.push(p); } const far = q => Math.hypot(q.x - b.p.x, (q.z - b.p.z) * (q.z > b.p.z + 60 ? 3 : 1)); this.show = L.sort((a, c) => far(a) - far(c)).slice(0, 3); this.fresh = true; }
+    this.near = 1e9; if (!on) { if (this.show.length) this.show = []; this.px = undefined; return null; } if (this.px === undefined || Math.hypot(b.p.x - this.px, b.p.z - this.pz) > 150) { this.px = b.p.x; this.pz = b.p.z; this.want = []; for (let i = Math.floor(b.p.x / CX) - 1; i <= Math.floor(b.p.x / CX) + 2; i++) for (let j = Math.floor(b.p.z / CZ) - 3; j <= Math.floor(b.p.z / CZ) + 1; j++) this.want.push([i, j]); const D = ([i, j]) => Math.hypot((i + .5) * CX - b.p.x, (j + .5) * CZ - b.p.z); this.todo = this.want.filter(([i, j]) => this.at.get(i * 100003 + j) === undefined).sort((a, c) => D(a) - D(c)); this.job = null; this.pickOut(b); }
+    // about a millisecond of searching in one picture: they are needed long before he gets there
+    if (this.job || this.todo?.length) { const t = performance.now(); do { this.job ||= this.find(...this.todo.shift()); if (this.job.next().done) { this.job = null; this.pickOut(b); } } while ((this.job || this.todo.length) && performance.now() - t < .8); }
     for (const p of this.show) { const dx = b.p.x - p.x, dz = b.p.z - p.z, c = Math.cos(p.yaw), s = Math.sin(p.yaw), X = dx * c - dz * s, Z = dx * s + dz * c, d = Math.hypot(dx, dz); if (Z > 0 && d < this.near && -(b.vel.x * dx + b.vel.z * dz) > .86 * d * b.vel.length()) this.near = d; const was = p.last; p.last = Z; if (was !== undefined && was > -4 && was - Z < 40 && Z <= -4 && Math.abs(X) < 7.5 && b.p.y - p.y < 9 && b.p.y - p.y > -4) return p; } return null;
   }
 }

@@ -1,5 +1,6 @@
 // Story mode. It starts with the opening film and then with next to nothing: the hill, the bike and him. Everything else is earned from the people
 // of his dream, one errand after the other. The endless mode knows nothing of all this: there "can" always says yes.
+import { kb, gp } from './keys.js';
 import { rest } from './calm.js';
 import * as T from '../vendor/three.module.min.js';
 import { height, surf, seaAt, jumpsNear, roadAt, towerAt, houseAt, HOUSE, summitX, world, sandAt, cityMask, peakAt, wildsNear } from './terrain.js';
@@ -30,7 +31,7 @@ export class Story {
   can(k) { return !this.on || !!this.own.has[k]; }
   // says no, and why, but not ten times in a row
   no_(k) { if (this.can(k)) return false; if (this.t - (this.saidNo ?? -9) > 2.5) { this.saidNo = this.t; this.h.hud.note(...LOCKED[k]); this.h.snd.play('tick', .4, .7); } return true; }
-  key() { const c = document.body.classList; return c.contains('pad') ? 'press L1' : c.contains('touch') ? 'tap Eject' : 'press E'; }
+  key() { const c = document.body.classList; return c.contains('pad') ? 'press ' + gp(4) : c.contains('touch') ? 'tap Eject' : 'press ' + kb('KeyE'); }
 
   // ---- beginning and leaving ----
   // everything the story needs, made quietly beforehand
@@ -119,13 +120,13 @@ export class Story {
   // the card at the top right (hud.js): what, how, how far along, which digits he already has
   quest() {
     const O = this.own, b = this.h.bike, S = STEPS[O.step], w = this.h.trip().where, c = document.body.classList, pad = c.contains('pad'), touch = c.contains('touch') && !pad; if (!this.on) return null;
-    if (this.film?.on && this.film.k !== 'ride') return this.film.k === 'walk' ? { label: 'Main objective', title: 'Get on your bike', sub: this.h.trip().far0 ? 'Walk up to it' : touch ? 'Tap Ride' : `Ride (${pad ? 'L1' : 'E'})`, code: 0 } : null; if (!S) return null;
-    const off = pad ? 'L1' : touch ? 'Get off' : 'E', R = this.rally, K = this.king, q = { label: 'Main objective', title: S.title, sub: S.why || '', code: O.code || 0 };
+    if (this.film?.on && this.film.k !== 'ride') return this.film.k === 'walk' ? { label: 'Main objective', title: 'Get on your bike', sub: this.h.trip().far0 ? 'Walk up to it' : touch ? 'Tap Ride' : `Ride (${pad ? gp(4) : kb('KeyE')})`, code: 0 } : null; if (!S) return null;
+    const off = pad ? gp(4) : touch ? 'Get off' : kb('KeyE'), R = this.rally, K = this.king, q = { label: 'Main objective', title: S.title, sub: S.why || '', code: O.code || 0 };
     if (R?.on && R.state !== 'done') { if (R.o.flee) { q.sub = `${R.g[0].hits} of ${BUMPS}. Ride into him`; q.prog = R.g[0].hits / BUMPS; } else { q.title = R.o.top > 1 ? `Finish in the top ${R.o.top}` : 'Finish first'; q.sub = R.state === 'count' ? 'Get ready' : `Ring ${Math.min(R.i, R.o.n)} of ${R.o.n}`; q.prog = (R.i - 1) / R.o.n; q.pos = R.state === 'run' ? [R.rank, R.of] : null; } return q; }
     if (K?.active && (K.state === 'race' || K.state === 'count')) { q.title = 'Beat King Scroll'; q.sub = K.state === 'count' ? 'Get ready' : K.lead > 2 ? `You lead by ${Math.round(K.lead)} m` : `He leads by ${Math.round(-K.lead)} m`; q.prog = K.k; q.pos = K.state === 'race' ? [K.lead > 0 ? 1 : 2, 2] : null; return q; }
     if (w !== 'earth' && w !== 'bliss' && w !== 'grow') { q.title = O.step === 14 ? 'Through space to the green world' : 'Find the way out'; q.sub = w === 'space' ? 'Stay on the road' : w === 'hole' || w === 'tess' ? 'Fall' : ''; return q; }
-    if (w === 'bliss' || w === 'grow') { if (O.step > 15) { q.sub = touch ? 'First ride back to the old hill' : `First back to the old hill (${pad ? 'D-pad down' : 'Q'})`; } else if (O.step === 15) { const H = this.h.saga().wilds.here, V = this.at15; if (V) q.title = `Free ${V.name}`; if (H && H.c === V && !V.st.clean) { const n = V.st.nests.filter(x => x > 0).length; q.sub = n === 1 ? 'Close the last tear' : `Close ${n} tears`; q.prog = 1 - n / V.st.nests.length; } } return q; }
-    if (O.step === 15) { q.title = 'Back to the green world'; q.sub = touch ? 'Pause, then Green world' : `Press ${pad ? 'D-pad down' : 'Q'}`; return q; }
+    if (w === 'bliss' || w === 'grow') { if (O.step > 15) { q.sub = touch ? 'First ride back to the old hill' : `First back to the old hill (${pad ? gp(13) : kb('KeyQ')})`; } else if (O.step === 15) { const H = this.h.saga().wilds.here, V = this.at15; if (V) q.title = `Free ${V.name}`; if (H && H.c === V && !V.st.clean) { const n = V.st.nests.filter(x => x > 0).length; q.sub = n === 1 ? 'Close the last tear' : `Close ${n} tears`; q.prog = 1 - n / V.st.nests.length; } } return q; }
+    if (O.step === 15) { q.title = 'Back to the green world'; q.sub = touch ? 'Pause, then Green world' : `Press ${pad ? gp(13) : kb('KeyQ')}`; return q; }
     if (O.step === 2) { q.sub = `${O.n} of ${JUMPS}`; q.prog = O.n / JUMPS; return q; } if (O.step === 4) { q.sub = O.n >= FLY ? 'You can fly! Now land' : b.suit ? 'Stay up there' : `Jump off a ramp and ${this.key()}`; q.prog = cl(O.n / FLY); return q; }
     if ((O.step === 7 || O.step === 12) && this.things.length) { const n = O.step === 7 ? IDEAS : HOURS, left = this.things.filter(t => !t.got).length; q.sub = `${n - left} of ${n}`; q.prog = 1 - left / n; return q; } if (O.step === 7) { q.title = 'Back to the fisherman'; q.sub = 'He is waiting on the beach'; }
     const m = this.man; if (m && O.step !== 14) { const d = hyp(m.x - b.p.x, m.z - b.p.z); if (b.free?.kind === 'foot') { if (d < 40) q.sub = d < 3 ? `Talk${touch ? '' : ` (${pad ? 'A' : 'F'})`}` : `Walk up to ${O.step === 1 ? 'the fire' : m.name.split(',')[0]}`; } else if (d < 80) q.sub = touch ? 'Stop and get off' : `Stop and get off (${off})`; } return q;

@@ -7,7 +7,7 @@ const HOLES = 8, MAXT = LITE ? 5200 : 8000;
 export class City {
   constructor(near, far) {
     this.near = near; this.far = far; this.anchor = new T.Vector3(1e9, 0, 0); this.holes = Array.from({ length: HOLES }, () => new T.Vector4(0, 0, 0, 0)); this.hw = Array.from({ length: HOLES }, () => ({ p: new T.Vector3(), t: -9, r: 0, ax: 0 })); this.hi = 0; this.spin = new Set();
-    this.u = { ...U, uCO: { value: new T.Vector3() }, uHole: { value: this.holes }, uHax: { value: Array.from({ length: HOLES }, () => new T.Vector2()) } }; this.bounds = new Float32Array(Math.ceil(MAXT/32)*4); this.shell(); this.inside();
+    const holes = this.holes; this.u = { ...U, uCO: { value: new T.Vector3() }, uHole: { value: this.holes }, uHoleN: { get value() { return holes.some(h => h.w > 0) ? 1 : 0; } }, uHax: { value: Array.from({ length: HOLES }, () => new T.Vector2()) } }; this.bounds = new Float32Array(Math.ceil(MAXT/32)*4); this.shell(); this.inside();
   }
   shell() {
     this.aP = new T.InstancedBufferAttribute(new Float32Array(MAXT * 4), 4);
@@ -44,14 +44,28 @@ export class City {
       return g;
     };
     const close = shellGeometry(LITE ? 2 : 4), g = this.g = shellGeometry(0);
-    const V = `#define VERT\n${SKY} attribute vec4 aP,aS; uniform vec3 uCO; varying vec3 vL,vN,vR,vT,vS; flat varying float vKK; void main(){ vS=aS.xyz; vKK=aS.w; vN=normal; vec3 w=position*aS.xyz; float gk=aP.w>1.5?(uWave>1e6?0.:1.-smoothstep(0.,.8,growK((uCO+aP.xyz).xz-uCam.xz+uCW))):aP.w>.5?1.:spring((uCO+aP.xyz).xz-uCam.xz+uCW); w.y*=gk;
+    const V = `#define VERT\n${SKY} invariant gl_Position;
+#ifdef NEAR_SHELL
+      uniform vec4 uHole[${HOLES}]; uniform float uHoleN;
+#endif
+      attribute vec4 aP,aS; uniform vec3 uCO; varying vec3 vL,vN,vR,vT,vS; flat varying float vKK; void main(){ vS=aS.xyz; vKK=aS.w; vN=normal; vec3 w=position*aS.xyz; float gk=aP.w>1.5?(uWave>1e6?0.:1.-smoothstep(0.,.8,growK((uCO+aP.xyz).xz-uCam.xz+uCW))):aP.w>.5?1.:spring((uCO+aP.xyz).xz-uCam.xz+uCW); w.y*=gk;
       #ifdef NEAR_SHELL
         vec3 centre=uCO+aP.xyz-uCam;
         centre.y+=.5*aS.y+dropY(centre.xz);
         w.xz=mix(w.xz,.5*sign(position.xz)*aS.xz,smoothstep(2500.,4150.,length(centre)));
       #endif
-       vL=w; vT=uCO+aP.xyz+w; vec3 q=vT; q.y+=uLev.y*w.z+dropY(q.xz-uCam.xz); vR=q-uCam; gl_Position=projectionMatrix*viewMatrix*vec4(q,1.); if(gk<.002) gl_Position=vec4(3.,3.,3.,1.); }`;
-    const F = `${SKY} uniform vec3 uGl1,uGl2; uniform vec4 uHole[${HOLES}]; uniform vec2 uHax[${HOLES}]; varying vec3 vL,vN,vR,vT,vS; flat varying float vKK; float h1(float x){ return fract(sin(x*12.9898)*43758.5); }
+       vL=w; vT=uCO+aP.xyz+w; vec3 q=vT; q.y+=uLev.y*w.z+dropY(q.xz-uCam.xz); vR=q-uCam; gl_Position=projectionMatrix*viewMatrix*vec4(q,1.); if(gk<.002) gl_Position=vec4(3.,3.,3.,1.);
+      #if defined(NEAR_SHELL) && !defined(ALL)
+        /* looking for holes in every dot is dear: only the few houses that have one right now are drawn that way, all the others without */
+        bool hit=false; if(uHoleN>.5) for(int i=0;i<${HOLES};i++){ vec4 H=uHole[i]; vec2 d=abs(H.xz-(uCO+aP.xyz).xz)-.5*aS.xz; if(H.w>0.&&max(d.x,d.y)<H.w*2.6+8.) hit=true; }
+        #ifdef HOLED
+        if(!hit) gl_Position=vec4(3.,3.,3.,1.);
+        #else
+        if(hit) gl_Position=vec4(3.,3.,3.,1.);
+        #endif
+      #endif
+      }`;
+    const F = `${SKY} uniform vec3 uGl1,uGl2; uniform vec4 uHole[${HOLES}]; uniform float uHoleN; uniform vec2 uHax[${HOLES}]; varying vec3 vL,vN,vR,vT,vS; flat varying float vKK; float h1(float x){ x=fract(x*.1031+.137); x*=x+33.33; x*=x+x; return fract(x); }
       uniform vec3 uLeaf,uW1,uW2,uW3;
       void main(){ float vK=fract(vKK),ds=step(1.,vKK); vec3 W1=mix(uW1,vec3(.92,.80,.60),ds),W2=mix(uW2,vec3(.66,.40,.17),ds),W3=mix(uW3,vec3(1.,.66,.16),ds),G1=mix(uGl1,vec3(.03,.27,.40),ds),G2=mix(uGl2,vec3(.30,.58,.66),ds); float D=length(vR); ${'KEEP'} vec3 n=normalize(vN),vd=vR/D; float yr=vS.y-vL.y; bool side=n.y<.5; float a=abs(n.x)>.7?vL.z:vL.x; float fl=yr/${FH}.; float fy=fract(fl),fi=floor(fl); float style=fract(vK*7.3); float mw=style<.34?6.:style<.67?9.5:14.; float fx=fract(a/mw+.5);
         float nr=1.-smoothstep(500.,2600.,D),lw=mix(.18,.045,nr); float frame=max(step(1.-.070,fy)+step(fy,.03),step(fx,lw*8./mw)*step(.2,1.)); frame=clamp(frame,0.,1.); if(!side) frame=1.;
@@ -81,7 +95,7 @@ export class City {
         vec3 c=mix(dark,mix(G1,G2,y),.16+.30*y+.20*sun);
         c*=.68+.25*group+.20*key*detail;
         c+=sky*(.045+.32*horizon+.22*sheen)*(.45+.55*y);
-        c+=uSunC*.92*pow(max(dot(refl,uSun),0.),90.);
+        float sunG=exp2(131.*(dot(refl,uSun)-1.)); c+=uSunC*.92*sunG;
         // Fins, porcelain ribbons, diagonal trusses, or paired fluted piers.
         float trim=0., recess=0.;
         if(scheme<1.){
@@ -132,12 +146,32 @@ export class City {
             else if(tt==tb){ rm=wall*.62; float dr=step(abs(hit.x-3.2-6.*h),.9)*step(hit.y,${FH}.*.58); rm=mix(rm,wall*.28,dr); float pic=step(abs(hit.x-9.6+4.*hb),1.3)*step(abs(hit.y-${FH}.*.52),.75); rm=mix(rm,h<.4?W3*.8:h<.7?uA*.6:uB*.55,pic); }
             ${LITE ? '' : `for(int k=0;k<2;k++){ float zf=k==0?3.6:8.2, tf=zf/inn; if(tf<tt){ vec2 f=vec2(pa+along*tf,py+vd.y*tf); float ds1=h1(id+float(k)*9.), cx=2.4+ds1*3.+(f.x>rw*.5?6.:0.); if(abs(f.x-cx)<1.6&&f.y<1.25&&f.y>0.){ rm=mix(vec3(.95,.62,.22),W2,.3)*.42; break; } if(abs(f.x-cx)<.75&&f.y>=1.25&&f.y<2.35){ rm=mix(uA,vec3(.8,.95,1.),.5)*.95; break; } if(ds1>.62&&abs(f.x-rw*.5)<.85&&f.y<3.1&&f.y>0.){ rm=vec3(.06,.36,.09); break; } } }`}
             float lit=mix(step(.10,h),step(.42,h),uNight), sunIn=clamp(-dot(n,uSun)*-1.,0.,1.); rm*=(uAmb*.62+uSunC*(.10+.16*sunIn)+vec3(.20,.18,.15)*lit*(1.+1.5*uNight))*(1.1-.022*hit.z); if(h>.90) rm=mix(rm,wall*.40,step(.5,fract(py*3.1)));   /* some rooms have their blinds down */
-            c=mix(c,rm+sky*(.05+.25*pow(1.-facing,3.))+uSunC*.6*pow(max(dot(refl,uSun),0.),90.),far1*(.20+.72*smoothstep(.12,.62,facing))); } }
+            c=mix(c,rm+sky*(.05+.25*pow(1.-facing,3.))+uSunC*.6*sunG,far1*(.20+.72*smoothstep(.12,.62,facing))); } }
         float see=pane?clear*(.55+.45*smoothstep(.05,.5,facing)):0.;`;
+    const HOLE = `float cr=0.;
+#ifdef HOLED
+        for(int i=0;i<${HOLES};i++){ vec4 H=uHole[i]; if(H.w<=0.) continue; vec3 q=vT-H.xyz; float d=length(q); if(d>H.w*2.6) continue; float an=atan(q.y,abs(n.x)>.7?q.z:q.x); float sg=floor(an*3.2),j=mix(h1(sg+float(i)),h1(sg+1.+float(i)),fract(an*3.2)); float R=H.w*(.66+.5*j); if(d<R) discard; float ray=abs(fract(an*4.77+j)-.5); cr=max(cr,(1.-smoothstep(R,R*1.9,d))*(step(ray,.05)+step(d,R*1.10))); }
+#endif
+        if(!gl_FrontFacing&&side&&frame<.5) discard;`;
+    // Which wall is in front? A wall with holes and clear panes cannot tell the graphics chip that it hides what stands behind it, so every wall of the
+    // city was worked out in full, seen or not: on an iPhone more than half the time of the whole picture. So a first pass, almost free, only leaves
+    // how far away the nearest wall is and makes all the holes; the walls themselves are then worked out once for every dot, and only the ones you see
+    const FRONT = `${SKY} uniform vec4 uHole[${HOLES}]; uniform float uHoleN; varying vec3 vL,vN,vR,vT,vS; flat varying float vKK; float h1(float x){ x=fract(x*.1031+.137); x*=x+33.33; x*=x+x; return fract(x); }
+      void main(){ float D=length(vR); if(D>=${SPLIT}.) discard; float vK=fract(vKK); vec3 n=normalize(vN); float yr=vS.y-vL.y; bool side=n.y<.5; float a=abs(n.x)>.7?vL.z:vL.x; float fl=yr/${FH}.; float fy=fract(fl); float style=fract(vK*7.3); float mw=style<.34?6.:style<.67?9.5:14.; float fx=fract(a/mw+.5);
+        float nr=1.-smoothstep(500.,2600.,D),lw=mix(.18,.045,nr); float frame=max(step(1.-.070,fy)+step(fy,.03),step(fx,lw*8./mw)); frame=clamp(frame,0.,1.); if(!side) frame=1.;
+        ${HOLE}
+        float width=abs(n.x)>.7?vS.z:vS.x, u=a/width, edge=abs(u), scheme=floor(fract(vK*7.77+.13)*4.), pitch=scheme<1.?9.:scheme<2.?13.:scheme<3.?18.:7., bay=a/pitch+.5; vec2 aa=clamp(fwidth(vec2(bay,fl))*.55,.002,.24);
+        if(D<150.&&side&&gl_FrontFacing&&abs(vT.y-uCam.y)<3.2*${FH}.&&max(abs(n.x),abs(n.z))>.995){
+          vec2 cell=abs(fract(vec2(bay,fl))-.5), joints=smoothstep(vec2(.46,.425)-aa,vec2(.49,.495)+aa,cell); float trim=0.;
+          if(scheme<1.) trim=smoothstep(.365,.402,edge)*(1.-smoothstep(.435,.46,edge)); else if(scheme<2.){ float ribbon=fract(fl*.25+u*.32); trim=smoothstep(.75,.79,ribbon)*(1.-smoothstep(.93,.96,ribbon)); } else if(scheme<3.) trim=1.-smoothstep(.012,.031,abs(abs(fract(fl/9.+.5)-.5)-edge)); else trim=smoothstep(.32,.42,abs(fract(u*4.+.5)-.5));
+          float crown=1.-smoothstep(10.,12.,yr);
+          if((1.-max(joints.y,joints.x*.70))*(1.-trim)*(1.-crown)>.5&&(1.-smoothstep(62.,150.,D))*(1.-smoothstep(2.3,3.2,abs(vT.y-uCam.y)/${FH}.))*(.55+.45*smoothstep(.05,.5,clamp(-dot(vR/D,n),0.,1.)))>.002) discard; }
+        gl_FragColor=vec4(0.); }`;
     // glass: the same near shell once more, only the panes you can already see through, laid over what is behind them
-    const mk = (near, glass) => new T.ShaderMaterial({ uniforms: this.u, side: near && !glass ? T.DoubleSide : T.FrontSide, ...(glass ? { ...keepAlpha, depthWrite: false } : {}), defines: near ? { NEAR_SHELL: 1 } : {}, vertexShader: V, fragmentShader: F.replace('ROOMS', near ? ROOMS : '').replace('OUT', glass ? 'if(see<=.002) discard; gl_FragColor=vec4(hazed(c,vR,uHaze),1.-.86*see);' : near ? 'if(see>.002) discard; gl_FragColor=vec4(hazed(c,vR,uHaze),.5);' : 'gl_FragColor=vec4(hazed(c,vR,uHaze),.5);') .replace('KEEP', glass ? `if(D>=150. || abs(vT.y-uCam.y)>=3.2*${FH}.) discard;` : `if(D${near?'>=':'<'}${SPLIT}.) discard;`).replace('HOLE', near ? `float cr=0.; for(int i=0;i<${HOLES};i++){ vec4 H=uHole[i]; if(H.w<=0.) continue; vec3 q=vT-H.xyz; float d=length(q); if(d>H.w*2.6) continue; float an=atan(q.y,abs(n.x)>.7?q.z:q.x); float sg=floor(an*3.2),j=mix(h1(sg+float(i)),h1(sg+1.+float(i)),fract(an*3.2)); float R=H.w*(.66+.5*j); if(d<R) discard; float ray=abs(fract(an*4.77+j)-.5); cr=max(cr,(1.-smoothstep(R,R*1.9,d))*(step(ray,.05)+step(d,R*1.10))); }
-        if(!gl_FrontFacing&&side&&frame<.5) discard;` : '').replace('CRACK', near ? 'if(!gl_FrontFacing) c*=.55; c=mix(c,vec3(1.)*(.9+uNight),clamp(cr,0.,1.));' : '') });
+    const mk = (near, glass, holed) => new T.ShaderMaterial({ uniforms: this.u, side: near && !glass ? T.DoubleSide : T.FrontSide, ...(glass ? { ...keepAlpha, depthWrite: false } : near ? { depthFunc: T.EqualDepth, depthWrite: false } : {}), defines: near ? { NEAR_SHELL: 1, ...(glass ? { HOLED: 1, ALL: 1 } : holed ? { HOLED: 1 } : {}) } : {}, vertexShader: V, fragmentShader: F.replace('ROOMS', near ? ROOMS : '').replace('OUT', glass ? 'if(see<=.002) discard; gl_FragColor=vec4(hazed(c,vR,uHaze),1.-.86*see);' : near ? 'gl_FragColor=vec4(hazed(c,vR,uHaze),.5);' : 'gl_FragColor=vec4(hazed(c,vR,uHaze),.5);') .replace('KEEP', near && !glass ? '' : glass ? `if(D>=150. || abs(vT.y-uCam.y)>=3.2*${FH}.) discard;` : `if(D<${SPLIT}.) discard;`).replace('HOLE', !near ? '' : glass ? HOLE : HOLE.replaceAll('discard', '{ }')).replace('CRACK', near ? 'if(!gl_FrontFacing) c*=.55; c=mix(c,vec3(1.)*(.9+uNight),clamp(cr,0.,1.));' : '') });
     this.nearM = new T.Mesh(close, mk(true)); this.farM = new T.Mesh(g, mk(false)); this.glassM = new T.Mesh(close, mk(true, true)); this.glassM.renderOrder = 5; for (const [s, m] of [[this.near, this.nearM], [this.near, this.glassM], [this.far, this.farM]]) { m.frustumCulled = false; s.add(m); }
+const first = holed => { const m = new T.Mesh(close, new T.ShaderMaterial({ uniforms: this.u, side: T.DoubleSide, colorWrite: false, defines: { NEAR_SHELL: 1, ...(holed ? { HOLED: 1 } : {}) }, vertexShader: V, fragmentShader: FRONT })); m.frustumCulled = false; m.renderOrder = -.5; return m; };          // before everything else: then the graphics chip knows early what it can leave out
+    this.frontM = first(false); this.nearH = new T.Mesh(close, mk(true, false, true)); this.frontH = first(true); this.nearH.frustumCulled = false; this.nearM.renderOrder = this.nearH.renderOrder = .5; this.nearM.add(this.frontM, this.nearH); this.nearH.add(this.frontH); this.nearH.visible = false;
     // The transparent pass is exactly zero beyond 150 m. Trim whole batches
     // by their horizontal extent, also for the second camera at a portal.
     // Compact the distant batch only when a block enters or leaves the view.
@@ -153,7 +187,7 @@ export class City {
       if(city.farM.visible) city.selectFar(camera);
     };
     this.glassM.onBeforeRender = () => this.trim(this.glassM.geometry,150);
-    this.nearM.onBeforeRender = () => this.trim(close,SPLIT);
+    for (const m of [this.nearM, this.frontM, this.nearH, this.frontH]) m.onBeforeRender = () => this.trim(close,SPLIT);
   }
   selectFar(cam) {
     const n=this.total;
@@ -248,6 +282,6 @@ export class City {
   hole(p, r) { const h = this.hw[this.hi++ % HOLES]; h.p.copy(p); h.t = U.uT.value; h.r = r; }
   hits(p, r) { const o = []; for (const q of this.items) if (!q.off && Math.abs(q.y - p.y) < 3 && Math.hypot(q.x - p.x, q.z - p.z) < r + q.r) { q.off = true; o.push(q); this.pS.setXYZW(q.i, 0, 0, 0, 0); } if (o.length) this.pS.needsUpdate = true; return o; }
   update(b, org, wx, wz) {
-    if ((wx-this.anchor.x)**2+(wz-this.anchor.z)**2 > 2400*2400) this.build(wx, wz); const A = this.anchor; this.u.uCO.value.set(A.x - org.x, A.y - org.y, A.z - org.z); this.floors(b); const t = U.uT.value; this.hw.forEach((h, i) => { const a = t - h.t, k = h.r && a < 14 ? Math.min(1, a / .07 + .25) : 0; this.holes[i].set(h.p.x - org.x, h.p.y - org.y, h.p.z - org.z, h.r * k); });
+    if ((wx-this.anchor.x)**2+(wz-this.anchor.z)**2 > 2400*2400) this.build(wx, wz); const A = this.anchor; this.u.uCO.value.set(A.x - org.x, A.y - org.y, A.z - org.z); this.floors(b); const t = U.uT.value; this.hw.forEach((h, i) => { const a = t - h.t, k = h.r && a < 14 ? Math.min(1, a / .07 + .25) : 0; this.holes[i].set(h.p.x - org.x, h.p.y - org.y, h.p.z - org.z, h.r * k); }); this.nearH.visible = this.holes.some(h => h.w > 0);
   }
 }

@@ -58,8 +58,8 @@ export class Saga {
   }
   release(c) { if (c === 'KeyL') this.fight.hold(false); }
   // true: the jump button has been used for talking
-  pad(b) {
-    const W = this.was ||= {}, down = (i, k = .5) => { const on = b(i) > k, r = on && !W[i]; W[i] = on; return r; }, A = down(0), B = down(1), X = down(2), Y = down(3), up = down(12), dn = down(13), T0 = b(6) > .3 || b(7) > .3; if (this.talk?.open) { if (A) this.talk.press('Enter'); if (B) this.talk.press('Escape'); if (up) this.talk.press('ArrowUp'); if (dn) this.talk.press('ArrowDown'); this.ate = true; return true; }
+  pad(b, raw = b) {        // b: the buttons as the player has put them, raw: as they stand on the controller, for answers and lists
+    const W = this.was ||= {}, down = (i, k = .5) => { const on = b(i) > k, r = on && !W[i]; W[i] = on; return r; }, A = down(0), B = down(1), X = down(2), Y = down(3), up = down(12), dn = down(13), T0 = b(6) > .3 || b(7) > .3; if (this.talk?.open) { const w = this.wasRaw ||= {}, dr = i => { const on = raw(i) > .5, r = on && !w[i]; w[i] = on; return r; }, a = dr(0), z = dr(1), u = dr(12), v = dr(13); if (this.fresh) { this.fresh = false; this.ate = true; return true; } if (a) this.talk.press('Enter'); if (z) this.talk.press('Escape'); if (u) this.talk.press('ArrowUp'); if (v) this.talk.press('ArrowDown'); this.ate = true; return true; } this.fresh = true;
     if (this.ate) { if (b(0) > .5) return true; this.ate = false; } if (!this.fight.on) { W.t = T0; return false; } if (A && this.quests?.touch()) { this.ate = true; return true; } if (B) this.fight.press('duck'); if (X) this.fight.press('light'); if (Y) this.fight.press('heavy'); if (T0 !== !!W.t) { W.t = T0; this.fight.hold(T0); } return false;
   }
   before(dt) {

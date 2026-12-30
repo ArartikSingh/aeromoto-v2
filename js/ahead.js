@@ -4,7 +4,7 @@
 import { world, giveChunk } from './terrain.js';
 const R = 128, TIME = 1.1, FAR = 176, id = (i, j) => (i + 1048576) * 2097152 + j + 1048576;
 export class Ahead {
-  constructor(levels) { this.L = levels.map(q => ({ s: q.s, has: new Map(), key: '' })); this.e = 0; this.seed = this.hill = undefined; this.extra = null; this.v = [0, 0]; this.p = null; try { this.w = new Worker(new URL('./hillwork.js', import.meta.url), { type: 'module' }); this.w.onmessage = m => this.take(m.data); this.w.onerror = () => this.stop(); } catch { this.w = null; } }
+  constructor(levels) { this.lv = levels; this.L = levels.map(q => ({ s: q.s, has: new Map(), key: '' })); this.e = 0; this.seed = this.hill = undefined; this.extra = null; this.v = [0, 0]; this.p = null; try { this.w = new Worker(new URL('./hillwork.js', import.meta.url), { type: 'module' }); this.w.onmessage = m => this.take(m.data); this.w.onerror = () => this.stop(); } catch { this.w = null; } }
   stop() { this.w?.terminate(); this.w = null; for (const q of this.L) q.has.clear(); }
   take(d) { if (d.e !== this.e) return; for (const [k, c] of d.c) giveChunk(k, c); const H = this.L[d.l].has; for (let b = 0; b < d.at.length / 2; b++) { const k = id(d.at[b * 2], d.at[b * 2 + 1]); if (H.has(k)) H.set(k, d.a.subarray(b * 1024, b * 1024 + 1024)); } }
   // one block of the map, if it is already here
@@ -17,7 +17,8 @@ export class Ahead {
     for (let l = 0; l < this.L.length; l++) {
       const q = this.L[l], s = q.s, cx = Math.floor(x / s), cz = Math.floor(z / s), lim = v => Math.max(-FAR, Math.min(FAR, Math.round(v * TIME / s))), nx = cx + lim(V[0]), nz = cz + lim(V[1]), E = this.extra, ex = E ? Math.floor(E.x / s) : 0, ez = E ? Math.floor(E.z / s) : 0;
       const a = Math.min(cx, nx) - R >> 4, b = Math.max(cx, nx) + R - 1 >> 4, c = Math.min(cz, nz) - R >> 4, d = Math.max(cz, nz) + R - 1 >> 4, key = `${a} ${b} ${c} ${d} ${E ? (ex >> 4) + ' ' + (ez >> 4) : ''}`; if (key === q.key) continue; q.key = key;
-      const H = q.has, inside = (i, j) => i * 16 >= cx - R && i * 16 + 16 <= cx + R && j * 16 >= cz - R && j * 16 + 16 <= cz + R, A = ex - R >> 4, B = ex + R - 1 >> 4, C = ez - R >> 4, D = ez + R - 1 >> 4; let at = [];
+      // what the map already holds: where it stands now, not where it is about to be moved to in this very picture - the blocks for that move are still needed
+      const M = this.lv[l], ox = M.cx ?? 1e9, oz = M.cz ?? 1e9, H = q.has, inside = (i, j) => i * 16 >= ox - R && i * 16 + 16 <= ox + R && j * 16 >= oz - R && j * 16 + 16 <= oz + R, A = ex - R >> 4, B = ex + R - 1 >> 4, C = ez - R >> 4, D = ez + R - 1 >> 4; let at = [];
       const send = () => { if (at.length) this.w.postMessage({ e: this.e, l, s, at }); at = []; }, ask = (i, j) => { if (inside(i, j)) return; const k = id(i, j); if (H.has(k)) return; H.set(k, null); at.push(i, j); if (at.length > 32) send(); };
       for (const k of H.keys()) { const i = Math.floor(k / 2097152) - 1048576, j = k % 2097152 - 1048576; if (inside(i, j) || !(i >= a && i <= b && j >= c && j <= d || E && i >= A && i <= B && j >= C && j <= D)) H.delete(k); }
       for (let j = V[1] < 0 ? d : c; V[1] < 0 ? j >= c : j <= d; j += V[1] < 0 ? -1 : 1) for (let i = a; i <= b; i++) ask(i, j); if (E) for (let j = C; j <= D; j++) for (let i = A; i <= B; i++) ask(i, j); send();

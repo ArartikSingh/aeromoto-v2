@@ -60,6 +60,13 @@ export class Post {
     // Phones: motion blur and soft shade are worked out right here instead of in a step of their own. On an iPhone it is not the sums that take time but
     // carrying a full picture out to memory and back in, so every full-size step that can be left out counts (ONE)
     this.one = LITE; this.fin = M(P + (LITE ? `#define ONE\nuniform sampler2D tA; uniform vec2 uAR; uniform vec3 uAC; uniform float uAo,uK; uniform mat4 uInv,uPrev; uniform vec2 uNF;${LAY}\n` : '') + `varying vec2 v; uniform sampler2D tC,tB,tM,tD; uniform vec2 uR,${LITE ? '' : 'uNF,'}uHero; uniform vec3 uS,uSC,uA,uB,uC,uTint; uniform float uT,uT12,uSat,uBl,uExp,uFlash,uSpeed,uNight,uToon,uDot,uStyle,uKick,uImpact,uGlitch,uSmash,uBoost,uLens,uHs,uFp,uPix,uRet,uWx,uUp,uWn; uniform vec4 uWv[3],uWc; uniform vec2 uWd; varying float fV;
+#ifdef PLAIN
+#define uToon 0.
+#define uRet 0.
+#define uPix 0.
+#define uGlitch 0.
+#define uImpact 0.
+#endif
       vec3 curve(vec3 x){ x=max(x,0.); vec3 a=x*(x*2.35+.045); vec3 b=x*(x*2.25+.62)+.10; return a/b; }
       float h1(float x){ return fract(sin(x*12.9898)*43758.5453); } float h2(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
       float dots(float s,float a){ float c=cos(a),n=sin(a); vec2 p=mat2(c,n,-n,c)*gl_FragCoord.xy*(6.2832/s); return .5+.25*(cos(p.x)+cos(p.y)); }
@@ -83,15 +90,21 @@ export class Post {
         if(uGlitch>.01&&uPix<.5){ float row=floor(v.y*(14.+20.*h1(uT12))),q=h2(vec2(row,uT12)); vv.x+=(q-.5)*step(.45,h2(vec2(row,uT12+7.)))*.22*uGlitch; vv=mix(vv,(floor(vv*vec2(48.,27.))+.5)/vec2(48.,27.),step(.82,h2(floor(v*vec2(7.,5.))+uT12))*step(.25,uGlitch)); }
         // waves of pressed air that run out from the rider when nitro fires: clear as glass, they only bend what is seen through them. Each is a round front that
         // stands across the way he rides, so it turns with the view; its edge is a little uneven. uWv: radius, strength, thickness, seed
-        float air=0.; if(uWn>.5){ vec2 v0=vv,as=vec2(asp,1.),w=(v-uWc.xy)*as; vec2 e=w+uWd*dot(w,uWd)*uWc.z; float an=atan(e.y,e.x),l0=length(e); vec2 dr=w/max(length(w),.001);
-          for(int i=0;i<3;i++){ vec4 q=uWv[i]; if(q.y<.0004) continue; float r=l0*(1.+.030*sin(an*5.+q.w)+.018*sin(an*9.-q.w*1.7)),s=(r-q.x)/q.z; if(abs(s)>1.) continue; float g=1.-s*s,k=-2.6*s*g*g; vv-=dr/as*k*q.y; air+=k*q.y; } if(max(hero(v0),hero(vv))>.3){ vv=v0; air=0.; } }          /* the rider himself stays as he is */
+        float air=0.; if(uWn>.5){ vec2 v0=vv,as=vec2(asp,1.),w=(v-uWc.xy)*as; vec2 e=w+uWd*dot(w,uWd)*uWc.z; float l0=length(e),an=9.; vec2 dr=w/max(length(w),.001);
+          for(int i=0;i<3;i++){ vec4 q=uWv[i]; if(q.y<.0004||abs(l0-q.x)>q.z+l0*.049) continue; if(an>8.) an=atan(e.y,e.x); float r=l0*(1.+.030*sin(an*5.+q.w)+.018*sin(an*9.-q.w*1.7)),s=(r-q.x)/q.z; if(abs(s)>1.) continue; float g=1.-s*s,k=-2.6*s*g*g; vv-=dr/as*k*q.y; air+=k*q.y; } if(air!=0.&&max(hero(v0),hero(vv))>.3){ vv=v0; air=0.; } }          /* the rider himself stays as he is */
         vec2 c=v-.5; float r2=dot(c,c); vec2 plate=(1.-uPix)*mix(c*r2*(.006+.010*uSpeed),c*(.0016+r2*(.010+.030*uSpeed)+.020*uKick)+vec2(.0011,-.0006)*(1.+uStyle*.35)+vec2(.016,.004)*uGlitch*(h1(uT12)-.3),uToon);
-        float rh=length((v-uHero)*vec2(asp,1.)),cl=smoothstep(mix(.08,.20,uHs),mix(.16,.38,uHs),rh); plate*=cl*.50; float hv=hero(vv),dep=min(texture2D(tD,vv).r*DEEP,1.); { float q0=dep; plate*=mix(1.,.22,smoothstep(900.,3200.,uNF.x*uNF.y/(uNF.y-q0*(uNF.y-uNF.x)))); } /* clean print round the rider: no dots, no colour slip */
+        float rh=length((v-uHero)*vec2(asp,1.)),cl=smoothstep(mix(.08,.20,uHs),mix(.16,.38,uHs),rh); plate*=cl*.50;
 #ifdef ONE
-        vec4 ce=texture2D(tC,vv); if(!(dot(ce.rgb,vec3(1.))<1e5)) ce.rgb=vec3(0.); vec2 op=vec2(1.),mo=vec2(0.); if(uAo>.5&&dep<.99999) op=openAt(vv,lin(dep));
+        vec4 ce=texture2D(tC,vv); float hv=1.-smoothstep(.12,.36,ce.a),brush=uBoost>.01?1.-smoothstep(.34,.46,ce.a):0.;
+#else
+        float hv=hero(vv),brush=uBoost>.01?1.-smoothstep(.34,.46,texture2D(tM,vv).a):0.;
+#endif
+        float dep=min(texture2D(tD,vv).r*DEEP,1.); { float q0=dep; plate*=mix(1.,.22,smoothstep(900.,3200.,uNF.x*uNF.y/(uNF.y-q0*(uNF.y-uNF.x)))); } /* clean print round the rider: no dots, no colour slip */
+#ifdef ONE
+        if(!(dot(ce.rgb,vec3(1.))<1e5)) ce.rgb=vec3(0.); vec2 op=vec2(1.),mo=vec2(0.); if(uAo>.5&&dep<.99999) op=openAt(vv,lin(dep));
         vec3 x=vec3(texture2D(tC,vv+plate).r,ce.g,texture2D(tC,vv-plate).b); if(!(dot(x,vec3(1.))<1e5)) x=ce.rgb;
         if(ce.a>=.32&&uK>=.001){ vec4 was=uPrev*(uInv*vec4(vv*2.-1.,dep*2.-1.,1.)); if(was.w>.00001){ mo=(vv-was.xy/was.w*.5-.5)*uK; float far0=length(mo*uR); if(far0<.65) mo=vec2(0.); else {
-          mo*=min(1.,min(uR.y*.056,${PRO ? '20.' : '16.'})/far0); float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),wt=1.35; vec3 sum=ce.rgb*1.35; float nt=clamp(ceil(min(far0,min(uR.y*.056,${PRO ? '20.' : '16.'}))*.5)+1.,3.,${TAPS}.);
+          mo*=min(1.,min(uR.y*.056,${PRO ? '20.' : '16.'})/far0); float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),wt=1.35; vec3 sum=ce.rgb*1.35; float pull=uBoost>.02&&uPix<.5?smoothstep(.24,.50,rh)*(1.-uFp*hv)*cl*(1.-brush):0.,nt=clamp(ceil(min(far0,min(uR.y*.056,${PRO ? '20.' : '16.'}))*.5)+1.,3.,${TAPS}.); nt=ceil(mix(nt,2.,pull*pull));
           for(int i=0;i<${TAPS};i++){ if(float(i)>=nt) break; float o=(float(i)+jit)/nt-.5; vec4 tap=texture2D(tC,vv+mo*o); float keep=smoothstep(.25,.49,tap.a)*(1.-abs(o)*.83); sum+=min(tap.rgb,vec3(12.))*keep; wt+=keep; }
           if(uAo>.5&&dep<.99999&&far0>3.) op=mix(op,(texture2D(tA,vv+mo*.3).xy+texture2D(tA,vv-mo*.3).xy)*.5,.66); x=mix(x,sum/wt,smoothstep(.65,2.2,far0)); } } }
         x=lay(x,op); x+=texture2D(tB,vv).rgb*uBl*mix(1.,.75,uToon);
@@ -100,7 +113,6 @@ export class Post {
 #endif
         cl*=1.-uFp*hv;
         // nitro: the edges of the picture are pulled outwards in one smooth streak. Many samples close together: a few far apart show as rows of copies, and the picture looks coarse
-        float brush=uBoost>.01?1.-smoothstep(.34,.46,texture2D(tM,vv).a):0.;        /* painted strokes stay crisp and keep their colour */
         if(uBoost>.01&&uPix<.5){ vec3 zz=x; float zk=.058*uBoost*smoothstep(.22,.80,rh),jz=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); if(zk>.0005){ float nz=clamp(ceil(length((uHero-vv)*uR)*zk*.4)+1.,3.,${ZOOM}.);
           vec3 zs=vec3(0.); for(int i=0;i<${ZOOM};i++){ if(float(i)>=nz) break; float zf=(float(i)+jz)/nz; zs+=min(texture2D(tC,vv+(uHero-vv)*zk*zf
 #ifdef ONE
@@ -141,8 +153,10 @@ export class Post {
       { tC: t(), tB: t(), tM: t(), tD: t(), uR: { value: new T.Vector2() }, uNF: { value: new T.Vector2(.25, 9000) }, uHero: { value: new T.Vector2(.5, .5) }, uHs: { value: 1 }, uFp: { value: 0 }, uRet: { value: 0 }, uWx: { value: 0 }, uUp: { value: 0 }, uPix: U.uPix, uS: { value: new T.Vector3() }, uSC: { value: new T.Color() }, uA: U.uA, uB: U.uB, uC: U.uC, uTint: U.uA, uT: { value: 0 }, uT12: U.uT12, uSat: { value: 1.16 }, uBl: { value: .30 }, uExp: { value: 1 }, uFlash: { value: 0 }, uSpeed: { value: 0 }, uNight: U.uNight, uToon: U.uToon, uDot: U.uDot, uStyle: U.uStyle, uKick: { value: 0 }, uImpact: { value: 0 }, uGlitch: { value: 0 }, uSmash: { value: 0 }, uBoost: { value: 0 }, uLens: { value: 0 }, tV: t(), uWn: { value: 0 }, uWv: { value: [0, 1, 2].map(() => new T.Vector4()) }, uWc: { value: new T.Vector4(.5, .5, 0, 0) }, uWd: { value: new T.Vector2(0, 1) } }); this.wv = [0, 1, 2].map(() => ({ t: 9, k: 0, s: 0 })); this.wt = 9;
     if (LITE) { const f = this.fin, a = 'tC,tB,tM,tD;'; if (!f.fragmentShader.includes(a)) console.warn('finish: not found'); f.fragmentShader = f.fragmentShader.replace(a, 'tC,tB,tD;').replace(/\btM\b/g, 'tC'); }          // there the finished world and the picture to be finished are the same: one place to look, not two
     if (LITE) { for (const k of ['uInv', 'uPrev', 'uK', 'tA', 'uAR', 'uAC']) this.fin.uniforms[k] = this.blur.uniforms[k]; this.fin.uniforms.uAo = this.blur.uniforms.uA; }
-    this.fin.vertexShader = 'varying vec2 v; varying float fV; uniform sampler2D tV; void main(){ v=uv; fV=texture2D(tV,vec2(.5)).r; gl_Position=vec4(position.xy,0.,1.); }';
+    this.finV = 'varying vec2 v; varying float fV; uniform sampler2D tV; void main(){ v=uv; fV=texture2D(tV,vec2(.5)).r; gl_Position=vec4(position.xy,0.,1.); }'; this.fin.vertexShader = this.finV; this.plain = this.fin.clone(); this.plain.uniforms = this.fin.uniforms; this.plain.defines = { ...this.fin.defines, PLAIN: 1 };
   }
+  // which of the two finishes this picture: the one for every day, or the one that can do everything
+  get end() { const u = this.fin.uniforms; return u.uToon.value > 0 || u.uRet.value > .01 || u.uPix.value > 0 || u.uGlitch.value > .01 || u.uImpact.value > 0 ? this.fin : this.plain; }
   // a wave of air, k: how strong. pulse: the smaller ones that follow while nitro burns
   warp(k = 1) { if (this.wt < .22) return; this.wt = 0; const w = this.wv.reduce((a, b) => b.t > a.t ? b : a); w.t = 0; w.k = k; w.s = Math.random() * 6; }
   pulse(k) { if (this.wt > .40) this.warp(k); }
@@ -171,7 +185,7 @@ export class Post {
     let src = one; this.chain.forEach((t, i) => { const d = this.down.uniforms; d.tC.value = src.texture; d.uP.value.set(1 / src.width, 1 / src.height); d.uF.value = i ? 0 : 1; this.pass(this.down, t); src = t; });
     for (let i = this.N - 2; i >= 0; i--) { const u = this.up.uniforms; u.tC.value = src.texture; u.tB.value = this.chain[i].texture; u.uP.value.set(1 / src.width, 1 / src.height); this.pass(this.up, this.ups[i]); src = this.ups[i]; }
     { const u = this.see.uniforms; u.tM.value = this.main.texture; u.tD.value = this.main.depthTexture; u.tO.value = this.eye[0].texture; u.uR.value.set(this.w, this.h); this.pass(this.see, this.eye[1]); this.eye.reverse(); }
-    const F = this.fin.uniforms; F.tV.value = this.eye[0].texture; F.tC.value = one.texture; F.tB.value = src.texture; F.tM.value = this.main.texture; F.tD.value = this.main.depthTexture; F.uR.value.set(this.w, this.h); if (!this.pix.on) { if (this.bits.on < FADE) { if (!this.sharp.low) this.pass(this.fin, null); else { this.pass(this.fin, this.sharp.low); this.sharp.run((m, t) => this.pass(m, t)); } } if (this.bits.on > 0) { const p = F.uPix.value; this.bits.dots.uniforms.uF.value = F.uLens.value; this.bits.run((m, t) => this.pass(m, t), t => { F.uPix.value = 1; this.pass(this.fin, t); F.uPix.value = p; }, this.main.depthTexture, F.uNF.value, this.w, this.h, this.r); } else if (this.bits.full) this.bits.free(); return; }
-    const k = this.pixK || 2; this.small ||= new T.WebGLRenderTarget(this.w, this.h, { minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false }); this.pass(this.fin, this.small); const Pu = this.pix.m.uniforms; Pu.tC.value = this.small.texture; const o = k > 2 ? 2 / 3 : .5; Pu.uP.value.set(o / this.w, o / this.h); this.pass(this.pix.m, null);
+    const F = this.fin.uniforms; F.tV.value = this.eye[0].texture; F.tC.value = one.texture; F.tB.value = src.texture; F.tM.value = this.main.texture; F.tD.value = this.main.depthTexture; F.uR.value.set(this.w, this.h); if (!this.pix.on) { if (this.bits.on < FADE) { if (!this.sharp.low) this.pass(this.end, null); else { this.pass(this.end, this.sharp.low); this.sharp.run((m, t) => this.pass(m, t)); } } if (this.bits.on > 0) { const p = F.uPix.value; this.bits.dots.uniforms.uF.value = F.uLens.value; this.bits.run((m, t) => this.pass(m, t), t => { F.uPix.value = 1; this.pass(this.end, t); F.uPix.value = p; }, this.main.depthTexture, F.uNF.value, this.w, this.h, this.r); } else if (this.bits.full) this.bits.free(); return; }
+    const k = this.pixK || 2; this.small ||= new T.WebGLRenderTarget(this.w, this.h, { minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false }); this.pass(this.end, this.small); const Pu = this.pix.m.uniforms; Pu.tC.value = this.small.texture; const o = k > 2 ? 2 / 3 : .5; Pu.uP.value.set(o / this.w, o / this.h); this.pass(this.pix.m, null);
   }
 }
