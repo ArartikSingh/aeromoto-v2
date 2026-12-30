@@ -63,13 +63,15 @@ export class RiderView {
   }
   // the second machine shares every joint with the first: its parts hang on the same axles, and only one set is drawn
   addRaw(G) {
-    if (this.raw) return; const A = this.fold, seen = {}; this.raw = []; this.enduro = []; this.bike.traverse(o => { if (o.isMesh && !o.userData.kit) this.enduro.push(o); });
+    if (this.raw) return; const A = this.fold, seen = {}; this.stock(); this.raw = [];
     for (const [n, to] of Object.entries(this.joint)) { const from = G.getObjectByName(n), L = from.isMesh ? [from] : [...from.children], still = n.startsWith('wheel'); for (const o of L) {
       if (o === from) o.position.set(0, 0, 0); to.add(o); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; if (still) fat(o, to, this.rad[n === 'wheel_front' ? 0 : 1]); pieces(o, this.bike, still); o.customDepthMaterial = this.foldShade; const k = o.material.name; this.raw.push(o);
-      if (RAWS[k]) { if (!seen[k]) { seen[k] = o.material; const x = morphing(A, { vhead: 'varying vec3 vP0;', begin: 'vec3 transformed=position; vP0=position;', fhead: RAW.head }); this.fix(o.material, 'raw', RAW.color, { ...x, tag: 'W', frag: RAW.frag, u: { ...A, uRw: { value: new T.Vector4(...RAWS[k]) } } }); } o.material = seen[k]; } else o.material = this.mats[k === 'plastic_black' && still ? 'rim' : k] || o.material; } }
+      if (RAWS[k]) { if (!seen[k]) { seen[k] = o.material; const x = morphing(A, { vhead: 'varying vec3 vP0;', begin: 'vec3 transformed=position; vP0=position;', fhead: RAW.head }); o.material.userData.raw = RAWS[k]; this.fix(o.material, 'raw', RAW.color, { ...x, tag: 'W', frag: RAW.frag, u: { ...A, uRw: { value: new T.Vector4(...RAWS[k]) } } }); } o.material = seen[k]; } else o.material = this.mats[k === 'plastic_black' && still ? 'rim' : k] || o.material; } }
     this.frame(this.want || 0);
   }
-  frame(i) { this.want = i; if (i === 1 && !this.raw) { this.fetchRaw?.(); i = 0; } if (!this.raw || this.shown === i) return; this.shown = i; for (const o of this.enduro) o.visible = i === 0; for (const o of this.raw) o.visible = i === 1; }
+  // the parts of the first machine
+  stock() { if (!this.enduro) { this.enduro = []; this.bike.traverse(o => { if (o.isMesh && !o.userData.kit) this.enduro.push(o); }); } return this.enduro; }
+  frame(i) { this.want = i; if (i === 1 && !this.raw) { this.fetchRaw?.(); i = 0; } if (!this.raw || this.shown === i) return; this.shown = i; for (const o of this.enduro) o.visible = i === 0; for (const o of this.raw) o.visible = i === 1; this.weld?.show(i === 1 ? this.raw : this.enduro); }
   constructor(scene, bikeG, riderG) {
     const fix = (m, k, color = '', x = {}) => {
       const coated = k.startsWith('c') || ['lid','visor','xkitshell','xkitski','xkitfin','xpanel','xframe','xpackshell','xpackblade'].includes(k);

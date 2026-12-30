@@ -59,16 +59,31 @@ export class Sharp {
         bool near0=d0<d1; float dd=min(d0,d1),far1=d0+d1,shift=((near0?l0:l1)<0.)!=(m-mid<0.)?.5-dd/far1:0.; if(!e0&&!e1) shift=0.;
         float av=((n+s+e+w)*2.+ne+nw+se+sw)/12.,k=clamp(abs(av-m)/d,0.,1.); k=k*k*(3.-2.*k); shift=max(shift,k*k*.62);
         gl_FragColor=vec4(texture2D(tC,v+up*shift).rgb,1.); }`, { tC: { value: null }, uP: { value: new T.Vector2() } });
-    this.crisp = M(`precision highp float; uniform sampler2D tC; uniform vec2 uI; uniform float uK; vec3 at(ivec2 p){ return texelFetch(tC,clamp(p,ivec2(0),ivec2(uI)-1),0).rgb; }
+    // Phones: smooth edges, the step up to the size of the screen and the sharpening, all in one go. Measured on an iPhone 15 Pro Max, the two steps above
+    // took a fifth of the whole picture's time. Works on the small picture but at the places of the screen's own dots, so nothing in between has to be stored
+    this.last = M(`precision highp float; uniform sampler2D tC; uniform vec2 uO,uP; uniform float uK; float lu(vec3 c){ return dot(c,vec3(.299,.587,.114)); } float L(vec2 p){ return lu(texture2D(tC,p).rgb); }
+      void main(){ vec2 v=gl_FragCoord.xy*uO; vec3 c=texture2D(tC,v).rgb; float m=lu(c),n=L(v+vec2(0.,uP.y)),s=L(v-vec2(0.,uP.y)),e=L(v+vec2(uP.x,0.)),w=L(v-vec2(uP.x,0.)),hi=max(m,max(max(n,s),max(e,w))),lo=min(m,min(min(n,s),min(e,w))),d=hi-lo;
+        if(d<.012){ gl_FragColor=vec4(c,1.); return; }          // plain sky, open road: done
+        float av=(n+s+e+w)*.25,cr=clamp(m+(m-av)*uK,lo,hi)-m;
+        if(d<max(.055,hi*.13)){ gl_FragColor=vec4(c+cr,1.); return; }          // grass and small things: only sharpened
+        float ne=L(v+uP),nw=L(v+vec2(-uP.x,uP.y)),se=L(v+vec2(uP.x,-uP.y)),sw=L(v-uP);
+        bool flat1=abs(n+s-2.*m)*2.+abs(ne+se-2.*e)+abs(nw+sw-2.*w)>=abs(e+w-2.*m)*2.+abs(ne+nw-2.*n)+abs(se+sw-2.*s);        // the step runs sideways
+        vec2 up=flat1?vec2(0.,uP.y):vec2(uP.x,0.),al=flat1?vec2(uP.x,0.):vec2(0.,uP.y); float a=flat1?n:e,b=flat1?s:w; if(abs(b-m)>abs(a-m)){ up=-up; a=b; } float g=abs(a-m)*.25,mid=(a+m)*.5; vec2 q=v+up*.5; float l0=0.,l1=0.,d0=8.,d1=8.; bool e0=false,e1=false;
+        const float ST[4]=float[4](1.,2.5,4.5,8.);
+        for(int i=0;i<4;i++){ if(!e0){ l0=L(q-al*ST[i])-mid; if(abs(l0)>=g){ e0=true; d0=ST[i]; } } if(!e1){ l1=L(q+al*ST[i])-mid; if(abs(l1)>=g){ e1=true; d1=ST[i]; } } if(e0&&e1) break; }
+        bool near0=d0<d1; float dd=min(d0,d1),far1=d0+d1,shift=((near0?l0:l1)<0.)!=(m-mid<0.)?.5-dd/far1:0.; if(!e0&&!e1) shift=0.;
+        float a2=((n+s+e+w)*2.+ne+nw+se+sw)/12.,k=clamp(abs(a2-m)/d,0.,1.); k=k*k*(3.-2.*k); shift=max(shift,k*k*.62);
+        gl_FragColor=vec4(texture2D(tC,v+up*shift).rgb+cr*(1.-min(1.,shift*3.)),1.); }`, { tC: { value: null }, uO: { value: new T.Vector2() }, uP: { value: new T.Vector2() }, uK: { value: .55 } });
+    this.quick = one; this.crisp = M(`precision highp float; uniform sampler2D tC; uniform vec2 uI; uniform float uK; vec3 at(ivec2 p){ return texelFetch(tC,clamp(p,ivec2(0),ivec2(uI)-1),0).rgb; }
       void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec3 e=at(p),b=at(p+ivec2(0,-1)),d=at(p+ivec2(-1,0)),f=at(p+ivec2(1,0)),h=at(p+ivec2(0,1)); vec3 lo=min(min(b,d),min(f,h)),hi=max(max(b,d),max(f,h));
         vec3 q=max(-min(lo,e)/max(4.*hi,vec3(1e-4)),(1.-max(hi,e))/min(4.*lo-4.,vec3(-1e-4))); float lobe=max(-.1875,min(max(q.r,max(q.g,q.b)),0.))*uK;
         gl_FragColor=vec4((lobe*(b+d+f+h)+e)/(4.*lobe+1.),1.); }`, { tC: { value: null }, uI: { value: new T.Vector2() }, uK: { value: 0 } });
   }
   free() { this.low?.dispose(); this.mid?.dispose(); this.soft?.dispose(); this.low = this.mid = this.soft = null; }
   // w, h: how large the world is drawn. W, H: the screen
-  size(w, h, W, H) { this.free(); this.w = w; this.h = h; this.W = W; this.H = H; const o = { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false }; this.low = new T.WebGLRenderTarget(w, h, { ...o, minFilter: T.LinearFilter, magFilter: T.LinearFilter }); if (this.smooth) this.soft = new T.WebGLRenderTarget(w, h, o); if (!this.one) this.mid = new T.WebGLRenderTarget(W, H, o); }
+  size(w, h, W, H) { this.free(); this.w = w; this.h = h; this.W = W; this.H = H; const o = { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false }; this.low = new T.WebGLRenderTarget(w, h, { ...o, minFilter: T.LinearFilter, magFilter: T.LinearFilter }); if (this.smooth && !this.quick) this.soft = new T.WebGLRenderTarget(w, h, o); if (!this.one) this.mid = new T.WebGLRenderTarget(W, H, o); }
   run(pass) {
-    const g = this.grow.uniforms, c = this.crisp.uniforms; let from = this.low; if (this.soft) { const e = this.edge.uniforms; e.tC.value = from.texture; e.uP.value.set(1 / this.w, 1 / this.h); pass(this.edge, this.soft); from = this.soft; } g.tC.value = from.texture; g.uS.value.set(this.w / this.W, this.h / this.H); g.uI.value.set(this.w, this.h); g.uK.value = this.one ? this.k : 0; if (this.one) return pass(this.grow, null);
+    const g = this.grow.uniforms, c = this.crisp.uniforms; let from = this.low; if (this.quick) { const l = this.last.uniforms; l.tC.value = from.texture; l.uO.value.set(1 / this.W, 1 / this.H); l.uP.value.set(1 / this.w, 1 / this.h); return pass(this.last, null); } if (this.soft) { const e = this.edge.uniforms; e.tC.value = from.texture; e.uP.value.set(1 / this.w, 1 / this.h); pass(this.edge, this.soft); from = this.soft; } g.tC.value = from.texture; g.uS.value.set(this.w / this.W, this.h / this.H); g.uI.value.set(this.w, this.h); g.uK.value = this.one ? this.k : 0; if (this.one) return pass(this.grow, null);
     pass(this.grow, this.mid); c.tC.value = this.mid.texture; c.uI.value.set(this.W, this.H); c.uK.value = this.k; pass(this.crisp, null);
   }
 }

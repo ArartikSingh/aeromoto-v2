@@ -9,7 +9,7 @@ export class Wrecks {
   constructor(scene, rider, base, hooks) { Object.assign(this, { scene, rider, base, hooks, pool: { bike: [], buggy: [], boat: [] }, live: [] }); }
   // a copy of the machine as it is drawn right now, which never folds
   copy(kind) {
-    const src = this.rider.obj[kind]; if (!src) return null; const g = src.clone(true), A = [], B = [], mats = new Map(); src.traverse(o => A.push(o)); g.traverse(o => B.push(o));
+    const src = this.rider.obj[kind]; if (!src) return null; const g = src.clone(true), A = [], B = [], mats = new Map(); src.traverse(o => A.push(o)); g.traverse(o => { B.push(o); o.layers.set(0); });
     B.forEach((o, i) => { if (!o.isMesh) return; const m = A[i].material; if (!mats.has(m)) { const c = m.clone(), old = m.onBeforeCompile; c.onBeforeCompile = (s, r) => { old.call(m, s, r); if (s.uniforms.uMf) s.uniforms.uMf = { value: 1 }; }; c.customProgramCacheKey = m.customProgramCacheKey.bind(m); mats.set(m, c); } o.material = mats.get(m); o.castShadow = false; o.customDepthMaterial = undefined; });
     g.visible = false; this.scene.add(g); return { kind, g, A, B, mats, n: A.length };
   }

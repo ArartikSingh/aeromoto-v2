@@ -7,12 +7,12 @@ const HOLES = 8, MAXT = LITE ? 5200 : 8000;
 export class City {
   constructor(near, far) {
     this.near = near; this.far = far; this.anchor = new T.Vector3(1e9, 0, 0); this.holes = Array.from({ length: HOLES }, () => new T.Vector4(0, 0, 0, 0)); this.hw = Array.from({ length: HOLES }, () => ({ p: new T.Vector3(), t: -9, r: 0, ax: 0 })); this.hi = 0; this.spin = new Set();
-    this.u = { ...U, uCO: { value: new T.Vector3() }, uHole: { value: this.holes }, uHax: { value: Array.from({ length: HOLES }, () => new T.Vector2()) } }; this.shell(); this.inside();
+    this.u = { ...U, uCO: { value: new T.Vector3() }, uHole: { value: this.holes }, uHax: { value: Array.from({ length: HOLES }, () => new T.Vector2()) } }; this.bounds = new Float32Array(Math.ceil(MAXT/32)*4); this.shell(); this.inside();
   }
   shell() {
     this.aP = new T.InstancedBufferAttribute(new Float32Array(MAXT * 4), 4);
     this.aS = new T.InstancedBufferAttribute(new Float32Array(MAXT * 4), 4);
-    // The two meshes share instance data. At several kilometres, the rounded
+    // Both near passes share instance data. At several kilometres, the rounded
     // bevel is subpixel. Collapse it smoothly before the far scene takes over.
     const shellGeometry = segments => {
       const points = [], radius = segments ? .085 : 0;
@@ -53,7 +53,7 @@ export class City {
        vL=w; vT=uCO+aP.xyz+w; vec3 q=vT; q.y+=uLev.y*w.z+dropY(q.xz-uCam.xz); vR=q-uCam; gl_Position=projectionMatrix*viewMatrix*vec4(q,1.); if(gk<.002) gl_Position=vec4(3.,3.,3.,1.); }`;
     const F = `${SKY} uniform vec3 uGl1,uGl2; uniform vec4 uHole[${HOLES}]; uniform vec2 uHax[${HOLES}]; varying vec3 vL,vN,vR,vT,vS; flat varying float vKK; float h1(float x){ return fract(sin(x*12.9898)*43758.5); }
       uniform vec3 uLeaf,uW1,uW2,uW3;
-      void main(){ float vK=fract(vKK),ds=step(1.,vKK); vec3 W1=mix(uW1,vec3(.92,.80,.60),ds),W2=mix(uW2,vec3(.66,.40,.17),ds),W3=mix(uW3,vec3(1.,.66,.16),ds),G1=mix(uGl1,vec3(.03,.27,.40),ds),G2=mix(uGl2,vec3(.30,.58,.66),ds); float D=length(vR); if(D${'KEEP'}${SPLIT}.) discard; vec3 n=normalize(vN),vd=vR/D; float yr=vS.y-vL.y; bool side=n.y<.5; float a=abs(n.x)>.7?vL.z:vL.x; float fl=yr/${FH}.; float fy=fract(fl),fi=floor(fl); float style=fract(vK*7.3); float mw=style<.34?6.:style<.67?9.5:14.; float fx=fract(a/mw+.5);
+      void main(){ float vK=fract(vKK),ds=step(1.,vKK); vec3 W1=mix(uW1,vec3(.92,.80,.60),ds),W2=mix(uW2,vec3(.66,.40,.17),ds),W3=mix(uW3,vec3(1.,.66,.16),ds),G1=mix(uGl1,vec3(.03,.27,.40),ds),G2=mix(uGl2,vec3(.30,.58,.66),ds); float D=length(vR); ${'KEEP'} vec3 n=normalize(vN),vd=vR/D; float yr=vS.y-vL.y; bool side=n.y<.5; float a=abs(n.x)>.7?vL.z:vL.x; float fl=yr/${FH}.; float fy=fract(fl),fi=floor(fl); float style=fract(vK*7.3); float mw=style<.34?6.:style<.67?9.5:14.; float fx=fract(a/mw+.5);
         float nr=1.-smoothstep(500.,2600.,D),lw=mix(.18,.045,nr); float frame=max(step(1.-.070,fy)+step(fy,.03),step(fx,lw*8./mw)*step(.2,1.)); frame=clamp(frame,0.,1.); if(!side) frame=1.;
         ${'HOLE'}
         // Facade coordinates in metres. The floor joint stays at the breakable slab.
@@ -135,9 +135,72 @@ export class City {
             c=mix(c,rm+sky*(.05+.25*pow(1.-facing,3.))+uSunC*.6*pow(max(dot(refl,uSun),0.),90.),far1*(.20+.72*smoothstep(.12,.62,facing))); } }
         float see=pane?clear*(.55+.45*smoothstep(.05,.5,facing)):0.;`;
     // glass: the same near shell once more, only the panes you can already see through, laid over what is behind them
-    const mk = (near, glass) => new T.ShaderMaterial({ uniforms: this.u, side: near && !glass ? T.DoubleSide : T.FrontSide, ...(glass ? { ...keepAlpha, depthWrite: false } : {}), defines: near ? { NEAR_SHELL: 1 } : {}, vertexShader: V, fragmentShader: F.replace('ROOMS', near ? ROOMS : '').replace('OUT', glass ? 'if(see<=.002) discard; gl_FragColor=vec4(hazed(c,vR,uHaze),1.-.86*see);' : near ? 'if(see>.002) discard; gl_FragColor=vec4(hazed(c,vR,uHaze),.5);' : 'gl_FragColor=vec4(hazed(c,vR,uHaze),.5);').replace('KEEP', near ? '>=' : '<').replace('HOLE', near ? `float cr=0.; for(int i=0;i<${HOLES};i++){ vec4 H=uHole[i]; if(H.w<=0.) continue; vec3 q=vT-H.xyz; float d=length(q); if(d>H.w*2.6) continue; float an=atan(q.y,abs(n.x)>.7?q.z:q.x); float sg=floor(an*3.2),j=mix(h1(sg+float(i)),h1(sg+1.+float(i)),fract(an*3.2)); float R=H.w*(.66+.5*j); if(d<R) discard; float ray=abs(fract(an*4.77+j)-.5); cr=max(cr,(1.-smoothstep(R,R*1.9,d))*(step(ray,.05)+step(d,R*1.10))); }
+    const mk = (near, glass) => new T.ShaderMaterial({ uniforms: this.u, side: near && !glass ? T.DoubleSide : T.FrontSide, ...(glass ? { ...keepAlpha, depthWrite: false } : {}), defines: near ? { NEAR_SHELL: 1 } : {}, vertexShader: V, fragmentShader: F.replace('ROOMS', near ? ROOMS : '').replace('OUT', glass ? 'if(see<=.002) discard; gl_FragColor=vec4(hazed(c,vR,uHaze),1.-.86*see);' : near ? 'if(see>.002) discard; gl_FragColor=vec4(hazed(c,vR,uHaze),.5);' : 'gl_FragColor=vec4(hazed(c,vR,uHaze),.5);') .replace('KEEP', glass ? `if(D>=150. || abs(vT.y-uCam.y)>=3.2*${FH}.) discard;` : `if(D${near?'>=':'<'}${SPLIT}.) discard;`).replace('HOLE', near ? `float cr=0.; for(int i=0;i<${HOLES};i++){ vec4 H=uHole[i]; if(H.w<=0.) continue; vec3 q=vT-H.xyz; float d=length(q); if(d>H.w*2.6) continue; float an=atan(q.y,abs(n.x)>.7?q.z:q.x); float sg=floor(an*3.2),j=mix(h1(sg+float(i)),h1(sg+1.+float(i)),fract(an*3.2)); float R=H.w*(.66+.5*j); if(d<R) discard; float ray=abs(fract(an*4.77+j)-.5); cr=max(cr,(1.-smoothstep(R,R*1.9,d))*(step(ray,.05)+step(d,R*1.10))); }
         if(!gl_FrontFacing&&side&&frame<.5) discard;` : '').replace('CRACK', near ? 'if(!gl_FrontFacing) c*=.55; c=mix(c,vec3(1.)*(.9+uNight),clamp(cr,0.,1.));' : '') });
     this.nearM = new T.Mesh(close, mk(true)); this.farM = new T.Mesh(g, mk(false)); this.glassM = new T.Mesh(close, mk(true, true)); this.glassM.renderOrder = 5; for (const [s, m] of [[this.near, this.nearM], [this.near, this.glassM], [this.far, this.farM]]) { m.frustumCulled = false; s.add(m); }
+    // The transparent pass is exactly zero beyond 150 m. Trim whole batches
+    // by their horizontal extent, also for the second camera at a portal.
+    // Compact the distant batch only when a block enters or leaves the view.
+    // Run before Three uploads attributes, including when portals change the camera.
+    this.farP=new T.InstancedBufferAttribute(new Float32Array(MAXT*4),4).setUsage(T.DynamicDrawUsage);
+    this.farS=new T.InstancedBufferAttribute(new Float32Array(MAXT*4),4).setUsage(T.DynamicDrawUsage);
+    g.setAttribute('aP',this.farP); g.setAttribute('aS',this.farS);
+    this.mask=new Uint8Array(this.bounds.length/4);
+    this.clip=new T.Matrix4(); this.frustum=new T.Frustum();
+    const previous=this.far.onBeforeRender, city=this;
+    this.far.onBeforeRender=function(renderer,scene,camera,target){
+      previous.call(this,renderer,scene,camera,target);
+      if(city.farM.visible) city.selectFar(camera);
+    };
+    this.glassM.onBeforeRender = () => this.trim(this.glassM.geometry,150);
+    this.nearM.onBeforeRender = () => this.trim(close,SPLIT);
+  }
+  selectFar(cam) {
+    const n=this.total;
+    if(!n) return;
+    const a=this.bounds, o=this.u.uCO.value, mask=this.mask;
+    const planes=this.frustum.setFromProjectionMatrix(this.clip.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse)).planes;
+    // A block is an infinite vertical column. Intersect the allowed y intervals
+    // of all six planes, so curvature, growth and earthquakes cannot clip a roof.
+    let changed=false;
+    for(let i=0;i<n;i+=32){
+      const b=i>>>5, k=b*4;
+      let lo=-Infinity, hi=Infinity;
+      for(let j=0;j<6;j++){
+        const plane=planes[j], v=plane.normal;
+        const d=plane.constant+2+v.x*(o.x+a[k+(v.x<0?0:1)])+v.z*(o.z+a[k+(v.z<0?2:3)]);
+        if(v.y>0) lo=Math.max(lo,-d/v.y);
+        else if(v.y<0) hi=Math.min(hi,-d/v.y);
+        else if(d<0){ lo=1; hi=0; }
+        if(lo>hi) break;
+      }
+      const keep=lo<=hi?1:0;
+      if(mask[b]!==keep){ mask[b]=keep; changed=true; }
+    }
+    if(!changed) return;
+    let out=0;
+    const p=this.farP.array, s=this.farS.array, srcP=this.aP.array, srcS=this.aS.array;
+    for(let i=0;i<n;i+=32) if(mask[i>>>5]){
+      const end=Math.min(n,i+32)*4;
+      for(let j=i*4;j<end;j++,out++){ p[out]=srcP[j]; s[out]=srcS[j]; }
+    }
+    this.g.instanceCount=out/4;
+    if(out){
+      this.farP.clearUpdateRanges(); this.farS.clearUpdateRanges();
+      this.farP.addUpdateRange(0,out); this.farS.addUpdateRange(0,out);
+      this.farP.needsUpdate=this.farS.needsUpdate=true;
+    }
+  }
+  trim(g,range) {
+    const a=this.bounds, o=this.u.uCO.value, x=U.uCam.value.x-o.x, z=U.uCam.value.z-o.z;
+    let n=this.nearCount || 0;
+    while(n){
+      const block=(n-1)>>>5, k=block*4;
+      const dx=Math.max(0,a[k]-x,x-a[k+1]), dz=Math.max(0,a[k+2]-z,z-a[k+3]);
+      if(dx*dx+dz*dz<=(range+1)*(range+1)) break;
+      n=block*32;
+    }
+    g.instanceCount=n;
   }
   // floors: a slab whose last quarter sweeps up into the ramp; lights underneath, running arrows on top
   inside() {
@@ -164,20 +227,27 @@ export class City {
       const radius = SPLIT + 2400 + .5 * Math.hypot(t.W, t.D);
       if ((t.x-A.x)**2 + (t.z-A.z)**2 <= radius*radius) nearCount = n+1;
       this.aP.setXYZW(n, t.x - A.x, t.base - A.y, t.z - A.z, c.dream ? 2 : wave.keep?.has(c) ? 1 : 0); this.aS.setXYZW(n++, t.W, t.roof - t.base, t.D, t.k); }
-    this.nearM.geometry.instanceCount = nearCount;
-    this.g.instanceCount = n; this.aP.needsUpdate = this.aS.needsUpdate = true; this.fk = null;
+    const bounds=this.bounds, p=this.aP.array, size=this.aS.array;
+    for(let i=0;i<n;i++){
+      const k=(i>>>5)*4, j=i*4;
+      if(!(i&31)){ bounds[k]=bounds[k+2]=Infinity; bounds[k+1]=bounds[k+3]=-Infinity; }
+      bounds[k]=Math.min(bounds[k],p[j]-.5*size[j]); bounds[k+1]=Math.max(bounds[k+1],p[j]+.5*size[j]);
+      bounds[k+2]=Math.min(bounds[k+2],p[j+2]-.5*size[j+2]); bounds[k+3]=Math.max(bounds[k+3],p[j+2]+.5*size[j+2]);
+    }
+    this.nearCount=this.nearM.geometry.instanceCount=nearCount;
+    this.total=n; this.mask.fill(2); this.g.instanceCount=0; this.aP.needsUpdate = this.aS.needsUpdate = true; this.fk = null;
   }
   floors(b) {                           // floors and furniture near the rider
     const A = this.anchor, y = b.p.y, k0 = Math.round(y / FH), key = Math.round(b.p.x / 30) + '_' + Math.round(b.p.z / 40) + '_' + k0; if (key === this.fk) return; this.fk = key; let n = 0, m = 0; this.items = []; const add = (x, y, z, w, h, d, k) => { if (m >= 3000) return; this.pP.setXYZW(m, x - A.x, y - A.y, z - A.z, 0); this.pS.setXYZW(m, w, h, d, k); if (k) this.items.push({ i: m, x, y, z, r: Math.max(w, d) * .5 }); m++; };
     for (const c of citiesNear(b.p.x, b.p.z, 2600)) for (const t of [...c.T, ...c.X]) { if (!t || wave.r < 1e6 && (c.dream ? grown(t.x, t.z) > .02 : !wave.keep?.has(c) && grown(t.x, t.z) < .98)) continue; const d = Math.hypot(Math.max(0, Math.abs(t.x - b.p.x) - t.W / 2), Math.max(0, Math.abs(t.z - b.p.z) - t.D / 2)); if (d > 900 || n > 390) continue; this.sP.setXYZW(n, t.x - A.x, t.roof - A.y + .06, t.z - A.z, 0); this.sS.setXYZW(n++, t.W * .96, RR, t.D, 1); if (d > 330) continue; const near = Math.round((t.roof - y) / FH), R = d < 160 ? 4 : 2;
       for (let k = Math.max(1, near - R); k <= near + R; k++) { const fy = t.roof - k * FH; if (fy < t.base - 4 || n > 390) continue; this.sP.setXYZW(n, t.x - A.x, fy - A.y, t.z - A.z, 0); this.sS.setXYZW(n++, t.W * .985, RH, t.D * .99, hash(k, t.q * 7 + t.r, 97) * .9); if (d > 200 || t.W < 60 || Math.abs(k - near) > 1) continue;
         for (const s of [-1, 1]) for (let j = 0; j < 6; j++) add(t.x + s * (t.W / 2 - 7), fy, t.z + t.D / 2 - 10 - j * (t.D - 34) / 6, 1.8, FH - .9, 1.8, 0); for (const s of [-1, 1]) for (let j = 0; j < 9; j++) for (let q = 0; q < 2; q++) { const h = hash(j * 4 + q + (s > 0 ? 2 : 0), k * 31 + t.q * 5 + t.r * 77, 98); if (h < .3) continue; const X = t.x + s * (13.5 + q * 6.5 + h), Z = t.z + t.D / 2 - 12 - j * (t.D * .70 - 14) / 9; if (h > .86) { add(X, fy, Z, .8, 3.4, .8, 3); continue; } add(X, fy, Z, 3.4, 1.15, 1.7, 1); add(X, fy + 1.15, Z - .3, 1.7, 1.05, .14, 2); } } }
-    this.sg.instanceCount = n; this.pg.instanceCount = m; this.sP.needsUpdate = this.sS.needsUpdate = this.pP.needsUpdate = this.pS.needsUpdate = true;
+    this.slabs.visible=n>0; this.props.visible=m>0; this.sg.instanceCount = n; this.pg.instanceCount = m; this.sP.needsUpdate = this.sS.needsUpdate = this.pP.needsUpdate = this.pS.needsUpdate = true;
   }
   // break the glass at a point; axis says which way the wall faces
   hole(p, r) { const h = this.hw[this.hi++ % HOLES]; h.p.copy(p); h.t = U.uT.value; h.r = r; }
   hits(p, r) { const o = []; for (const q of this.items) if (!q.off && Math.abs(q.y - p.y) < 3 && Math.hypot(q.x - p.x, q.z - p.z) < r + q.r) { q.off = true; o.push(q); this.pS.setXYZW(q.i, 0, 0, 0, 0); } if (o.length) this.pS.needsUpdate = true; return o; }
   update(b, org, wx, wz) {
-    if (Math.hypot(wx - this.anchor.x, wz - this.anchor.z) > 2400) this.build(wx, wz); const A = this.anchor; this.u.uCO.value.set(A.x - org.x, A.y - org.y, A.z - org.z); this.floors(b); const t = U.uT.value; this.hw.forEach((h, i) => { const a = t - h.t, k = h.r && a < 14 ? Math.min(1, a / .07 + .25) : 0; this.holes[i].set(h.p.x - org.x, h.p.y - org.y, h.p.z - org.z, h.r * k); });
+    if ((wx-this.anchor.x)**2+(wz-this.anchor.z)**2 > 2400*2400) this.build(wx, wz); const A = this.anchor; this.u.uCO.value.set(A.x - org.x, A.y - org.y, A.z - org.z); this.floors(b); const t = U.uT.value; this.hw.forEach((h, i) => { const a = t - h.t, k = h.r && a < 14 ? Math.min(1, a / .07 + .25) : 0; this.holes[i].set(h.p.x - org.x, h.p.y - org.y, h.p.z - org.z, h.r * k); });
   }
 }

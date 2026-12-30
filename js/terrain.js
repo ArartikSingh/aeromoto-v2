@@ -320,8 +320,9 @@ function node(x, z) {                 // everything smooth: height above the pla
   let roll = big + step * (1 - .8 * sm(20, 160, peak)); if (sand > .02) roll = lerp(roll, dunes(x, z), sm(.15, .75, sand)); let H = Math.max(e, 0) + roll * wild; if (sea > 0) { const p = z / POOL, q = p - Math.floor(p); H = lerp(H, GRADE * POOL * (sm(.34, .66, q) - q), sea); }     // the sea steps down the hill: flat pools joined by long water slides
   out[0] = H; out[1] = sea; out[2] = cm; return out;
 }
-const NS = 20, NC = 16, chunks = new Map();
-function chunk(ci, cj) { const k = ci * 1000003 + cj; let c = chunks.get(k); if (c) return c; const n = NC + 3; c = new Float32Array(n * n * 3); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { node((ci * NC + i - 1) * NS, (cj * NC + j - 1) * NS); c.set(out, (j * n + i) * 3); } if (chunks.size > 260) for (const q of [...chunks.keys()].slice(0, 90)) chunks.delete(q); chunks.set(k, c); lastK = NaN; return c; }
+const NS = 20, NC = 16, chunks = new Map(); export const chunksOut = { on: null };          // a worker passes on what it has worked out (js/hillwork.js)
+const trim = () => { if (chunks.size > 260) for (const q of [...chunks.keys()].slice(0, 90)) chunks.delete(q); }; export const giveChunk = (k, c) => { if (chunks.has(k)) return; trim(); chunks.set(k, c); };
+function chunk(ci, cj) { const k = ci * 1000003 + cj; let c = chunks.get(k); if (c) return c; const n = NC + 3; c = new Float32Array(n * n * 3); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { node((ci * NC + i - 1) * NS, (cj * NC + j - 1) * NS); c.set(out, (j * n + i) * 3); } trim(); chunks.set(k, c); lastK = NaN; chunksOut.on?.(k, c); return c; }
 let lastK = NaN, lastB = null; const M = { h: 0, sea: 0, city: 0 };
 function macro(x, z) {                // smooth cubic blend of the nodes
   const X = x / NS, Z = z / NS, ix = Math.floor(X), iz = Math.floor(Z), ci = ix >> 4, cj = iz >> 4, k = ci * 1000003 + cj; if (k !== lastK) { lastB = chunk(ci, cj); lastK = k; } const c = lastB, n = NC + 3, u = X - ix, v = Z - iz, i0 = ix - ci * NC, j0 = iz - cj * NC;
@@ -427,8 +428,9 @@ function street(x, z) { const c = cityNear(x, z); if (!c || Math.abs(x - c.x) > 
 // a clear spot on a riding line, going downhill from here
 export function clearSpot(x, z) {
   if (realm.on) return realm.on.spot(x, z);
-  for (let k = 0; k < 60; k++) { z -= 8; const X = cityMask(x, z) > .3 ? x : laneX(lane(x, z).i, z); if (towerAt(X, z) || towerAt(X, z - 30)) { x += 9; continue; } rampAt(X, z); if (ramp.h > .01) continue; const a = height(X, z - 45) - height(X, z), b = height(X, z - 8) - height(X, z + 8); rampAt(X, z - 45); if (ramp.h < .3 && a < 8 && Math.abs(b) < (Math.abs(X)<64 && z>-420 && z<0 ? 14 : 9)) return { x: X, z }; }
-  return { x, z };
+  // on a steep mountain there may be none for a long way: then the gentlest one close by
+  let best = null, B = 15; for (let k = 0; k < 60; k++) { if (k > 18 && best) return best; z -= 8; const X = cityMask(x, z) > .3 ? x : laneX(lane(x, z).i, z); if (towerAt(X, z) || towerAt(X, z - 30)) { x += 9; continue; } rampAt(X, z); if (ramp.h > .01) continue; const a = height(X, z - 45) - height(X, z), b = height(X, z - 8) - height(X, z + 8); rampAt(X, z - 45); if (ramp.h < .3 && a < 8 && Math.abs(b) < B) { B = Math.abs(b); best = { x: X, z }; } if (ramp.h < .3 && a < 8 && Math.abs(b) < (Math.abs(X)<64 && z>-420 && z<0 ? 14 : 9)) return { x: X, z }; }
+  return best || { x, z };
 }
 
 // ---- things that stand on the hill: trees where the map shows forest, houses where it shows towns ----
@@ -449,4 +451,4 @@ export function houseAt(ix, iz) {     // same grid as the painted map, which rep
 export function balloonAt(i, j) { const S = RULES.balloonEvery; if (hash(i, j, 91) > RULES.balloonChance) return null; const x = (i + .15 + .7 * hash(i, j, 92)) * S, z = (j + .15 + .7 * hash(i, j, 93)) * S; if (cityMask(x, z) > .1) return null; return { x, z, y: GRADE * z + node(x, z)[0] + 60 + 190 * hash(i, j, 94), c: hash(i, j, 95), id: i * 100003 + j }; }
 // ---- where to go next ----
 export function placesAhead(x, z, n = 2) { const o = []; for (const c of citiesNear(x, z, 9000)) if (c.z - c.hl < z - 40) o.push({ kind: 'city', name: c.name, x: c.x, z: c.z + c.hl, id: c.id, d: Math.hypot(Math.max(0, Math.abs(c.x - x) - c.hw), Math.max(0, z - c.z - c.hl)), c }); for (const p of peaksNear(x, z, 9000)) if (p.z < z - 40) o.push({ kind: 'peak', name: p.name, x: p.x, z: p.z, id: p.id, d: Math.hypot(Math.max(0, Math.abs(p.x - x) - 600), z - p.z), p }); for (const c of castlesNear(x, z, 7000)) if (c.z < z - 60) o.push({ kind: 'castle', name: c.name, x: c.x, z: c.z, id: c.id, d: Math.hypot(c.x - x, c.z - z), c }); o.sort((a, b) => a.d - b.d); return o.slice(0, n); }
-export const world = { get seed() { return SEED; } }; setWorld(1);
+export const world = { get seed() { return SEED; }, get hill() { return hill; } }; setWorld(1);

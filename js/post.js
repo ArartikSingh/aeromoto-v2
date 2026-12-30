@@ -10,7 +10,7 @@ const P = LITE ? '#define PHONE\n' : '', TAPS = PRO ? 9 : LITE ? 6 : 10, ZOOM = 
 const VS = `varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }`;
 export class Post {
   constructor(r) {
-    this.r = r; this.cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.q = new T.Mesh(new T.PlaneGeometry(2, 2)); this.sc = new T.Scene().add(this.q); this.prev = new T.Matrix4(); this.first = true; this.N = LITE ? 3 : 6; this.pix = new Pixel(); this.bits = new Bits(); this.sharp = new Sharp(LITE); this.blurOn = true;
+    this.r = r; this.cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.q = new T.Mesh(new T.PlaneGeometry(2, 2)); this.sc = new T.Scene().add(this.q); this.prev = new T.Matrix4(); this.first = true; this.N = LITE ? 3 : 6; this.pix = new Pixel(); this.bits = new Bits(); this.sharp = new Sharp(LITE); this.blurOn = true; this.wipe = LITE;
     const M = (f, u) => new T.ShaderMaterial({ vertexShader: VS, fragmentShader: f, uniforms: u, defines: { DEEP }, depthTest: false, depthWrite: false }), t = () => ({ value: null });
     // Symmetric shutter samples. The centre is extra weight, never a second texture fetch.
     // The rider's alpha mask excludes it from both ends of a moving background streak.
@@ -55,9 +55,11 @@ export class Post {
         if(uA>.5&&depth<.99999&&pixels>3.) op=mix(op,(texture2D(tA,v+motion*.3).xy+texture2D(tA,v-motion*.3).xy)*.5,.66);
         gl_FragColor.rgb=mix(gl_FragColor.rgb,lay(sum/weight,op),smoothstep(.65,2.2,pixels));
       }`, { tC:t(), tD:t(), uInv:{value:new T.Matrix4()}, uPrev:{value:new T.Matrix4()}, uR:{value:new T.Vector2()}, uK:{value:1}, tA:t(), uNF:this.shade.nf, uAR:{value:new T.Vector2()}, uAC:{value:new T.Color(.12,.11,.24)}, uA:{value:0} });
-    this.down = M(`varying vec2 v; uniform sampler2D tC; uniform vec2 uP; uniform float uF; void main(){ vec3 s=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ float w=(x==0?2.:1.)*(y==0?2.:1.); vec3 c=min(texture2D(tC,v+vec2(x,y)*uP).rgb,vec3(30.)); if(uF>.5){ float b=max(c.r,max(c.g,c.b)); c*=smoothstep(.75,2.2,b)*.9+.012; } s+=c*w; } gl_FragColor=vec4(s/16.,1.); }`, { tC: t(), uP: { value: new T.Vector2() }, uF: { value: 0 } });
+    this.down = M(`varying vec2 v; uniform sampler2D tC; uniform vec2 uP; uniform float uF; void main(){ vec3 s=vec3(0.); for(int y=0;y<2;y++) for(int x=0;x<2;x++){ vec3 c=min(texture2D(tC,v+(vec2(x,y)*1.5-.75)*uP).rgb,vec3(30.)); /* each look lies between the dots so that it takes them 3 to 1: together exactly the old nine looks */ if(!(dot(c,vec3(1.))<1e5)) c=vec3(0.); if(uF>.5){ float b=max(c.r,max(c.g,c.b)); c*=smoothstep(.75,2.2,b)*.9+.012; } s+=c; } gl_FragColor=vec4(s*.25,1.); }`, { tC: t(), uP: { value: new T.Vector2() }, uF: { value: 0 } });
     this.up = M(`varying vec2 v; uniform sampler2D tC,tB; uniform vec2 uP; void main(){ vec3 s=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) s+=texture2D(tC,v+vec2(x,y)*uP).rgb*(x==0?2.:1.)*(y==0?2.:1.); gl_FragColor=vec4(s/16.*.92+texture2D(tB,v).rgb,1.); }`, { tC: t(), tB: t(), uP: { value: new T.Vector2() } });
-    this.fin = M(P + `varying vec2 v; uniform sampler2D tC,tB,tM,tD; uniform vec2 uR,uNF,uHero; uniform vec3 uS,uSC,uA,uB,uC,uTint; uniform float uT,uT12,uSat,uBl,uExp,uFlash,uSpeed,uNight,uToon,uDot,uStyle,uKick,uImpact,uGlitch,uSmash,uBoost,uLens,uHs,uFp,uPix,uRet,uWx,uUp,uWn; uniform vec4 uWv[3],uWc; uniform vec2 uWd; varying float fV;
+    // Phones: motion blur and soft shade are worked out right here instead of in a step of their own. On an iPhone it is not the sums that take time but
+    // carrying a full picture out to memory and back in, so every full-size step that can be left out counts (ONE)
+    this.one = LITE; this.fin = M(P + (LITE ? `#define ONE\nuniform sampler2D tA; uniform vec2 uAR; uniform vec3 uAC; uniform float uAo,uK; uniform mat4 uInv,uPrev; uniform vec2 uNF;${LAY}\n` : '') + `varying vec2 v; uniform sampler2D tC,tB,tM,tD; uniform vec2 uR,${LITE ? '' : 'uNF,'}uHero; uniform vec3 uS,uSC,uA,uB,uC,uTint; uniform float uT,uT12,uSat,uBl,uExp,uFlash,uSpeed,uNight,uToon,uDot,uStyle,uKick,uImpact,uGlitch,uSmash,uBoost,uLens,uHs,uFp,uPix,uRet,uWx,uUp,uWn; uniform vec4 uWv[3],uWc; uniform vec2 uWd; varying float fV;
       vec3 curve(vec3 x){ x=max(x,0.); vec3 a=x*(x*2.35+.045); vec3 b=x*(x*2.25+.62)+.10; return a/b; }
       float h1(float x){ return fract(sin(x*12.9898)*43758.5453); } float h2(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
       float dots(float s,float a){ float c=cos(a),n=sin(a); vec2 p=mat2(c,n,-n,c)*gl_FragCoord.xy*(6.2832/s); return .5+.25*(cos(p.x)+cos(p.y)); }
@@ -84,22 +86,38 @@ export class Post {
         float air=0.; if(uWn>.5){ vec2 v0=vv,as=vec2(asp,1.),w=(v-uWc.xy)*as; vec2 e=w+uWd*dot(w,uWd)*uWc.z; float an=atan(e.y,e.x),l0=length(e); vec2 dr=w/max(length(w),.001);
           for(int i=0;i<3;i++){ vec4 q=uWv[i]; if(q.y<.0004) continue; float r=l0*(1.+.030*sin(an*5.+q.w)+.018*sin(an*9.-q.w*1.7)),s=(r-q.x)/q.z; if(abs(s)>1.) continue; float g=1.-s*s,k=-2.6*s*g*g; vv-=dr/as*k*q.y; air+=k*q.y; } if(max(hero(v0),hero(vv))>.3){ vv=v0; air=0.; } }          /* the rider himself stays as he is */
         vec2 c=v-.5; float r2=dot(c,c); vec2 plate=(1.-uPix)*mix(c*r2*(.006+.010*uSpeed),c*(.0016+r2*(.010+.030*uSpeed)+.020*uKick)+vec2(.0011,-.0006)*(1.+uStyle*.35)+vec2(.016,.004)*uGlitch*(h1(uT12)-.3),uToon);
-        float rh=length((v-uHero)*vec2(asp,1.)),cl=smoothstep(mix(.08,.20,uHs),mix(.16,.38,uHs),rh); plate*=cl*.50; { float q0=min(texture2D(tD,vv).r*DEEP,1.); plate*=mix(1.,.22,smoothstep(900.,3200.,uNF.x*uNF.y/(uNF.y-q0*(uNF.y-uNF.x)))); } /* clean print round the rider: no dots, no colour slip */
+        float rh=length((v-uHero)*vec2(asp,1.)),cl=smoothstep(mix(.08,.20,uHs),mix(.16,.38,uHs),rh); plate*=cl*.50; float hv=hero(vv),dep=min(texture2D(tD,vv).r*DEEP,1.); { float q0=dep; plate*=mix(1.,.22,smoothstep(900.,3200.,uNF.x*uNF.y/(uNF.y-q0*(uNF.y-uNF.x)))); } /* clean print round the rider: no dots, no colour slip */
+#ifdef ONE
+        vec4 ce=texture2D(tC,vv); if(!(dot(ce.rgb,vec3(1.))<1e5)) ce.rgb=vec3(0.); vec2 op=vec2(1.),mo=vec2(0.); if(uAo>.5&&dep<.99999) op=openAt(vv,lin(dep));
+        vec3 x=vec3(texture2D(tC,vv+plate).r,ce.g,texture2D(tC,vv-plate).b); if(!(dot(x,vec3(1.))<1e5)) x=ce.rgb;
+        if(ce.a>=.32&&uK>=.001){ vec4 was=uPrev*(uInv*vec4(vv*2.-1.,dep*2.-1.,1.)); if(was.w>.00001){ mo=(vv-was.xy/was.w*.5-.5)*uK; float far0=length(mo*uR); if(far0<.65) mo=vec2(0.); else {
+          mo*=min(1.,min(uR.y*.056,${PRO ? '20.' : '16.'})/far0); float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),wt=1.35; vec3 sum=ce.rgb*1.35; float nt=clamp(ceil(min(far0,min(uR.y*.056,${PRO ? '20.' : '16.'}))*.5)+1.,3.,${TAPS}.);
+          for(int i=0;i<${TAPS};i++){ if(float(i)>=nt) break; float o=(float(i)+jit)/nt-.5; vec4 tap=texture2D(tC,vv+mo*o); float keep=smoothstep(.25,.49,tap.a)*(1.-abs(o)*.83); sum+=min(tap.rgb,vec3(12.))*keep; wt+=keep; }
+          if(uAo>.5&&dep<.99999&&far0>3.) op=mix(op,(texture2D(tA,vv+mo*.3).xy+texture2D(tA,vv-mo*.3).xy)*.5,.66); x=mix(x,sum/wt,smoothstep(.65,2.2,far0)); } } }
+        x=lay(x,op); x+=texture2D(tB,vv).rgb*uBl*mix(1.,.75,uToon);
+#else
         vec3 x=vec3(texture2D(tC,vv+plate).r,texture2D(tC,vv).g,texture2D(tC,vv-plate).b); x+=texture2D(tB,vv).rgb*uBl*mix(1.,.75,uToon);
-        cl*=1.-uFp*hero(vv);
+#endif
+        cl*=1.-uFp*hv;
         // nitro: the edges of the picture are pulled outwards in one smooth streak. Many samples close together: a few far apart show as rows of copies, and the picture looks coarse
         float brush=uBoost>.01?1.-smoothstep(.34,.46,texture2D(tM,vv).a):0.;        /* painted strokes stay crisp and keep their colour */
-        if(uBoost>.01&&uPix<.5){ vec3 zz=x; float zk=.058*uBoost*smoothstep(.22,.80,rh),jz=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); if(zk>.0005){
-          for(int i=0;i<${ZOOM};i++) zz+=texture2D(tC,vv+(uHero-vv)*zk*(float(i)+jz)/${ZOOM}.).rgb; x=mix(x,zz/${ZOOM + 1}.,smoothstep(.24,.50,rh)*cl*(1.-.92*brush)); } }
+        if(uBoost>.01&&uPix<.5){ vec3 zz=x; float zk=.058*uBoost*smoothstep(.22,.80,rh),jz=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); if(zk>.0005){ float nz=clamp(ceil(length((uHero-vv)*uR)*zk*.4)+1.,3.,${ZOOM}.);
+          vec3 zs=vec3(0.); for(int i=0;i<${ZOOM};i++){ if(float(i)>=nz) break; float zf=(float(i)+jz)/nz; zs+=min(texture2D(tC,vv+(uHero-vv)*zk*zf
+#ifdef ONE
+          +mo*(zf-.5)).rgb,vec3(12.)); } zs=lay(zs/nz,op)*${ZOOM}.;
+#else
+          ).rgb,vec3(1e3)); } zs*=${ZOOM}./nz;
+#endif
+          zz+=zs; x=mix(x,zz/${ZOOM + 1}.,smoothstep(.24,.50,rh)*cl*(1.-.92*brush)); } }
 
-        vec2 p=(vv-uS.xy)*vec2(asp,1.)*max(1.,1.25/asp-.25);          /* on a phone held upright it stays as wide on the screen as on a wide one, instead of covering all of it */ float d=length(p),a=atan(p.y,p.x); float fk=uS.z*fV; if(fk>.002){ float lit=1.-.74*hero(vv);        /* the rider stands dark against the sun instead of drowning in it */ float pt=.5+.27*sin(a*3.+.6)*sin(a*2.-1.1)+.23*sin(a*5.+2.1); x+=uSC*fk*lit*(exp(-d*d*620.)*2.2+exp(-d*10.)*.95+exp(-d*3.8)*.17*pt+.034/(d*7.+.10)*.7); }          // the glow round the sun: soft and a little uneven, never a line
+        vec2 p=(vv-uS.xy)*vec2(asp,1.)*max(1.,1.25/asp-.25);          /* on a phone held upright it stays as wide on the screen as on a wide one, instead of covering all of it */ float d=length(p),a=atan(p.y,p.x); float fk=uS.z*fV; if(fk>.002){ float lit=1.-.74*hv;        /* the rider stands dark against the sun instead of drowning in it */ float pt=.5+.27*sin(a*3.+.6)*sin(a*2.-1.1)+.23*sin(a*5.+2.1); x+=uSC*fk*lit*(exp(-d*d*620.)*2.2+exp(-d*10.)*.95+exp(-d*3.8)*.17*pt+.034/(d*7.+.10)*.7); }          // the glow round the sun: soft and a little uneven, never a line
         if(uWn>.5) x*=1.+clamp(air*6.,-.14,.22);        /* the pressed side of the front catches a little light, the thin side loses some */
         x=grade(x); if(uRet>.01&&uPix<.5){ vec2 o=vec2(2.6*px/uR.x,0.); vec3 e=grade((texture2D(tC,vv+o).rgb+texture2D(tC,vv-o).rgb)*.5+texture2D(tB,vv).rgb*uBl*.75),w=vec3(.299,.587,.114); x=mix(x,max(e+(dot(x,w)-dot(e,w)),0.),.75*uRet); }          /* an old tube: the colour is a little softer than the drawing */
-        if(uBoost>.01&&uPix<.5){ float bl=dot(x,vec3(.3,.59,.11)),ed=smoothstep(.16,.86,rh)*(1.-.75*uFp*hero(vv))*(1.-.8*brush);          /* nitro: the world keeps its own colours, only deeper, crisper and darker towards the edges; the light parts catch a little of the fire */
+        if(uBoost>.01&&uPix<.5){ float bl=dot(x,vec3(.3,.59,.11)),ed=smoothstep(.16,.86,rh)*(1.-.75*uFp*hv)*(1.-.8*brush);          /* nitro: the world keeps its own colours, only deeper, crisper and darker towards the edges; the light parts catch a little of the fire */
           vec3 own=clamp(mix(vec3(bl),x,1.+.62*ed),0.,1.); own=mix(own,own*own*(3.-2.*own),.30+.45*ed); own*=mix(vec3(.80,.86,1.04),vec3(1.10,1.01,.88),smoothstep(.15,.85,bl)); x=mix(x,own*(1.-.30*ed*ed),min(1.,uBoost*(.35+.60*ed))); }
         if(uPix>.5){ }                            /* pixel art: the plain picture. No ink, no dots, no streaks, no flashes of other colours */
         else if(uToon>.01){
-          float m0=texture2D(tM,vv).a,hm=hero(vv),dc=min(texture2D(tD,vv).r*DEEP,1.),z=uNF.x*uNF.y/(uNF.y-dc*(uNF.y-uNF.x)); bool sky=dc>=.99999; float bld=sky?step(m0,.6):0.,land=sky?smoothstep(.95,.92,m0)*smoothstep(.85,.88,m0):0.; /* .9: far land */
+          float m0=texture2D(tM,vv).a,hm=hv,dc=dep,z=uNF.x*uNF.y/(uNF.y-dc*(uNF.y-uNF.x)); bool sky=dc>=.99999; float bld=sky?step(m0,.6):0.,land=sky?smoothstep(.95,.92,m0)*smoothstep(.85,.88,m0):0.; /* .9: far land */
           // printed tone: flat steps, dots in the shade, hatching in the dark
           float l=dot(x,vec3(.3,.59,.11)); float stp=floor(l*6.+.5)/6.; x*=mix(1.,stp/max(l,.02),.14*(1.-hm*.75)); float dd=dots(uDot,.52); float sh=smoothstep(.50,.10,l)*mix(.80,.55,uNight); float on=smoothstep(-.03,.03,sh*.86-dd)*(1.-.75*land); x=mix(x,x*mix(vec3(.50,.40,.80),vec3(.45,.45,.95),uNight),on*.30*(1.-hm)*cl); /* no dots or hatching on the rider */
           float ha=fract((gl_FragCoord.x+gl_FragCoord.y)/(uDot*1.25)); x=mix(x,x*.45,step(ha,.42)*smoothstep(.17,.07,l)*.6*(1.-uNight*.6)*(1.-hm)*cl);
@@ -118,9 +136,11 @@ export class Post {
           if(uImpact>.5){ float g=dot(texture2D(tC,vv).rgb*uExp,vec3(.3,.59,.11)); g=g/(g+.35); float k=step(.40+.24*(dots(uDot*2.2,.52)-.5)*cl,g); if(uImpact>1.5) k=1.-k; x=mix(uImpact>1.5?uB*.85:vec3(.03,.0,.08),uImpact>1.5?vec3(1.):uC,k); if(hm>.5) x=uImpact>1.5?vec3(.03,.0,.08):vec3(1.); if(ink>.5) x=vec3(.03,.0,.08); }
           x+=(h2(floor(gl_FragCoord.xy/2.)+3.)-.5)*.009*cl*(1.-hm);
         } else x+=(h2(gl_FragCoord.xy+uT*61.)-.5)*.006*cl;
-        if(fk>.002&&uPix<.5){ vec3 g=flare((v-.5)*vec2(asp,1.)*max(1.,.8/asp),(uS.xy-.5)*vec2(asp,1.)*max(1.,.8/asp))*min(1.,fk*1.15)*2.3*mix(vec3(1.),uSC/max(uSC.r,max(uSC.g,uSC.b)),.55); g*=1.-.80*hero(vv); x=1.-(1.-min(x,1.))*(1.-min(g,.92)); }
+        if(fk>.002&&uPix<.5){ vec3 g=flare((v-.5)*vec2(asp,1.)*max(1.,.8/asp),(uS.xy-.5)*vec2(asp,1.)*max(1.,.8/asp))*min(1.,fk*1.15)*2.3*mix(vec3(1.),uSC/max(uSC.r,max(uSC.g,uSC.b)),.55); g*=1.-.80*hv; x=1.-(1.-min(x,1.))*(1.-min(g,.92)); }
         x*=1.-r2*mix(.42,.95,uNight)*mix(1.,.55,uToon); if(uRet>.01&&uPix<.5){ x=mix(x,vec3(.050,.016,.095)+x*vec3(.97,.965,.93),uRet); float per=max(3.,floor(uR.y/300.)); x*=1.-uRet*mix(.085,.045,uUp)*(.5+.5*cos(gl_FragCoord.y*6.28318/per)); } x=mix(x,vec3(1.),uFlash); gl_FragColor=vec4(x,1.); }`,
       { tC: t(), tB: t(), tM: t(), tD: t(), uR: { value: new T.Vector2() }, uNF: { value: new T.Vector2(.25, 9000) }, uHero: { value: new T.Vector2(.5, .5) }, uHs: { value: 1 }, uFp: { value: 0 }, uRet: { value: 0 }, uWx: { value: 0 }, uUp: { value: 0 }, uPix: U.uPix, uS: { value: new T.Vector3() }, uSC: { value: new T.Color() }, uA: U.uA, uB: U.uB, uC: U.uC, uTint: U.uA, uT: { value: 0 }, uT12: U.uT12, uSat: { value: 1.16 }, uBl: { value: .30 }, uExp: { value: 1 }, uFlash: { value: 0 }, uSpeed: { value: 0 }, uNight: U.uNight, uToon: U.uToon, uDot: U.uDot, uStyle: U.uStyle, uKick: { value: 0 }, uImpact: { value: 0 }, uGlitch: { value: 0 }, uSmash: { value: 0 }, uBoost: { value: 0 }, uLens: { value: 0 }, tV: t(), uWn: { value: 0 }, uWv: { value: [0, 1, 2].map(() => new T.Vector4()) }, uWc: { value: new T.Vector4(.5, .5, 0, 0) }, uWd: { value: new T.Vector2(0, 1) } }); this.wv = [0, 1, 2].map(() => ({ t: 9, k: 0, s: 0 })); this.wt = 9;
+    if (LITE) { const f = this.fin, a = 'tC,tB,tM,tD;'; if (!f.fragmentShader.includes(a)) console.warn('finish: not found'); f.fragmentShader = f.fragmentShader.replace(a, 'tC,tB,tD;').replace(/\btM\b/g, 'tC'); }          // there the finished world and the picture to be finished are the same: one place to look, not two
+    if (LITE) { for (const k of ['uInv', 'uPrev', 'uK', 'tA', 'uAR', 'uAC']) this.fin.uniforms[k] = this.blur.uniforms[k]; this.fin.uniforms.uAo = this.blur.uniforms.uA; }
     this.fin.vertexShader = 'varying vec2 v; varying float fV; uniform sampler2D tV; void main(){ v=uv; fV=texture2D(tV,vec2(.5)).r; gl_Position=vec4(position.xy,0.,1.); }';
   }
   // a wave of air, k: how strong. pulse: the smaller ones that follow while nitro burns
@@ -138,15 +158,16 @@ export class Post {
     if (W > w && !this.pix.on) this.sharp.size(w, h, W, H); else this.sharp.free(); this.fin.uniforms.uUp.value = this.sharp.low ? 1 : 0;        // sharpening makes the lines of the old screen stronger, so they start out fainter
     this.first = true; if (this.shadeOn) this.shade.size(w, h); else this.shade.free(); this.small?.dispose(); this.small = null;
     [this.main, this.b0, ...(this.chain || []), ...(this.ups || [])].forEach(x => x && x.dispose()); const o = { type: T.HalfFloatType, minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false };
-    this.main = new T.WebGLRenderTarget(w, h, { ...o, depthBuffer: true, samples: this.ms ?? (LITE ? 0 : 4) }); this.main.depthTexture = new T.DepthTexture(w, h, T.UnsignedIntType); this.b0 = new T.WebGLRenderTarget(w, h, o); this.w = w; this.h = h; this.chain = []; this.ups = [];
+    this.main = new T.WebGLRenderTarget(w, h, { ...o, depthBuffer: true, samples: this.ms ?? (LITE ? 0 : 4) }); this.main.depthTexture = new T.DepthTexture(w, h, T.UnsignedIntType); this.b0 = this.one ? null : new T.WebGLRenderTarget(w, h, o); this.w = w; this.h = h; this.chain = []; this.ups = [];
     for (let i = 0; i < this.N; i++) { const q = i + (LITE ? 2 : 1), a = Math.max(2, w >> q), b = Math.max(2, h >> q); this.chain.push(new T.WebGLRenderTarget(a, b, o)); this.ups.push(new T.WebGLRenderTarget(a, b, o)); }
   }
-  pass(m, t) { this.q.material = m; this.r.setRenderTarget(t); this.r.render(this.sc, this.cam); }
+  // what was in the target before is thrown away first (wipe): otherwise a phone's chip fetches all of it from memory, only for it to be painted over
+  pass(m, t) { this.q.material = m; this.r.setRenderTarget(t); if (this.wipe) { this.r.state.buffers.color.setMask(true); this.r.clear(true, false, false); } this.r.render(this.sc, this.cam); }
   // shift: how far the render origin moved since the last frame
   render(cam, shift, blurK) {
     if (this.bits.on > 0) blurK *= Math.max(0, 1 - 3 * this.bits.on);        // a picture made of dots has no motion blur
     const B = this.blur.uniforms, vp = new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); if (this.first || shift.lengthSq() > 128 * 128) { this.prev.copy(vp); this.first = false; }
-    else if (shift.lengthSq()) this.prev.multiply(new T.Matrix4().makeTranslation(shift.x, shift.y, shift.z)); B.uInv.value.copy(vp).invert(); B.uPrev.value.copy(this.prev); this.prev.copy(vp); B.tC.value = this.main.texture; B.tD.value = this.main.depthTexture; B.uR.value.set(this.w, this.h); B.uK.value = blurK; const dark = this.shadeOn && this.shade.a && this.shade.on, still = !(this.blurOn && blurK > .001), useBlur = !still || dark, one = useBlur ? this.b0 : this.main; if (still) B.uK.value = 0; B.uA.value = dark ? 1 : 0; if (dark) { B.tA.value = this.shade.run((m, t) => this.pass(m, t), cam, this.main.depthTexture); B.uAR.value.set(this.shade.w, this.shade.h); } if (useBlur) this.pass(this.blur, this.b0);
+    else if (shift.lengthSq()) this.prev.multiply(new T.Matrix4().makeTranslation(shift.x, shift.y, shift.z)); B.uInv.value.copy(vp).invert(); B.uPrev.value.copy(this.prev); this.prev.copy(vp); B.tC.value = this.main.texture; B.tD.value = this.main.depthTexture; B.uR.value.set(this.w, this.h); B.uK.value = blurK; const dark = this.shadeOn && this.shade.a && this.shade.on, still = !(this.blurOn && blurK > .001), useBlur = (!still || dark) && !this.one, one = useBlur ? this.b0 : this.main; if (still) B.uK.value = 0; B.uA.value = dark ? 1 : 0; if (dark) { B.tA.value = this.shade.run((m, t) => this.pass(m, t), cam, this.main.depthTexture); B.uAR.value.set(this.shade.w, this.shade.h); } if (useBlur) this.pass(this.blur, this.b0);
     let src = one; this.chain.forEach((t, i) => { const d = this.down.uniforms; d.tC.value = src.texture; d.uP.value.set(1 / src.width, 1 / src.height); d.uF.value = i ? 0 : 1; this.pass(this.down, t); src = t; });
     for (let i = this.N - 2; i >= 0; i--) { const u = this.up.uniforms; u.tC.value = src.texture; u.tB.value = this.chain[i].texture; u.uP.value.set(1 / src.width, 1 / src.height); this.pass(this.up, this.ups[i]); src = this.ups[i]; }
     { const u = this.see.uniforms; u.tM.value = this.main.texture; u.tD.value = this.main.depthTexture; u.tO.value = this.eye[0].texture; u.uR.value.set(this.w, this.h); this.pass(this.see, this.eye[1]); this.eye.reverse(); }

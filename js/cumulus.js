@@ -6,10 +6,13 @@ import * as T from '../vendor/three.module.min.js';
 import { U, SKY, dropY, LITE, PRO } from './shared.js';
 import { VOL, fireNoise } from './boom.js';
 import { build, pixels, thick, SW, SH } from './cloudshape.js';
-const N = LITE ? 5 : 7, NP = 10, NT = 9, hyp = Math.hypot, cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), mix = (a, b, k) => a + (b - a) * k, sm = (a, b, x) => { x = cl((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+const N = LITE ? 5 : 7, NP = 10, NT = 9, hyp = (x,y,z=0) => Math.sqrt(x*x+y*y+z*z), cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), mix = (a, b, k) => a + (b - a) * k, sm = (a, b, x) => { x = cl((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 export const FROM = 2.3; const BORED = 6.5;                    // in half widths: from here on the picture is a body; one with a hole in it stays a body for longer
 const AGE = [0, .06, .16, .30, .50, .78, 1.15, 1.65, 2.3];           // the tail: how long ago he was there
 
+const extent = (a,b,c,k,w) => (Math.abs(a)+Math.abs(b)*.625+Math.abs(c)*k)*w+6;
+const closest = (a,b) => a.e/a.w-b.e/b.w, farthest = (a,b) => b.e-a.e;
+const F = new T.Vector3(), X = new T.Vector3(), Y = new T.Vector3();
 const V = new T.Vector3(), UP = new T.Vector3(0, 1, 0);
 const VS = `#define VERT\n${SKY}\nuniform vec3 kC,kE; varying vec3 vR; varying vec2 vPr; void main(){ vec3 rel=kC+position*kE; vR=rel; vPr=vec2(projectionMatrix[2][2],projectionMatrix[3][2]); gl_Position=projectionMatrix*viewMatrix*vec4(rel+uCam,1.); }`;
 const FS = (tail, steps) => `precision highp sampler3D;
@@ -46,9 +49,14 @@ ${tail ? '' : `  /* the flat picture in its middle: the soft edge comes from the
 `}  float best=1e3,bt=t,d=1.; bool hit=false; for(int k=0;k<${steps};k++){ d=map(r*t-kC); float e=d/(t*${tail ? '.010' : '.0042'}+${tail ? '.10' : '.14'}); if(e<best){ best=e; bt=t; } if(e<.12){ hit=true; break; } t+=max(d*${tail ? '.72' : '.86'},.02+t*.0012); if(t>t1) break; }
 ${tail ? `  float al=hit?1.:1.-smoothstep(.12,1.,best); if(!hit&&t<t1&&d<.5) al=max(al,.9); al*=kAl; if(al<.01) discard;
 ` : `  if(!hit&&t<t1&&d<1.5) hit=true; if(!hit){ if(pa<.004) discard; bt=tp; }
-`}  vec3 p=r*bt-kC; float h=${tail ? '.16' : 'clamp(kW*.010,.4,2.2)'}+bt*.0050; map(p); float cre=bub,ho=hol; vec2 e=vec2(1.,-1.); vec3 n=normalize(e.xyy*map(p+e.xyy*h)+e.yyx*map(p+e.yyx*h)+e.yxy*map(p+e.yxy*h)+e.xxx*map(p+e.xxx*h));
+`}  vec3 p=r*bt-kC; float h=${tail ? '.16' : 'clamp(kW*.010,.4,2.2)'}+bt*.0050; map(p); float cre=bub,ho=hol;
+  // A missed ray only displays the atlas. No surface normal or light probes needed.
+  vec3 n=vec3(0.); float sh=1.;
+  if(${tail?'true':'hit && (kT.z>=.004 || ho<7.)'}){
+  vec2 e=vec2(1.,-1.); n=normalize(e.xyy*map(p+e.xyy*h)+e.yyx*map(p+e.yyx*h)+e.yxy*map(p+e.yxy*h)+e.xxx*map(p+e.xxx*h));
   /* light: how much cloud lies between here and the sun */
-  float s=${tail ? '1.2' : 'min(kW*.055,14.)'},sh=clamp(.5+.5*map(p+uSun*s+n*s*.25)/s,0.,1.);${tail ? '' : ' sh*=clamp(.62+.5*map(p+uSun*s*3.)/(s*3.),0.,1.);'}
+  float s=${tail ? '1.2' : 'min(kW*.055,14.)'}; sh=clamp(.5+.5*map(p+uSun*s+n*s*.25)/s,0.,1.);${tail ? '' : ' sh*=clamp(.62+.5*map(p+uSun*s*3.)/(s*3.),0.,1.);'}
+  }
 ${tail ? `  float l=dot(n,uSun)*.5+.5; l=l*(.30+.70*sh); l=clamp(l*1.12+(cre-.42)*.12,0.,1.); float tone=.06+smoothstep(.25,.30,l)*.24+smoothstep(.43,.48,l)*.32+smoothstep(.66,.72,l)*.24+smoothstep(.86,.92,l)*.14; l=mix(l,tone,.78);
   float up=n.y*.5+.5,cr=smoothstep(.22,.62,cre),back=max(dot(r,uSun),0.),edge=1.-abs(dot(n,r));
   vec3 c=uSunC*(.012+.33*l+.34*pow(back,3.)*edge*edge)+uAmb*(.26+.34*up)*(.70+.30*cr)+vec3(.004,.017,.054); c+=uSunC*.06;
@@ -66,9 +74,9 @@ ${tail ? `  float l=dot(n,uSun)*.5+.5; l=l*(.30+.70*sh); l=clamp(l*1.12+(cre-.42
 
 export class Cumulus {
   constructor(near, pics) {
-    const S = this.shape = build(pixels(pics.image)), hf = new Uint16Array(S.length); for (let i = 0; i < S.length; i++) hf[i] = T.DataUtils.toHalfFloat(S[i]); const hT = this.hT = new T.DataTexture(hf, SW, SH, T.RedFormat, T.HalfFloatType); hT.minFilter = hT.magFilter = T.LinearFilter; hT.needsUpdate = true; this.pose = new Map();
+    const S = this.shape = build(pixels(pics.image)), hf = new Uint16Array(S.length); for (let i = 0; i < S.length; i++) hf[i] = T.DataUtils.toHalfFloat(S[i]); const hT = this.hT = new T.DataTexture(hf, SW, SH, T.RedFormat, T.HalfFloatType); hT.minFilter = hT.magFilter = T.LinearFilter; hT.needsUpdate = true; this.pose = new Map(); this.got=new Map(); this.free=[]; this.active=[];
     if (!VOL.value) for (const _ of fireNoise()); const g = new T.BoxGeometry(2, 2, 2), V4 = n => ({ value: Array.from({ length: n }, () => new T.Vector4()) }), V3 = () => ({ value: new T.Vector3() }); this.eye = { value: new T.Vector4(0, 0, 0, 0) }; this.pix = { value: .001 }; this.sc = new T.Scene(); this.sc.matrixWorldAutoUpdate = true;
-    const make = (tail, steps) => { const m = new T.ShaderMaterial({ uniforms: { ...U, vol: VOL, kC: V3(), kE: V3(), kO: V3(), kP: V4(tail ? NT * 2 : NP), kEye: this.eye, kW: { value: 1 }, kAl: { value: 0 }, kPn: { value: 0 }, ...(tail ? {} : { uCl: { value: pics }, hT: { value: hT }, kM: { value: new T.Matrix3() }, kT: { value: new T.Vector4() }, kL: V3(), kPix: this.pix }) }, vertexShader: VS, fragmentShader: FS(tail, steps), transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, side: T.BackSide, depthWrite: true }), o = new T.Mesh(g, m); o.frustumCulled = false; o.visible = false; o.renderOrder = 5.1; this.sc.add(o); return { o, u: m.uniforms, id: null, w: 0, c: [0, 0, 0], k: 0 }; };
+    const make = (tail, steps) => { const m = new T.ShaderMaterial({ uniforms: { ...U, vol: VOL, kC: V3(), kE: V3(), kO: V3(), kP: V4(tail ? NT * 2 : NP), kEye: this.eye, kW: { value: 1 }, kAl: { value: 0 }, kPn: { value: 0 }, ...(tail ? {} : { uCl: { value: pics }, hT: { value: hT }, kM: { value: new T.Matrix3() }, kT: { value: new T.Vector4() }, kL: V3(), kPix: this.pix }) }, vertexShader: VS, fragmentShader: FS(tail, steps), transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, side: T.BackSide, depthWrite: true }), o = new T.Mesh(g, m); o.frustumCulled = false; o.visible = false; o.renderOrder = 5.1; this.sc.add(o); return { o, u: m.uniforms, id: null, w: 0, m:[null,null,new T.Vector3()], c: [0, 0, 0], k: 0 }; };
     this.S = Array.from({ length: N }, () => make(false, LITE ? PRO ? 30 : 22 : 40)); this.tail = make(true, LITE ? 18 : 26); this.tail.o.renderOrder = 5.2; this.way = new Map(); this.H = []; this.pull = 0; this.k = 0; this.t = 0; this.on = true;
     const D = this.dt = new T.DepthTexture(4, 4, T.UnsignedIntType); this.rt = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, depthBuffer: true, depthTexture: D, generateMipmaps: false });
     const lay = new T.ShaderMaterial({ uniforms: { uND: U.uND, tC: { value: this.rt.texture }, tD: { value: D }, uR: this.res = { value: new T.Vector2(1, 1) } }, vertexShader: 'varying vec2 v; void main(){ v=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }',
@@ -82,19 +90,38 @@ export class Cumulus {
   side(id) { return this.pose.get(id)?.flip ? -1 : 1; }
   // L: every cloud near by as { id, x, y, z (its foot, from the eye), w, seed, t, f (which picture, mirrored), a: how strong, sm, e: how far }. Gives a body to the nearest; got: how much of the flat picture is left
   pick(L, wx, wy, wz, dt = 1 / 60) {
-    this.dts = cl(dt, 0, .05); this.got ||= new Map(); this.got.clear(); if (!this.on) L = []; L.sort((a, b) => a.e / a.w - b.e / b.w); L.length = Math.min(L.length, N); const free = [], left = new Map(L.map(q => [q.id, q])); for (const s of this.S) { const q = left.get(s.id); if (q) { left.delete(s.id); this.set(s, q, wx, wy, wz); } else free.push(s); }
-    for (const q of left.values()) { const s = free.pop(); s.id = q.id; this.set(s, q, wx, wy, wz); } for (const s of free) { s.id = null; s.o.visible = false; }
-    // the far ones first
-    [...this.S].filter(s => s.id !== null).sort((a, b) => b.e - a.e).forEach((s, i) => s.o.renderOrder = 5.1 + i * .01); return this.got;
+    this.dts=cl(dt,0,.05); this.got.clear();
+    const free=this.free, active=this.active;
+    free.length=active.length=0;
+    if(!this.on) L.length=0;
+    if(L.length>1) L.sort(closest);
+    L.length=Math.min(L.length,N);
+    // At most seven slots. Preserve their identity without building a map or copying the list.
+    for(const s of this.S){
+      let i=0;
+      while(i<L.length && L[i]?.id!==s.id) i++;
+      if(i===L.length){ free.push(s); continue; }
+      this.set(s,L[i],wx,wy,wz); L[i]=null;
+    }
+    for(const q of L) if(q){
+      const s=free.pop(); s.id=q.id; this.set(s,q,wx,wy,wz);
+    }
+    for(const s of free){ s.id=null; s.o.visible=false; }
+    for(const s of this.S) if(s.id!==null) active.push(s);
+    if(active.length>1) active.sort(farthest);
+    for(let i=0;i<active.length;i++) active[i].o.renderOrder=5.1+i*.01;
+    return this.got;
   }
   set(s, q, wx, wy, wz) {
     const u = s.u, w = q.w, E = q.e / w, A = this.pose; let P = A.get(q.id); if (!P) { A.set(q.id, P = { M: null, flip: false, hole: false, k: 0 }); if (A.size > 160) for (const [k, v] of A) if (k !== q.id && !this.S.some(o => o.id === k)) { A.delete(k); break; } }
     // it faces you like its picture does, until you are close or have been in it: then it stands still
-    const y = q.y + dropY(q.x, q.z), F = V.set(q.x, y, q.z).normalize().clone(), X = new T.Vector3().crossVectors(F, UP).normalize(), Y = V.crossVectors(X, F).normalize().multiplyScalar(.55).addScaledVector(UP, .45).normalize().clone(); const n = P.hole ? sm(BORED * .74, BORED * .95, E) : sm(1.15, FROM * .93, E);
-    if (!P.M || n >= 1) { P.flip = P.M && P.M[0].dot(X) < 0 ? !P.flip : P.flip; P.M = [X, Y]; } else { const f = P.M[0].dot(X) < 0 ? -1 : 1, k = 1 - Math.exp(-this.dts * 24 * n * n); P.M[0].lerp(X.multiplyScalar(f), k).normalize(); P.M[1].lerp(Y, k).addScaledVector(P.M[0], -P.M[1].dot(P.M[0])).normalize(); }
-    const [mx, my] = P.M, mz = V.crossVectors(mx, my), lim = P.hole ? BORED : FROM; P.k = P.hole ? 1 - sm(BORED * .74, BORED * .95, E) : sm(FROM * .95, 1.05, E);
-    const cx = q.x + my.x * .3875 * w, cy = y + my.y * .3875 * w, cz = q.z + my.z * .3875 * w; s.w = w; s.e = q.e; s.t = q.t; s.f = q.f * (P.flip ? -1 : 1); s.k = P.k; s.m = [mx, my, mz.clone()]; s.c = [cx + wx, cy - y + q.y + wy, cz + wz];
-    u.kC.value.set(cx, cy, cz); const h = i => (Math.abs(mx.getComponent(i)) + Math.abs(my.getComponent(i)) * .625 + Math.abs(mz.getComponent(i)) * (.02 + .34 * P.k)) * w + 6; u.kE.value.set(h(0), h(1), h(2)); u.kW.value = w; u.kM.value.set(mx.x, my.x, mz.x, mx.y, my.y, mz.y, mx.z, my.z, mz.z); u.kT.value.set(q.t, s.f, Math.max(P.k, .0005), q.sm); const S = U.uSun.value; u.kL.value.set(S.dot(mx) * s.f, S.dot(my), S.dot(F)); u.kO.value.set(q.seed * 431, q.seed * 877, q.seed * 193);
+    const y = q.y + dropY(q.x, q.z); F.set(q.x, y, q.z).normalize(); X.crossVectors(F, UP).normalize(); Y.crossVectors(X, F).normalize().multiplyScalar(.55).addScaledVector(UP, .45).normalize(); const n = P.hole ? sm(BORED * .74, BORED * .95, E) : sm(1.15, FROM * .93, E);
+    if (!P.M || n >= 1) { P.flip = P.M && P.M[0].dot(X) < 0 ? !P.flip : P.flip; P.M ||= [new T.Vector3(),new T.Vector3()]; P.M[0].copy(X); P.M[1].copy(Y); } else { const f = P.M[0].dot(X) < 0 ? -1 : 1, k = 1 - Math.exp(-this.dts * 24 * n * n); P.M[0].lerp(X.multiplyScalar(f), k).normalize(); P.M[1].lerp(Y, k).addScaledVector(P.M[0], -P.M[1].dot(P.M[0])).normalize(); }
+    const mx=P.M[0], my=P.M[1], mz = V.crossVectors(mx, my), lim = P.hole ? BORED : FROM; P.k = P.hole ? 1 - sm(BORED * .74, BORED * .95, E) : sm(FROM * .95, 1.05, E);
+    const cx = q.x + my.x * .3875 * w, cy = y + my.y * .3875 * w, cz = q.z + my.z * .3875 * w; s.w = w; s.e = q.e; s.t = q.t; s.f = q.f * (P.flip ? -1 : 1); s.k = P.k; s.m[0]=mx; s.m[1]=my; s.m[2].copy(mz); s.c[0]=cx+wx; s.c[1]=cy-y+q.y+wy; s.c[2]=cz+wz;
+    u.kC.value.set(cx, cy, cz); const zScale=.02+.34*P.k;
+    u.kE.value.set(extent(mx.x,my.x,mz.x,zScale,w),extent(mx.y,my.y,mz.y,zScale,w),extent(mx.z,my.z,mz.z,zScale,w));
+    u.kW.value = w; u.kM.value.set(mx.x, my.x, mz.x, mx.y, my.y, mz.y, mx.z, my.z, mz.z); u.kT.value.set(q.t, s.f, Math.max(P.k, .0005), q.sm); const S = U.uSun.value; u.kL.value.set(S.dot(mx) * s.f, S.dot(my), S.dot(F)); u.kO.value.set(q.seed * 431, q.seed * 877, q.seed * 193);
     u.kAl.value = q.a * cl((lim - E) / .06); s.o.visible = u.kAl.value > .004; this.got.set(q.id, cl((E - lim + .12) / .06)); this.holes(s);
   }
   // the hole of a cloud into its shader. It opens fast behind him and then stays

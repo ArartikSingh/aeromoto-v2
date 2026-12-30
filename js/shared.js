@@ -13,7 +13,7 @@ export const U = {
   uND: { value: 1 },          // how much of the depth the near half of the picture has: for shaders that write their own (main.js bothHalves)
   uHaze: { value: 1 / 30000 }, uOrg: { value: new T.Vector3() }, uNoise: { value: null }, uWind: { value: new T.Vector2(.8, -.6) }, uMap: { value: null }, uLift: { value: 0 }, uCW: { value: new T.Vector2() }, uPW: { value: new T.Vector2() }, uGY: { value: 0 },
   uPix: { value: 0 }, uSink: { value: new T.Vector2() }, uBike: { value: new T.Vector4(0, 0, 0, 0) }, uToon: { value: 1 }, uDot: { value: 6 }, uLandT: { value: null }, uLights: { value: null }, uSeaA: { value: new T.Color() }, uSeaB: { value: new T.Color() }, uLeaf: { value: new T.Color() },
-  uCloudy: { value: 0 }, uShade: { value: 1 }, uFo: { value: Array.from({ length: 4 }, () => new T.Vector4(1e6, 1e6, 1, 0)) }, uFoR: { value: new T.Vector4(1, 1, 1, 1) }, uGiant: { value: new T.Vector4(0, 0, 0, 0) }, uWet: { value: 0 }, uRainK: { value: 0 }, uDustK: { value: 0 }, uBolt: { value: 0 }, uBoltD: { value: new T.Vector3(0, 0, -1) }, uBow: { value: 0 }, uBlow: { value: new T.Vector2() }, uQ: { value: new T.Vector4(0, 0, 1, 0) }, uQ2: { value: new T.Vector4(0, 0, 1, 1) }, uQf: { value: 0 }, uQs: { value: [...Array(8)].map(() => new T.Vector4()) }, uQh: { value: [...Array(8)].map(() => new T.Vector2()) },
+  uCloudy: { value: 0 }, uShade: { value: 1 }, uShM: { value: null }, uFo: { value: Array.from({ length: 4 }, () => new T.Vector4(1e6, 1e6, 1, 0)) }, uFoR: { value: new T.Vector4(1, 1, 1, 1) }, uGiant: { value: new T.Vector4(0, 0, 0, 0) }, uWet: { value: 0 }, uRainK: { value: 0 }, uDustK: { value: 0 }, uBolt: { value: 0 }, uBoltD: { value: new T.Vector3(0, 0, -1) }, uBow: { value: 0 }, uBlow: { value: new T.Vector2() }, uQ: { value: new T.Vector4(0, 0, 1, 0) }, uQ2: { value: new T.Vector4(0, 0, 1, 1) }, uQf: { value: 0 }, uQs: { value: [...Array(8)].map(() => new T.Vector4()) }, uQh: { value: [...Array(8)].map(() => new T.Vector2()) },
   uSee: { value: new T.Vector4(0, 0, 0, 0) },       // far camera: from the lens to the rider, and how far that view has set in (trees in between open up)
   uA: { value: new T.Color(0, .7, 1) }, uB: { value: new T.Color(1, 0, .4) }, uC: { value: new T.Color(1, .8, 0) }, uGl1: { value: new T.Color() }, uGl2: { value: new T.Color() }, uW1: { value: new T.Color() }, uW2: { value: new T.Color() }, uW3: { value: new T.Color() }, uRoof: { value: new T.Color() }, uRock: { value: new T.Color() }, uBloom: { value: new T.Color() }, uDeck: { value: 0 }, uStyle: { value: 0 }, uWave: { value: 1e9 }, uGW: { value: new T.Vector3() }, uWC: { value: new T.Vector2() },
   uSick: { value: Array.from({ length: 4 }, () => new T.Vector4(0, 0, 0, 0)) }, uBlight: { value: 0 },          // haunted land: how far it reaches, how far the healing has come; and how deep in it the camera is
@@ -35,7 +35,7 @@ export const SPLIT = 5600;           // nearer than this is drawn as solid groun
 // How the endless slope is shown: true size close by; far off it falls away the same in every direction and meets the land below.
 export const dropY = (dx, dz) => { const D = Math.hypot(dx, dz); let c = Math.min(1, Math.max(0, (D - 60) / 840)); c = c * c * (3 - 2 * c); const s = Math.max(.19 * D - 1100, 0); let l = Math.min(1, Math.max(0, (D - 700) / 4700)); l = l * l * (3 - 2 * l); return -U.uLift.value * l + (1 - lev.k) * (s * s / (s + 150) - c * .19 * (D + dz)) - D * D / 660000; };
 export const SKY = /* glsl */`${LITE ? '#define PHONE' : ''}
-uniform vec3 uCam,uSun,uSunC,uAmb,uGnd,uZen,uMid,uHor,uOrg,uSeaA,uSeaB,uA,uB,uC; uniform float uT,uT12,uNight,uGold,uGlow,uHaze,uToon,uDot,uStyle,uGY,uPix; uniform sampler2D uNoise,uMap; uniform vec2 uCW,uWC; uniform float uLift,uWave,uCloudy,uShade,uWet,uRainK,uDustK,uBolt,uBow; uniform vec3 uGW,uBoltD; uniform vec2 uBlow;
+uniform vec3 uCam,uSun,uSunC,uAmb,uGnd,uZen,uMid,uHor,uOrg,uSeaA,uSeaB,uA,uB,uC; uniform float uT,uT12,uNight,uGold,uGlow,uHaze,uToon,uDot,uStyle,uGY,uPix; uniform sampler2D uNoise,uMap,uShM; uniform vec2 uCW,uWC; uniform float uLift,uWave,uCloudy,uShade,uWet,uRainK,uDustK,uBolt,uBow; uniform vec3 uGW,uBoltD; uniform vec2 uBlow;
 #ifdef HILL
 #define uWave 1e9
 #endif
@@ -71,7 +71,7 @@ float asleep(vec2 w){ return uWave<1e6?900.*(1.-grown(w)):0.; }          // no b
 float laneC(float x){ return 2.2-.46*x+1.5*sin(x*.061)*smoothstep(3.,20.,abs(x))+13.*sin(x*.0105); }
 float blissPath(vec2 w){ vec2 p=w-uGW.xy; float x=p.x,c=laneC(x); return uGW.z*(1.-smoothstep(1.15,2.0,abs(p.y-c)/1.06))*(1.-smoothstep(700.,1000.,abs(x))); }      // the lane that crosses it          // at a true place in the world: height, sand, snow(+) or forest(-), summit height
 float edgeJ(vec2 w){ return (texture2D(uNoise,w/1024.).g-.5)*.5+(texture2D(uNoise,w/128.).r-.5)*.4; }
-float rockAt(float alt,float up,vec2 w){ float n=texture2D(uNoise,w/512.).b-.5; return smoothstep(210.,216.,alt+up*150.+n*120.+(texture2D(uNoise,w/2048.).r-.5)*120.)*smoothstep(.100,.112,up+n*.05); }   /* high up, steep faces are bare rock; gentle ground keeps its grass */
+float rockAt(float alt,float up,vec2 w){ if(up<.075 || alt+up*150.<90.) return 0.; float n=texture2D(uNoise,w/512.).b-.5; return smoothstep(210.,216.,alt+up*150.+n*120.+(texture2D(uNoise,w/2048.).r-.5)*120.)*smoothstep(.100,.112,up+n*.05); }   /* high up, steep faces are bare rock; gentle ground keeps its grass */
 float edgeOf(float a,float j){ return a+j*a*(1.-a)*3.; }   /* the same ragged border for the paint, the grass and the ripples */
 float summitX(float z){
   return 5.+11.*(1.-cos(z*.009))*smoothstep(115.,355.,-z)-27.*smoothstep(700.,1100.,-z)+21.*smoothstep(1200.,1600.,-z);
@@ -128,11 +128,12 @@ vec3 faded(vec3 c,vec3 rel){
 /* the thick air over haunted land: amber towards the sun, violet away from it, lying in banks */
 vec3 hauntA(vec3 d){ float s=max(dot(normalize(d.xz+1e-5),normalize(uSun.xz+1e-5)),0.); return mix(uMid*1.25+uHor*.13,uHor*.66+uMid*.25,.10+.90*s*s); }
 vec3 haunt(vec3 c,vec3 rel,float D){ if(uBlight<.01) return c; vec2 w=(uCW+rel.xz)/310.; float n=texture2D(uNoise,w-uT*vec2(.0052,.0021)).r*.6+texture2D(uNoise,w*3.4+uT*vec2(.0071,-.0044)).g*.4; float up=rel.y+uCam.y-uGY-.19*rel.z-dropY(rel.xz),low=exp(-max(up,0.)/26.); float k=1.-exp(-max(D-10.,0.)*uBlight*(.0016+.0052*low*smoothstep(.30,.68,n))); return mix(c,hauntA(rel/max(D,.001))*(.86+.4*n),k*mix(.93,.62,smoothstep(120.,900.,up))); }
-vec3 hazed(vec3 c,vec3 rel,float k){
-  if(uGreN+uWilN>.5) c=faded(c,rel);
-  float D=length(rel), H=length(rel.xz);
-  if(H<65.) return dusty(haunt(c,rel,D),rel);
+/* how much of a thing's own colour the air lets through (m) and what the air adds to it (a) */
+void veil(vec3 rel,float k,out vec3 m,out vec3 a){
+  float D=length(rel), H=length(rel.xz); m=vec3(1.); a=vec3(0.);
+  if(H<65.) return;
   vec3 d=rel/max(D,.001); if(uLev.x>0.) d=normalize(vec3(rel.x,rel.y-uLev.y*rel.z,rel.z));
+  if(H>38000.){ m=vec3(0.); a=skyBase(d); return; }
   float high=clamp(uLift/335.,0.,1.);
   float sunward=max(dot(d,uSun),0.);
   float scatter=sunward*sunward; scatter*=scatter*scatter;
@@ -163,21 +164,26 @@ vec3 hazed(vec3 c,vec3 rel,float k){
       float y1=up+(n-.5)*230.,band=exp(-pow((y1-40.)/95.,2.))*.72+exp(-pow((y1-640.)/110.,2.))*.62+exp(-pow((y1-1430.)/150.,2.))*.52; mist+=sk*band*(.35+1.1*rag)*smoothstep(700.,2600.,H); } }
   float haze=1.-exp(-tau-mist);
   float farCoast=high*smoothstep(6500.,11800.,H)*(1.-uNight);
-  c=mix(c,c*vec3(.05,.19,.47),farCoast*.99);
+  m=mix(vec3(1.),vec3(.05,.19,.47),farCoast*.99)*(1.-haze);
   // Blue skylight in shadow, forward-scattered light when looking toward the sun.
   vec3 air=mix(uMid*.55,uHor,.055+.92*smoothstep(.30,1.,haze));
-  air=mix(air,skyBase(d),smoothstep(.79,1.,haze));
+  if(haze>.79) air=mix(air,skyBase(d),smoothstep(.79,1.,haze));
   air+=uSunC*uGlow*(.10*scatter+.067*mist)*(1.-smoothstep(.55,1.,haze));
   air=mix(air,vec3(.79,.62,.43)*(.15+uSunC*.31),dust*(1.-smoothstep(.74,1.,haze)));
-  c=mix(c,air,haze); if(uGloom>.01) c=gloomy(c,uGloom*smoothstep(90.,600.,H)); return dusty(haunt(c,rel,D),rel);
+  a=air*haze;
+}
+vec3 hazed(vec3 c,vec3 rel,float k){
+  if(uGreN+uWilN>.5) c=faded(c,rel);
+  vec3 m,a; veil(rel,k,m,a); c=c*m+a; float D=length(rel);
+  if(uGloom>.01) c=gloomy(c,uGloom*smoothstep(90.,600.,length(rel.xz))); return dusty(haunt(c,rel,D),rel);
 }
 #if !defined(VERT) || defined(PHONE) || defined(TONES)          /* TONES: a program that needs the colours of the land before the dots (the grass) */
 vec3 blissTone(vec2 w,float D){ float a=texture2D(uNoise,w/900.).r*.6+texture2D(uNoise,w/210.).r*.4,b=texture2D(uNoise,w/31.).b; vec3 g=mix(vec3(.030,.175,.004),vec3(.175,.50,.018),smoothstep(.30,.68,a)); float d=distance(w,uGW.xy),k=uGW.z*(1.-smoothstep(900.,2300.,d)); if(k>0.){ float s=texture2D(uNoise,vec2(w.x/420.+w.y/900.,w.y/95.)).g*.55+texture2D(uNoise,vec2(w.x/70.,w.y/26.)).r*.45; g=mix(g,mix(vec3(.036,.165,.008),vec3(.190,.365,.026),smoothstep(.36,.68,s)),k*.88); if(D<900.){ float p=blissPath(w); if(p>0.){ vec2 q=w-uGW.xy; float n=texture2D(uNoise,w/7.).r,rut=smoothstep(.55,.20,abs(abs(q.y-laneC(q.x))/1.06-.86)); g=mix(g,mix(vec3(.50,.37,.21),vec3(.98,.80,.54),n*.6+.4*texture2D(uNoise,w/1.7).g)*(1.-.26*rut)*mix(1.,.62,smoothstep(.60,.70,texture2D(uNoise,w/2.3).b)),smoothstep(.22,.62,p+(n-.5)*.7)); } } } return g*(.80+.40*b); }
-float cloudShade(vec2 w,float D){ float n=texture2D(uNoise,w/7400.+uT*vec2(.0021,.0009)).r*.62+texture2D(uNoise,w/2300.+uT*vec2(.0068,.0029)).r*.30+texture2D(uNoise,w/610.+uT*vec2(.0256,.0109)).b*.08; return smoothstep(.505,.562,n)*(1.-uNight)*(1.-.7*uCloudy)*uShade; }
+float cloudShade(vec2 w,float D){ if(uNight==1.||uShade==0.) return 0.; float n=.45+.17*texture2D(uShM,(w+uT*vec2(15.6,6.7))/7400.).r; return smoothstep(.505,.562,n)*(1.-uNight)*(1.-.7*uCloudy)*uShade; }
 const vec3 CLOUDY=vec3(.40,.50,.66);   /* shadows of the clouds */
 // the kind of country painted over the fields: dark woods, golden sand with dune shadows, blue-white snow
-vec3 country(vec3 g,vec4 b,vec2 w,float D){
-  vec4 n1=texture2D(uNoise,w/1024.),n2=texture2D(uNoise,w/128.),n3=vec4(.5); if(b.g+abs(b.b)>.12) n3=texture2D(uNoise,w/2048.); float wood=max(-b.b,0.),snow=max(b.b,0.),j=(n1.g-.5)*.5+(n2.r-.5)*.4,far=smoothstep(500.,5000.,D);
+vec3 country(vec3 g,vec4 b,vec2 w,float D,vec4 n1,vec4 n2){
+  vec4 n3=vec4(.5); if(b.g+abs(b.b)>.12) n3=texture2D(uNoise,w/2048.); float wood=max(-b.b,0.),snow=max(b.b,0.),j=(n1.g-.5)*.5+(n2.r-.5)*.4,far=smoothstep(500.,5000.,D);
   g=mix(g,g*vec3(.40,.62,.55),smoothstep(.36,.60,wood+j)*(.72+.28*step(.5,n1.b)));
   float ss=smoothstep(.44,.54,b.g+j*b.g*(1.-b.g)*3.); if(ss>0.){
     vec3 sandBase=mix(vec3(.345,.205,.092),vec3(.425,.275,.132),smoothstep(.35,.62,n3.g*.6+n1.r*.4))*mix(vec3(1.92,1.80,1.62),vec3(1.),uToon);
@@ -187,6 +193,7 @@ vec3 country(vec3 g,vec4 b,vec2 w,float D){
   g*=1.-.36*uWet*(1.-ss);
   float sn=smoothstep(.44,.54,snow+j*snow*(1.-snow)*3.); if(sn>0.){ vec3 s=mix(vec3(.19,.30,.47),vec3(.285,.385,.52),smoothstep(.42,.56,n1.r*.6+n2.g*.4)); s=mix(s,vec3(.10,.24,.20),smoothstep(.70,.75,n3.g*.7+n1.b*.35)*.8*far); g=mix(g,s,sn); }
   return g; }
+vec3 country(vec3 g,vec4 b,vec2 w,float D){ return country(g,b,w,D,texture2D(uNoise,w/1024.),texture2D(uNoise,w/128.)); }
 #endif
 ${swellGLSL}
 #ifndef VERT
@@ -200,20 +207,20 @@ vec3 peaks(vec3 c,float alt,float up,vec2 w){
 #ifdef PHONE
   if(alt+up*150.<85.) return c;   /* low land: no bare rock or snow caps here */
 #endif
-  float n=texture2D(uNoise,w/512.).b-.5,n2=texture2D(uNoise,w/2048.).r-.5; vec3 rock=mix(vec3(.066,.054,.066),vec3(.125,.105,.115),step(.30,up+n*.3)); c=mix(c,rock,rockAt(alt,up,w)); return mix(c,vec3(.33,.42,.54),smoothstep(330.,338.,alt+n*90.+n2*160.-up*120.)); }
+  float n=texture2D(uNoise,w/512.).b-.5,n2=texture2D(uNoise,w/2048.).r-.5; vec3 rock=mix(vec3(.066,.054,.066),vec3(.125,.105,.115),step(.30,up+n*.3)); c=mix(c,rock,smoothstep(210.,216.,alt+up*150.+n*120.+n2*120.)*smoothstep(.100,.112,up+n*.05)); return mix(c,vec3(.33,.42,.54),smoothstep(330.,338.,alt+n*90.+n2*160.-up*120.)); }
 vec3 seaCol(vec2 w,vec3 vd,float D,float sh,float sl,float wet){
   if(uLev.x>0.) vd=normalize(vd-vec3(0.,uLev.y*vd.z,0.));
   // World-space currents warp three scales of ripples. Fade the small
   // shapes before their footprint is smaller than a pixel.
   float distant=smoothstep(390.,2600.,D);
   float detail=(1.-smoothstep(45.,225.,D))*(1.-.76*uPix);
-  vec3 wave=seaMotion(w,wet,D);
+  vec3 wave=D<650.?seaMotion(w,wet,D):vec3(0.);
   vec2 flow=vec2(-.31,.91)*uT;
   vec3 shoal=texture2D(uNoise,w/3937.).rgb-.5;
   vec2 tide=texture2D(uNoise,w/473.+flow*.002+shoal.rb*.17).rg-.5;
   vec2 q=mat2(.823,.568,-.568,.823)*w;
   vec3 r=texture2D(uNoise,q*vec2(.008,.017)+flow*.011+tide*.22).rgb-.5;
-  vec3 fine=texture2D(uNoise,(w+flow*1.4)*vec2(.033,.071)+r.gb*.14).rgb-.5;
+  vec3 fine=D<2600.?texture2D(uNoise,(w+flow*1.4)*vec2(.033,.071)+r.gb*.14).rgb-.5:vec3(0.);
   // out at sea lie shallows of all sizes: turquoise patches you can see from the top of the hill
   float bank=smoothstep(.17,.34,shoal.g+.42*shoal.b+.22*tide.y+.10*r.r);
   float far0=uCo2.x>.5?smoothstep(2500.,4200.,coS(w)):0.; bank*=1.-far0;
@@ -221,10 +228,10 @@ vec3 seaCol(vec2 w,vec3 vd,float D,float sh,float sl,float wet){
   vec3 blue=mix(uSeaA*.68,vec3(.003,.048,.256),.45);
   vec3 aqua=mix(uSeaB*vec3(.7,1.14,1.09),vec3(.015,.63,.69),.48);
   vec3 water=mix(blue,aqua,smoothstep(.0,.96,depth+.13));
-  vec3 floorNoise=texture2D(uNoise,w/38.+tide*.12+r.gb*.08).rgb;
+  if(D<2600.){ vec3 floorNoise=texture2D(uNoise,w/38.+tide*.12+r.gb*.08).rgb;
   float sandbar=smoothstep(.55,.94,depth-.22*bank)*(1.-distant);
   water=mix(water,vec3(.25,.72,.56)*(.61+.6*floorNoise.g),sandbar*.68);
-  water+=sandbar*vec3(.21,.25,.145)*(1.-smoothstep(.018,.079,abs(floorNoise.b+.16*fine.g-.58)));
+  water+=sandbar*vec3(.21,.25,.145)*(1.-smoothstep(.018,.079,abs(floorNoise.b+.16*fine.g-.58))); }
   vec2 grad=wave.yz+tide*.085+r.rg*.16+detail*fine.rb*.14;
   vec3 normalSea=normalize(vec3(-grad.x,1.,-grad.y)*(vec3(1.-distant,1.,1.-distant)));
   float facing=clamp(dot(-vd,normalSea),0.,1.);
@@ -234,15 +241,16 @@ vec3 seaCol(vec2 w,vec3 vd,float D,float sh,float sl,float wet){
   water+=vec3(.01,.28,.235)*crest*(.62+.38*facing);
   water*=mix(uAmb*.64+uSunC*.27+vec3(.24),vec3(.075,.115,.19),uNight);
   water=mix(water,skyBase(reflected),(.064+.61*pow(1.-facing,3.))*(1.-.84*distant));
-  float sun=max(0.,dot(reflected,uSun));
+  if(D<2600.){ float sun=max(0.,dot(reflected,uSun)); float glint=0.; if(D<150.){
   float grain=texture2D(uNoise,q*vec2(.069,.25)+tide*.38+r.br*.32+flow*.07).r;
   // a second, larger grain at another angle breaks up the first, so the glitter never lines up in rows
   float grain2=texture2D(uNoise,w.yx*vec2(.0213,.0571)-tide*.6+r.gr*.21-flow.yx*.05).g;
-  float glint=smoothstep(.60,.84,grain*.62+grain2*.52+.42*fine.b-.10)*smoothstep(-.10,.16,r.g+.7*tide.y)*smoothstep(.71,.972,sun);
-  water+=uSunC*(.24*pow(sun,68.)*(1.-distant)+detail*(1.-smoothstep(40.,150.,D))*glint*.52);
+  glint=smoothstep(.60,.84,grain*.62+grain2*.52+.42*fine.b-.10)*smoothstep(-.10,.16,r.g+.7*tide.y)*smoothstep(.71,.972,sun); }
+  water+=uSunC*(.24*pow(sun,68.)*(1.-distant)+detail*(1.-smoothstep(40.,150.,D))*glint*.52); }
   water=mix(water,vec3(.004,.030,.135)*(uSunC*.22+uAmb*.65+.12)+grad.x*vec3(.0,.03,.06),far0*.80);
   // something huge below the surface: a dark body with arms that turn slowly
   if(uKr.w>.004){ vec2 kd=w-uKr.xy; float kr=length(kd)/uKr.z; if(kr<1.7){ float ka=atan(kd.y,kd.x)+.55*sin(kr*5.-uT*.9),arm=smoothstep(.15,.75,sin(ka*4.+kr*3.4+uT*.25)); float ks=max(1.-smoothstep(.26,.52,kr+.10*r.r),arm*(1.-smoothstep(.55,1.62,kr))*.85); water=mix(water,vec3(.004,.016,.052)*(uSunC*.2+uAmb*.7+.15),ks*uKr.w*.88); } }
+  if(D>=2600.) return water;
   // foam: drawn lace that hangs on the higher crests and thins out behind them, with a white lip only along the very top
   float lace=texture2D(uNoise,w*.037+r.rg*.34+tide*.3).g-.5,net=texture2D(uNoise,w.yx*.101+fine.rg*.22+flow*.006).b-.5;
   float some=crest*gust*smoothstep(-.26,.16,r.g+.5*fine.r),lw=fwidth(lace)*1.2;
@@ -272,11 +280,13 @@ export const slim = { L: [], now: 0, late: 0,
   put(k, e) { for (const { m, mesh, alt } of e ? [e] : this.L) { if (alt) { mesh.material = alt[k] || m; if (alt[k]) continue; } const D = m.defines ||= {}, w = ['HILL', 'GREEN'][k]; if (w ? D[w] : !D.HILL && !D.GREEN && m.slimmed) continue; delete D.HILL; delete D.GREEN; if (w) D[w] = 1; m.slimmed = true; m.needsUpdate = true; } },
   need() { const w = U.uWave.value; if (U.uQ.value.w > 0 || w < 1e6 && w >= 0) return 2; if (w < 0) return 1; return U.uCo2.value.x > .5 || U.uWilN.value > 0 || U.uGreN.value > 0 || U.uMendN.value > 0 || U.uBlight.value > 0 || U.uGloom.value > 0 ? 2 : 0; },
   step(dt) { const n = this.need(); if (n === this.now) this.late = 2; else if (this.now !== 2 || (this.late -= dt) < 0) { this.now = n; this.late = 2; this.put(n); } } };
+// phones: mist changes over hundreds of metres, the corners of the hill lie a few metres apart. So the air is worked out there, not once more for each of a million dots
+const VEIL = '#ifdef HILL\nvarying vec3 vVeM,vVeA;\n#endif\n';
 // patch a stock three.js lit material so it bends with the world and fades into the sky
 export function patch(m, o = {}) {
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U, o.uniforms || {});
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n#define VERT\n${o.mask ? '#define FREE\n' : ''}${SKY}\nvarying vec3 vRel;\n${o.vhead || ''}`)
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n#define VERT\n${o.mask ? '#define FREE\n' : ''}${SKY}\nvarying vec3 vRel;\n${o.land && LITE ? VEIL : ''}${o.vhead || ''}`)
       .replace('#include <beginnormal_vertex>', o.normal || '#include <beginnormal_vertex>').replace('#include <begin_vertex>', o.begin || '#include <begin_vertex>')
       .replace('#include <project_vertex>', `vec4 wp0=vec4(transformed,1.);
 #ifdef USE_INSTANCING
@@ -298,10 +308,10 @@ export function patch(m, o = {}) {
  if(uLev.x>0.) wp0.y+=uLev.y*(wp0.z-(modelMatrix*vec4(instanceMatrix[3].xyz,1.)).z);
 #endif
 `}
- wp0.y+=dropY(wp0.xz-uCam.xz); vRel=wp0.xyz-uCam; vec4 mvPosition=viewMatrix*wp0; gl_Position=projectionMatrix*mvPosition;`);
+ wp0.y+=dropY(wp0.xz-uCam.xz); vRel=wp0.xyz-uCam;${o.land && LITE ? '\n#ifdef HILL\n veil(vRel,uHaze,vVeM,vVeA);\n#endif\n' : ''} vec4 mvPosition=viewMatrix*wp0; gl_Position=projectionMatrix*mvPosition;`);
     for (const k of ['lights_lambert_pars_fragment', 'lights_physical_pars_fragment']) s.fragmentShader = s.fragmentShader.replace(`#include <${k}>`, T.ShaderChunk[k].replace('saturate( dot( geometryNormal, directLight.direction ) )', (o.mask ? 'toonC' : o.land ? 'toonG' : 'toonN') + '( dot( geometryNormal, directLight.direction ) )'));
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${o.mask ? '#define HERO\n' : ''}${o.vivid ? '#define VIVID\n' : ''}${SKY}\nvarying vec3 vRel;\n${o.fhead || ''}`).replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
-      .replace('#include <opaque_fragment>', `${o.light || ''}\n${o.land || o.soft ? '' : 'outgoingLight*=mix(vec3(1.),CLOUDY*1.12,cloudShade(uCW+vRel.xz,length(vRel)));'}\n#include <opaque_fragment>\n gl_FragColor.rgb=hazed(gl_FragColor.rgb,vRel,uHaze);${o.mask ? '\n gl_FragColor.a=0.;' : o.soft ? '\n gl_FragColor.a=.75;' : o.ink ? `\n gl_FragColor.a=${o.near ? `length(vRel)<${o.near}?.75:.5` : '.5'};` : ''}`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${o.mask ? '#define HERO\n' : ''}${o.vivid ? '#define VIVID\n' : ''}${SKY}\nvarying vec3 vRel;\n${o.land && LITE ? VEIL : ''}${o.fhead || ''}`).replace('#include <color_fragment>', `#include <color_fragment>\n${o.color || ''}`)
+      .replace('#include <opaque_fragment>', `${o.light || ''}\n${o.land || o.soft ? '' : 'outgoingLight*=mix(vec3(1.),CLOUDY*1.12,cloudShade(uCW+vRel.xz,length(vRel)));'}\n#include <opaque_fragment>${o.land && LITE ? '\n#ifdef HILL\n gl_FragColor.rgb=dusty(gl_FragColor.rgb*vVeM+vVeA,vRel);\n#else\n gl_FragColor.rgb=hazed(gl_FragColor.rgb,vRel,uHaze);\n#endif' : '\n gl_FragColor.rgb=hazed(gl_FragColor.rgb,vRel,uHaze);'}${o.mask ? '\n gl_FragColor.a=0.;' : o.soft ? '\n gl_FragColor.a=.75;' : o.ink ? `\n gl_FragColor.a=${o.near ? `length(vRel)<${o.near}?.75:.5` : '.5'};` : ''}`);
     if (o.frag) s.fragmentShader = o.frag(s.fragmentShader);
   };
   m.customProgramCacheKey = () => (o.key || '') + (o.mask ? 'm' : '') + (o.ink ? 'i' : '') + (o.soft ? 's' : '') + (o.land ? 'g' : '') + (o.vivid ? 'v' : ''); return m;
@@ -322,5 +332,12 @@ export function noiseTexture() {
     let a = 0, r = 0, f = 0, w = .5, p = 4; for (let o = 0; o < 6; o++, p *= 2, w *= .5) { const q = vn(x / N * p, y / N * p, p, 1); a += q * w; const g = vn(x / N * p, y / N * p, p, 2); r += (1 - Math.abs(g * 2 - 1)) * w; } p = 32; w = .55; for (let o = 0; o < 3; o++, p *= 2, w *= .5) f += vn(x / N * p, y / N * p, p, 3) * w;
     const i = (y * N + x) * 4; d[i] = a * 255; d[i + 1] = r * 255; d[i + 2] = f * 255; d[i + 3] = rnd() * 255;
   }
-  const t = new T.DataTexture(d, N, N); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = PRO ? 4 : LITE ? 1 : 8; t.needsUpdate = true; return t;
+  const t = new T.DataTexture(d, N, N); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = PRO ? 4 : LITE ? 1 : 8; t.needsUpdate = true; U.uShM.value = shadows(d, N); return t;
+}
+// The shadows of the clouds. Their coarse, middle and fine shapes all drift along with the same wind, so together they are one picture that is pushed along:
+// it is put together here once, instead of being looked up three times for every dot of the land
+function shadows(d, N) {
+  const M = 1024, o = new Uint8Array(M * M), at = (x, y, c) => { const ix = Math.floor(x), iy = Math.floor(y), u = x - ix, v = y - iy, a = ix & N - 1, b = ix + 1 & N - 1, e = (iy & N - 1) * N, f = (iy + 1 & N - 1) * N; return ((d[(e + a) * 4 + c] * (1 - u) + d[(e + b) * 4 + c] * u) * (1 - v) + (d[(f + a) * 4 + c] * (1 - u) + d[(f + b) * 4 + c] * u) * v) / 255; };
+  for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) { const X = (x + .5) / M * N, Y = (y + .5) / M * N, n = at(X - .5, Y - .5, 0) * .62 + at(X * 3 - .5, Y * 3 - .5, 0) * .30 + at(X * 12 - .5, Y * 12 - .5, 2) * .08; o[y * M + x] = Math.min(255, Math.max(0, (n - .45) / .17 * 255 + .5)); }
+  const t = new T.DataTexture(o, M, M, T.RedFormat); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = LITE ? 2 : 8; t.needsUpdate = true; return t;
 }
